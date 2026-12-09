@@ -1,8 +1,11 @@
 // Priority task API: GET/POST /api/projects/:id/tasks, PATCH/DELETE /api/project-tasks/:id and
 // POST /api/project-tasks/:id/status — permissions, ids, validation and response shapes; CONTRACT
 // 28: told, toldName and toldEarlierName, "Nothing to change." for the confirm fields alone, and
-// Assign to me for an Admin who isn't a member.
+// Assign to me for an Admin who isn't a member; CONTRACT 29: POST /api/project-tasks/:id/work-status
+// (who, the answer, 400, 403, 404, 409 and 429 after 60 a minute) and the status route's `undo`.
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { db } from '@/lib/db';
+import { resetRateLimitsForTests } from '@/lib/route';
 import { setNowForTests } from '@/lib/time';
 import { createUser, resetDatabase } from '../helpers/db.js';
 import { addMembers, createProject } from './dashboardKit.js';
@@ -24,6 +27,7 @@ const { env } = await import('@/lib/env');
 const tasksRoute = await import('@/app/api/projects/[id]/tasks/route.js');
 const taskRoute = await import('@/app/api/project-tasks/[id]/route.js');
 const statusRoute = await import('@/app/api/project-tasks/[id]/status/route.js');
+const workStatusRoute = await import('@/app/api/project-tasks/[id]/work-status/route.js');
 
 const EXPIRES = new Date('2026-10-26T04:00:00Z');
 let admin;
@@ -58,6 +62,13 @@ const destroy = (id) =>
   call(taskRoute.DELETE, { method: 'DELETE', path: `/api/project-tasks/${id}`, id });
 const setStatus = (id, body) =>
   call(statusRoute.POST, { method: 'POST', path: `/api/project-tasks/${id}/status`, id, body });
+const setWork = (id, status) =>
+  call(workStatusRoute.POST, {
+    method: 'POST',
+    path: `/api/project-tasks/${id}/work-status`,
+    id,
+    body: { status },
+  });
 
 beforeAll(async () => {
   await resetDatabase();
@@ -223,5 +234,130 @@ describe('CONTRACT 28 fields', () => {
     const taken = await patch(made.json.data.id, { assigneeId: String(admin.id) });
     expect(taken.status).toBe(200);
     expect(taken.json.data.assignee).toMatchObject({ id: admin.id, isMember: true });
+  });
+});
+
+describe('POST /api/project-tasks/:id/work-status (CONTRACT 29)', () => {
+  let forMia;
+  let forAnyone;
+
+  beforeAll(async () => {
+    signInAs(pm);
+    forMia = (await create(project.id, { title: 'Status for Mia', assigneeId: member.id })).json
+      .data.id;
+    forAnyone = (await create(project.id, { title: 'Status for anyone' })).json.data.id;
+  });
+
+  beforeEach(() => resetRateLimitsForTests());
+
+  it("lets the task's person set it, and answers the task's new work status", async () => {
+    signInAs(member);
+    const set = await setWork(forMia, 'in_progress');
+    expect(set.status).toBe(200);
+    expect(set.json.data).toEqual({
+      id: forMia,
+      status: 'open',
+      workStatus: {
+        status: 'in_progress',
+        source: 'hand',
+        on: '2026-09-30',
+        byId: member.id,
+        byName: 'Mia Member',
+      },
+      changed: true,
+      toldNames: [],
+    });
+    expect((await setWork(forMia, 'in_progress')).json.data.changed).toBe(false);
+    expect((await setWork(forMia, 'done')).json.data.toldNames).toEqual(['Pat Manager']);
+    signInAs(pm);
+    expect((await setWork(forMia, 'blocked')).json.data.workStatus.byId).toBe(pm.id);
+  });
+
+  it('answers 400 for a bad status and 404 for a bad id or a task they cannot see', async () => {
+    signInAs(member);
+    const bad = await setWork(forMia, 'finished');
+    expect(bad.status).toBe(400);
+    expect(bad.json.error.fields.status).toBe(
+      'Status must be Pending, In progress, Blocked or Done.',
+    );
+    for (const id of ['abc', '007', 999999]) {
+      const missing = await setWork(id, 'done');
+      expect(missing.status).toBe(404);
+      expect(missing.json.error.message).toBe("We couldn't find that task.");
+    }
+    for (const user of [outsider, hr]) {
+      signInAs(user);
+      expect((await setWork(forMia, 'done')).status).toBe(404);
+    }
+  });
+
+  it('answers 403 to another PM and to a member on an Anyone task', async () => {
+    signInAs(otherPm);
+    const other = await setWork(forMia, 'done');
+    expect(other.status).toBe(403);
+    expect(other.json.error.message).toBe(
+      "Only the person this task is for, the project's PM or an Admin can change its status.",
+    );
+    signInAs(member);
+    const anyone = await setWork(forAnyone, 'done');
+    expect(anyone.status).toBe(403);
+    expect(anyone.json.error.message).toBe(
+      "Only the project's PM or an Admin can change the status of a task for anyone.",
+    );
+    signInAs(admin);
+    expect((await setWork(forAnyone, 'done')).status).toBe(200);
+  });
+
+  it('answers 409 for a completed task and a Completed project', async () => {
+    signInAs(pm);
+    const made = (await create(project.id, { title: 'Soon done', assigneeId: member.id })).json
+      .data;
+    await setStatus(made.id, { status: 'done' });
+    const done = await setWork(made.id, 'blocked');
+    expect(done.status).toBe(409);
+    expect(done.json.error).toMatchObject({
+      code: 'TASK_COMPLETED',
+      message: "This task is already completed, so its status can't change.",
+    });
+    await db('projects').where({ id: project.id }).update({ status: 'completed' });
+    const closed = await setWork(forMia, 'done');
+    await db('projects').where({ id: project.id }).update({ status: 'active' });
+    expect(closed.status).toBe(409);
+    expect(closed.json.error).toMatchObject({
+      code: 'PROJECT_NOT_ACTIVE',
+      message: "This project is completed, so task statuses can't change.",
+    });
+  });
+
+  it('answers 429 after 60 a minute per person', async () => {
+    signInAs(outsider);
+    for (let count = 0; count < 60; count += 1) {
+      expect((await setWork(999999, 'done')).status).toBe(404);
+    }
+    const limited = await setWork(999999, 'done');
+    expect(limited.status).toBe(429);
+    expect(limited.json.error.code).toBe('RATE_LIMITED');
+    signInAs(member);
+    expect((await setWork(forMia, 'pending')).status).toBe(200);
+  });
+});
+
+describe("the status route's undo (CONTRACT 29)", () => {
+  it('keeps Reported done on an Undo, and moves a plain Reopen to In progress', async () => {
+    signInAs(pm);
+    const id = (await create(project.id, { title: 'Undo me', assigneeId: member.id })).json.data.id;
+    signInAs(member);
+    await setWork(id, 'done');
+    signInAs(pm);
+    await setStatus(id, { status: 'done' });
+    const undone = await setStatus(id, { status: 'open', undo: true });
+    expect(undone.status).toBe(200);
+    expect(undone.json.data).toMatchObject({ status: 'open', workStatus: { status: 'done' } });
+    await setStatus(id, { status: 'done' });
+    const reopened = await setStatus(id, { status: 'open' });
+    expect(reopened.json.data.workStatus).toMatchObject({ status: 'in_progress', byId: pm.id });
+    const bad = await setStatus(id, { status: 'done', undo: 'yes' });
+    expect(bad.status).toBe(400);
+    expect(bad.json.error.fields.undo).toBe('Send true or false.');
   });
 });

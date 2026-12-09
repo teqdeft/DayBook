@@ -1,0 +1,164 @@
+/* The task window's Status (CONTRACT 29, Task window: the Status control), as the prototype's
+   `.wsg` / `.wsb` / `.ws-line`: four toggle buttons in a 2 × 2 grid (36 px, 44 px on a phone,
+   radius 10, 13 px 500), `--surface` with a 1 px `--line`; the pressed one in its tone (the chip
+   colours) with a 1.5 px border in its strong colour and 600 weight. Muted 13 px lines under it. */
+/* a block, not the rail's flex row (`.rail dd`) */
+.status > dd.value {
+  display: block;
+}
+
+.group {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 6px;
+}
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 0;
+  height: 36px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--text-small);
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-press) var(--ease-press),
+    border-color var(--dur-press) var(--ease-press),
+    color var(--dur-press) var(--ease-press);
+}
+
+.button:hover {
+  background: var(--surface-muted);
+  color: var(--ink);
+}
+
+.button:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.button svg {
+  flex: none;
+}
+
+.button[aria-pressed='true'] {
+  border-width: 1.5px;
+  font-weight: 600;
+  cursor: default;
+}
+
+.button[data-status='pending'][aria-pressed='true'] {
+  border-color: var(--ink-2);
+  background: var(--line);
+  color: var(--ink-2);
+}
+
+.button[data-status='in_progress'][aria-pressed='true'] {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary-text);
+}
+
+.button[data-status='blocked'][aria-pressed='true'] {
+  border-color: var(--red);
+  background: var(--red-soft);
+  color: var(--red-text);
+}
+
+.button[data-status='done'][aria-pressed='true'] {
+  border-color: var(--marigold);
+  background: var(--marigold-soft);
+  color: var(--marigold-text);
+}
+
+/* while a press waits for its answer the others wait too */
+.button[aria-disabled='true']:not([aria-pressed='true']) {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.button[aria-disabled='true']:not([aria-pressed='true']):hover {
+  background: var(--surface);
+  color: var(--ink-2);
+}
+
+.button[aria-busy='true'] {
+  cursor: progress;
+}
+
+/* the Completed tag's check sits close to its word */
+span.completed {
+  gap: 4px;
+}
+
+.line {
+  margin: 6px 0 0;
+  font-size: var(--text-small);
+  line-height: 18px;
+  color: var(--muted);
+}
+
+.line + .line {
+  margin-top: 2px;
+}
+
+/* the source line after a press crossfades (never on load): the old one, laid over the new one,
+   fades out as the new one fades in */
+p.swap {
+  position: relative;
+}
+
+.lineIn {
+  display: block;
+  animation: line-in var(--dur-tag) var(--ease-out) backwards;
+}
+
+.lineOut {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  animation: line-out var(--dur-tag) var(--ease-out) forwards;
+  pointer-events: none;
+}
+
+@keyframes line-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes line-out {
+  to {
+    opacity: 0;
+  }
+}
+
+/* Reduced motion: the colours change at once; the source line keeps its crossfade (the token).
+   The spinner is BusyButton's (it pulses instead of turning there). */
+@media (prefers-reduced-motion: reduce) {
+  .button {
+    transition: none;
+  }
+}
+
+/* A phone: 44 px targets, and the item takes the rail's whole width (two columns there). */
+@media (max-width: 640px) {
+  .button {
+    height: 44px;
+  }
+
+  .status {
+    grid-column: 1 / -1;
+  }
+}

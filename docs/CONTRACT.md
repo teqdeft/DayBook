@@ -70,7 +70,8 @@ copy match. Data-driven numbers may differ from the artboard; layout and styling
   `kinds`, `fileMessages`) (CONTRACT 27). `src/lib/motion/` is client code (Pointer Events, the Web
   Animations API); its pure files `tokens`, `settle` and `commitMotion` may be imported anywhere.
   The pure `projectFiles/access.js` gains `canSeeLinkedOnTask`, `needsShareConfirm` and
-  `isProjectManager` (CONTRACT 28).
+  `isProjectManager` (CONTRACT 28). Client components may also import the pure
+  `@/modules/projectTasks/mineKeys` and `@/modules/projectTasks/workStatusRule` (CONTRACT 29).
 
 ## 3. Code conventions
 
@@ -276,6 +277,7 @@ checkInIp, checkOutIp, note, lateMinutes, isWorkingDay, checkoutStatus, source }
 - `getLastReportDateByProject(userId)` → `{ [projectId]: 'YYYY-MM-DD' }` ("Your last update").
 - `listSubmittedUserIds(userIds, workDate)`, `listSubmittedDays({ userIds, from, to })` →
   `{ [userId]: string[] }` (CONTRACT 25).
+- `submitReport` tells projectTasks about linked lines for the reported-done notice (CONTRACT 29).
 
 ### projects (owner: projects)
 
@@ -295,10 +297,16 @@ memberCount }]`; `getPickerFor(userId)` → `{ urgent, mine, others, requests }`
 
 - Section 13 has the module; CONTRACT 22 and 27 extend it.
 - `listAssigneeOptions` → `AssigneeOption[]` with `kind` and `openHere`; `listOpenForUser(user)`
-  (the CONTRACT 28 Today rule, with `phase` and `dueDate`); `listMine({ viewer, today, limit })`,
+  (the CONTRACT 28 Today rule, with `phase` and `dueDate`); `listMine` (CONTRACT 29 below),
   `countMineDue({ viewer, today })`, `updateCountsFor`, `latestLinesFor`, `bulkUpdate({ user,
 projectId, changes, shareConfirmed, ip })`; create, update and `attachFiles` take link fields;
   answers carry `toldEarlierName` (CONTRACT 28).
+- `listMine({ viewer, view, projectId, period, today, timeZone, completed })` → `MineList` (Mine and
+  Given by me, open and Completed, exact tab counts); `countReportedDone({ viewer })`;
+  `workStatusFor({ viewer, taskIds })` → `WorkStatusView` per task; `setWorkStatus({ user, id,
+status, ip })`; `watchReportedDone` and `sendReportedDone` (called by the report submit);
+  `setStatus` takes `undo`; `TaskDetails` gains `workStatus`, `workStatusReady`, `canSetWorkStatus`,
+  `done` (CONTRACT 29).
 
 ### dashboard (owner: dashboards)
 
@@ -375,7 +383,8 @@ projects → `projects/[id]/phase`, `deadline`, `phases/[phase]/dates`, `documen
 `attendance/people/**`, `attendance/needs-look`, `holidays/**`, `leave/**` (25), projects →
 `uploads/**`, `project-files/**`, `project-tasks/[id]/files` and `GET project-tasks/[id]` (27),
 projects → `GET projects/[id]/files` (the picker), `POST projects/[id]/tasks/bulk`,
-`DELETE project-tasks/[id]/links/[fileId]` (28).
+`DELETE project-tasks/[id]/links/[fileId]` (28), projects → `POST project-tasks/[id]/work-status`
+(29).
 
 Downloads ("Download Excel" buttons) — each screen uses an endpoint its viewers are allowed to call:
 Team dashboard and Employee detail → `GET /api/exports/hours?from=&to=&userId=` (`export.hours`,
@@ -517,6 +526,10 @@ faded?, title? }], height }` (Today's "This week" and Overview's stacked "Attend
 items may be checkboxes (`checked`, `keepOpen`); `Dialog`, `Drawer` and toasts play an exit
 (`usePresence`) (CONTRACT 28).
 
+**task** gains `WorkStatusChip` (server-safe; `{ task, pending = 'text' | 'tag' | 'none', size,
+today? }`), the pure `workStatusLook.js` (the chip words and tones) and the rail's `TaskWindowStatus`
+(the Status control); `TaskWindowProvider` takes `deepLink` (CONTRACT 29).
+
 ## 9. Pages and ownership
 
 | Owner                                                    | Files                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
@@ -584,6 +597,12 @@ items may be checkboxes (`checked`, `keepOpen`); `Dialog`, `Drawer` and toasts p
 | shell, today (M)                                         | `src/app/(app)/my-tasks/**` (new, replacing O's stub); `(app)/team/{page.js,page.module.css}`, `(app)/overview/{page.js,page.module.css}`; `(app)/today/{PriorityCard.jsx,PriorityCard.module.css,todayData.js}`; tests: `tests/unit/{myTasksView,myTasksCard,todoCardRender,todoCardActions}.test.js` (`myTasks*` new), `tests/services/{myTasksPage (new),todayTaskFiles,todayTakenTasks (new)}.test.js` (CONTRACT 28)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | owner requests (R)                                       | `src/modules/preferences/schemas.js`, `src/components/UserPrefs.jsx`, `src/components/live/LiveNotifications.jsx` (the `sound` fallback only), `src/app/(app)/my-settings/{sections.js,MySettingsSections.jsx}`, `src/app/(app)/report/{SlackPreview.jsx,SlackPreview.module.css}`, `src/lib/copyText.js` (new); tests: `tests/services/{preferences,preferencesRoute}.test.js`, `tests/unit/{mySettings,liveRules,liveLeader,liveRecovery,copyText (new)}.test.js`, `tests/helpers/liveFakes.js` (only where the default choice matters) (CONTRACT 28)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | orchestrator (F)                                         | `tests/e2e/{live-notifications,my-settings,checkin-report}.spec.js` (Two more owner requests: the default Sound is All, the Copy button); `tests/e2e/{project-board,task-files,project-plan,board-focus,smoke,todo,project-files}.spec.js` (changed: "Add task" in the toolbar, the "Assign to" radio chips, the Filter menu in place of "Highlight cards", pointer drag in place of `dragTo`, the nav lists with My tasks, the Files tab's "· On 1 task" for the demo-linked brand guide), new `tests/e2e/{task-links,assign-to-me,board-motion,board-table,completed-project,no-sideways-scroll,board-perf}.spec.js`, `tests/e2e/support/board.js` (new: `pointerDrag`, `expectNoSidewaysScroll`, `runningAnimations`, which waits at most 2 s until `document.getAnimations().filter((a) => a.playState === 'running' && a.effect?.getComputedTiming().iterations !== Infinity)` is empty), `tests/e2e/support/{fixtures,demoData,files}.js` (`demoData.js` gains `addTasks` and `removeTasks` for board-perf), `playwright.config.js` (`chrome` gets `testIgnore: ['**/no-sideways-scroll.spec.js', '**/board-perf.spec.js']`; a `scrollbars` project with `testMatch: '**/no-sideways-scroll.spec.js'` and `use: { ...devices['Desktop Chrome'], channel: 'chrome', viewport: { width: 1440, height: 1000 }, launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'] } }`; a `perf` project with `testMatch: '**/board-perf.spec.js'` added only when `process.env.PERF === '1'`; so no spec runs twice against the one demo database) (CONTRACT 28)                                                                                                                                                                                                                                                                                                                                                          |
+| orchestrator (O first)                                   | `db/migrations/021_task_work_status.js`, `src/modules/projectTasks/{migration021,mineKeys}.js`, `src/config/version.js`, `src/modules/notifications/alerts.js`, `db/demo/{myTasks,priority,seedDemo}.js`, `.github/workflows/migration-check.yml` (CONTRACT 29)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| orchestrator (O last)                                    | `README.md`, `tests/unit/hostScripts.test.js`, `docs/design/my-tasks-prototype.html` (CONTRACT 29)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| projects (server, S)                                     | `src/modules/projectTasks/{mine,writes,schemas,service,taskDetails,assignees,shared,updates}.js` and new `{workStatus,workStatusReads,workStatusRule,reportedDone,reportedDoneCopy,given,minePeriod,mineRead}.js`; `src/modules/reports/submit.js` (the reported-done hook); `src/app/api/project-tasks/[id]/{work-status,status}/route.js` (CONTRACT 29)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| projects, today (client, W)                              | `src/components/task/**` (new `{TaskWindowStatus,WorkStatusChip}.jsx`, `{useWorkStatus,workStatusLook,workStatusView}.js`); `(app)/projects/[id]/{BoardTab.jsx,phasesView.js,TaskUndoProvider.jsx,TaskCheck.jsx}`, `_board/{CardTop.jsx,boardFilters.js,ProgressBand.jsx}`, `_board/table/**`; `(app)/today/{PriorityCard.jsx,PriorityCard.module.css,todayData.js}` and new `priorityRows.js` (CONTRACT 29)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| shell (My tasks, M)                                      | `src/app/(app)/my-tasks/**` (CONTRACT 29)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| orchestrator (F)                                         | `tests/e2e/my-tasks-status.spec.js` (new) and the specs whose chip words or tick changed (CONTRACT 29)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 
 Every page starts with `const user = await requirePage('<permission>')`, renders `<TopBar ... />`
 then its blocks, has a loading skeleton (`loading.js`) and empty states. Page permissions:
@@ -595,6 +614,8 @@ see the PM view, active members the member view, anyone else 404; CONTRACT 27), 
 /attendance/leave `attendance.correct` (CONTRACT 25), /people `people.manage`, /overview
 `overview.view`, /settings `settings.manage`, /settings/roles `roles.manage`, /my-settings any
 signed-in person (`requireUser()`), /my-tasks `project.manage` (PMs and Admins; CONTRACT 28).
+`/my-tasks` reads `view`, `tab`, `period`, `group`, `project`, `task` from the address
+(CONTRACT 29).
 
 ## 10. Tests
 
@@ -692,18 +713,25 @@ Tasks can carry files (CONTRACT 27). Tasks can carry links to project files (CON
   Admin who takes it themself; CONTRACT 28), `status` open |
   done, `done_at`, `done_by`, `created_by`, `updated_by`. `report_tasks.project_task_id` (nullable,
   ON DELETE SET NULL) links a report line to the priority task it worked on; carry-over keeps it.
+  `work_status` (pending | in_progress | blocked | done, NULL = never set), `work_status_at`,
+  `work_status_by` (migration 021): the hand status; the task's work status is the newer of it and
+  the latest counted report line (CONTRACT 29).
 - Who: create, edit (title, details, priority, assignee), mark done / reopen and delete need
   `project.manage` for that project (the project's PM, or Admin) — same rule as editing the project.
   PM, Admin and `team.view` holders read every task; other members read only the tasks for them and
-  for anyone on the project (CONTRACT 27). Order everywhere: P1, P2, P3, then oldest first.
+  for anyone on the project (CONTRACT 27). Order everywhere: P1, P2, P3, then oldest first. The
+  task's person may set the work status in any role; closing and reopening still need
+  `project.manage` (CONTRACT 29).
 - Notifications (type, in the bell and on the desktop): `project_task.added` to the assignee, or to
   every active member when unassigned ("New P1 task on internal-tool: Fix login timeout");
   `project_task.changed` when priority or assignee changes (to the new assignee / members);
   `project.member_added` to people newly added to a project ("You were added to acme-store").
   Links open the task on the project page (`/projects/[id]?task=<id>`); `project_task.files_added`
   when files are added later (CONTRACT 27). `project_task.reassigned` tells the earlier person when
-  the person of an open task changes (CONTRACT 28). Audit: `project_task.create`,
-  `project_task.update`, `project_task.done`, `project_task.reopen`, `project_task.delete`.
+  the person of an open task changes (CONTRACT 28). `project_task.reported_done` tells the creator
+  and the PM when a task's work status becomes done (CONTRACT 29). Audit: `project_task.create`,
+  `project_task.update`, `project_task.done`, `project_task.reopen`, `project_task.delete`,
+  `project_task.work_status` (CONTRACT 29).
 - `projectTasks` module (`@/modules/projectTasks`):
   - `listForProject({ viewer, projectId, status? })` → `[{ id, projectId, title, details, priority,
 status, assignee: { id, name, initials, role, status } | null, createdBy, createdAt, doneAt,
@@ -718,13 +746,16 @@ doneBy, latestReport: { status, userId, userName, workDate } | null }]`.
     for the report page) and `findByIds(ids, { trx?, lock? })` → Map (share-locks the rows inside
     the caller's transaction, used by report saves).
   - `latestReport` is returned in full only to viewers with `team.view`; other members see it only
-    when the line is their own (employees see their own data).
+    when the line is their own (employees see their own data). Status chips no longer read it
+    (CONTRACT 29).
 - Reports: task lines carry `projectTaskId`, `priority` and `projectTaskTitle`;
   `reports.getPriorityLinks({ projectId, from, to })` feeds the project report's Priority column and
   the Excel Tasks sheet's Priority column. The Slack report text is unchanged.
 - API: `GET/POST /api/projects/[id]/tasks`, `PATCH/DELETE /api/project-tasks/[id]`,
   `POST /api/project-tasks/[id]/status { status: 'open' | 'done' }`. Reports' PUT/submit bodies accept
   `projectTaskId` on a task (must be an open task of that entry's project, or the one already linked).
+  `POST /api/project-tasks/[id]/work-status { status }`; `POST /api/project-tasks/[id]/status` also
+  takes `undo` (CONTRACT 29).
 - UI: shared `PriorityTag` component (`@/components/PriorityTag`, `{ priority: 'p1'|'p2'|'p3', size }`:
   P1 red, P2 marigold, P3 neutral, text "P1"). A "Priority tasks" card on `/projects/[id]` (manage; replaced by the Board, CONTRACT 27),
   a P-count on My projects cards, a "Priority tasks" card on Today, priority suggestions in the daily
@@ -1281,7 +1312,7 @@ onToolCall? })` → `{ text, data }`: checks availability (`AI_OFF`), the compan
 
 ### Version label
 
-- `APP_VERSION` in `src/config/version.js` (now '1.13'; raised with each release). Shown as small
+- `APP_VERSION` in `src/config/version.js` (now '1.14'; raised with each release). Shown as small
   muted "Daybook v1.05" at the bottom of the sidebar and under the sign-in card.
 
 ### Notification center
@@ -1663,7 +1694,7 @@ Breadcrumb, square, name and health pill, subtitle "Acme Clinics · PM: Riya Kap
 - **Another PM** (`team.view`, can't manage): sees health, progress, deadline, stepper, critical tasks, phases with tasks and dates, the timeline and hours, with no ticks, Add, Edit, Move, Change deadline or AI line. In place of the AI summary: nothing, and Critical tasks takes the width. In Phases: the muted "Only Riya Kapoor and Admins can edit phases." on top, and "Files and notes are only for Riya Kapoor and Admins." in each open section (CONTRACT 27: the Board's "Only Riya Kapoor and Admins can change tasks and phases." and the Files tab's "Files are only for Riya Kapoor, Admins and people on the project."). They get no files unless they are a member of the project, then a member's files (CONTRACT 27).
 - **Undo**: Delete hides the row at once with a toast and Undo for 6 s (`useToastSlot`, as the bell's Undo). The `DELETE` is sent when the toast ends, on unmount, or on `pagehide` with `keepalive`. Undo cancels it. A failed delete brings the row back with an error toast. Every sent delete refreshes the page once it is done, also after the board unmounted (the tab shown next was loaded before the delete went out). Ticking a task: the prototype's "Marked done." with Undo, which reopens it.
 - Notification links to `#priority` become `?tab=phases` (CONTRACT 27: task links are `/projects/[id]?task=<id>`); `HoursCard` links gain `tab=hours`.
-- **Shared client parts** (in `src/app/(app)/projects/[id]/`): `MovePhaseButton` `{ projectId, currentPhase, targetPhase, plan, today, children | label, variant, size, className }` (sends `{ phase: targetPhase, from: currentPhase }`); `BusyButton` `{ busy, onClick, …Button props }`, a button that keeps keyboard focus while it works (`aria-disabled`, never `disabled`), for the AI card's buttons; `TaskCheck` `{ taskId, title, done, className }`, whose Undo toast lives in `TaskUndoProvider` (mounted by `ProjectView` around every tab, so the toast outlives a row that leaves the list); `DueTag` `{ dueDate, today, done, className }`; `UndoToast` `{ pending, onUndo, onEnd, onLeave?, duration? }` with `UNDO_MS` 6000; `planFormat.js` for dates and phase copy.
+- **Shared client parts** (in `src/app/(app)/projects/[id]/`): `MovePhaseButton` `{ projectId, currentPhase, targetPhase, plan, today, children | label, variant, size, className }` (sends `{ phase: targetPhase, from: currentPhase }`); `BusyButton` `{ busy, onClick, …Button props }`, a button that keeps keyboard focus while it works (`aria-disabled`, never `disabled`), for the AI card's buttons; `TaskCheck` `{ taskId, title, done, className }`, whose Undo toast lives in `TaskUndoProvider` (mounted by `ProjectView` around every tab, so the toast outlives a row that leaves the list); unticking a box while its "Marked done." toast still shows is the Undo (CONTRACT 29); `DueTag` `{ dueDate, today, done, className }`; `UndoToast` `{ pending, onUndo, onEnd, onLeave?, duration? }` with `UNDO_MS` 6000; `planFormat.js` for dates and phase copy.
 
 ### Files and notes
 
@@ -1754,7 +1785,7 @@ Two asks from the owner, approved with the answers at the end of this section (1
 
 ### Words
 
-- **To-do** = the lines of the person's report for today, written before the work is done. **It is not a new list**: a to-do line _is_ a daily-report task line (`report_tasks`) of today's draft, so the morning plan and the evening report are the same rows. Ticked = Done; not ticked = In progress (Blocked keeps its tag and can be ticked to Done). There is still one priority-task list (CONTRACT 22); ticking a to-do line never closes a priority task.
+- **To-do** = the lines of the person's report for today, written before the work is done. **It is not a new list**: a to-do line _is_ a daily-report task line (`report_tasks`) of today's draft, so the morning plan and the evening report are the same rows. Ticked = Done; not ticked = In progress (Blocked keeps its tag and can be ticked to Done). There is still one priority-task list (CONTRACT 22); ticking a to-do line never closes a priority task and never sets its work status (CONTRACT 29).
 - **Open task** = a line In progress or Blocked in a **submitted** report that no later line was carried from and that isn't closed. A **lapsed draft** (a draft that locked without being submitted, a missed day, and that no approved edit request reopened: `suggestions.isLapsedDraft`) never became a report, so its lines count for nothing here: they don't carry their source on, don't hide a suggestion by title, and don't stop Done already or carrying the task again (with its `first_reported_on`).
 - **Closed** = the person said "Done already" (reason `done`) or "Not needed" (reason `dropped`) about an open task without bringing it into today. It is recorded on the old line only; the old report itself doesn't change (no new revision, no Slack update).
 - **Suggestion** = an open task of the person from the last 30 days before today, on a project that is still active (or a project request still pending), with no later line of the person on the same project with the same normalised title (any status). Duplicates by normalised title: the newest wins. Newest first, at most 10 per project. Only while the person's `carryOver` preference is on.
@@ -4747,7 +4778,7 @@ at], ...], shown: [[id, at], ...] }` (each list keeps the last 50 ids; entries o
 ### Important notifications (`src/modules/notifications/alerts.js`, new, pure, browser-safe)
 
 `ALERT_TYPES` is the one list: a frozen object `{ [type]: 'important' | 'normal' }` with **every**
-type Daybook creates (45: 19 important, 26 normal). Group and icon come from the type's prefix
+type Daybook creates (46: 19 important, 27 normal). Group and icon come from the type's prefix
 (`ALERT_GROUPS`). The table is the contract; the test pins it.
 
 | #   | Type                                 | Important | Group      | Why                                                                                          |
@@ -4797,6 +4828,7 @@ type Daybook creates (45: 19 important, 26 normal). Group and icon come from the
 | 43  | `ai.hr_notes`                        | no        | ai         | A weekly read.                                                                               |
 | 44  | `project_task.files_added`           | no        | task       | New files on your task; like the other task types.                                           |
 | 45  | `project_task.reassigned`            | no        | task       | Your task went to someone else; like the other task types.                                   |
+| 46  | `project_task.reported_done`         | no        | task       | Someone says a task you gave or manage is done; like the other task types.                   |
 
 - `ALERT_GROUPS` (prefix → group): `attendance.`, `attendance_correction.` → `attendance`;
   `leave.`, `holiday.`, `wfh_request.` → `calendar`; `project.`, `project_request.` → `project`;
@@ -5684,7 +5716,7 @@ migrate line this time."
 ### Tests and version
 
 - **Unit** (node only, no DOM; fakes for every browser API):
-  - `tests/unit/notificationAlerts.test.js` (A): `ALERT_TYPES` has exactly the 45 types of the
+  - `tests/unit/notificationAlerts.test.js` (A): `ALERT_TYPES` has exactly the 46 types of the
     table (the list is written out in the test) with their levels, 19 important; every type's prefix
     has a group; `alertLevel`/`alertGroup` for an unknown type; `assertClassified('made.up')` throws
     and names CONTRACT 26. **Source scan**: every `.js`/`.jsx` file under `src/`, `scripts/` and
@@ -7263,7 +7295,7 @@ A centred `Dialog` 720 px, two columns (CONTRACT 28), at most 90% high, own scro
    is), the title (20 px semibold Schibsted, `tabIndex={-1}`, focused on open), X ("Close").
 2. **Facts** (`<dl>`, two columns, label 13 px muted): Owner (avatar and full name, or "Anyone on the
    project"; plus the away label), Due (`DueTag`), Priority (`PriorityTag` and "critical" after P1),
-   Added by ("Riya Kapoor on Mon, 23 Nov").
+   Added by ("Riya Kapoor on Mon, 23 Nov"). The rail gains Status after Assigned to (CONTRACT 29).
 3. **Note**: the `details` text, 15 px, line breaks kept; "No note." muted.
 4. **Files (n)** (only when `canSeeFiles`): pictures first as a grid of 120 x 90 thumbnails
    (`thumbUrl`, else the picture tile; name 12 px and size under each; a click opens the picture
@@ -8444,9 +8476,8 @@ written "#88".
   files plus its links.
 - **Task number** = the task's id written "#88" (`project_tasks.id`, global, the same number on
   every screen; no per-project numbers).
-- **Status chip** = the small tag on a card or row saying where the work stands, from the newest
-  daily-report line about the task that the viewer may see: "In progress", "Blocked", "Done";
-  nothing on a card without a line; "To do" (muted text) in the Table.
+- **Status chip** = the task's work status (CONTRACT 29): In progress, Blocked, Reported done on
+  cards; Pending and Completed too in the Table and My tasks.
 - **Mine** = the toolbar toggle that keeps the viewer's own tasks in view ("Mine (3)").
 - **Faces** = the row of round avatars in the toolbar, one per person with open tasks on the board,
   plus the dashed "Anyone" circle; pressing one keeps that person's tasks in view.
@@ -8461,7 +8492,7 @@ written "#88".
 - **The earlier person** = the task's person just before a change of person.
 - **My tasks** = the open tasks whose person is the viewer, on Active and On hold projects the
   viewer is a member of or manages; a page (`/my-tasks`) and a card on the PM and Admin home pages,
-  for PMs and Admins.
+  for PMs and Admins. CONTRACT 29 adds Completed tasks, status tabs and Given by me.
 - **Share confirm** = the line Daybook shows before a save would let someone who isn't a manager
   open an "Only PM and Admins" file through a task ("Attach and share", "Add task and share", "Save
   and share", "Give and share").
@@ -8474,21 +8505,21 @@ written "#88".
 
 Tasks (B's rules, C's, T's, D's and M's screens follow them):
 
-| Viewer                                     | Board and Table                                                         | Assign to me (take)                | Give a task to someone                                                              | Tick, edit, move, delete, bulk | Time on tasks            | Updates, status chip, latest report | My tasks                                   | Reopen project |
-| ------------------------------------------ | ----------------------------------------------------------------------- | ---------------------------------- | ----------------------------------------------------------------------------------- | ------------------------------ | ------------------------ | ----------------------------------- | ------------------------------------------ | -------------- |
-| The project's PM                           | every task, managers' board and table (select, bulk)                    | yes                                | Anyone, an active member, themself; never an Admin or another PM who isn't a member | yes                            | everyone's               | everyone's lines                    | yes (sidebar, `/team` card)                | yes            |
-| Admin who is a member                      | every task, managers' view                                              | yes                                | Anyone, an active member, the PM, themself                                          | yes                            | everyone's               | everyone's                          | yes (sidebar, `/overview` card)            | yes            |
-| Admin who isn't a member (the CEO usually) | every task, managers' view                                              | yes, **without becoming a member** | Anyone, an active member, the PM, themself; never another Admin who isn't a member  | yes                            | everyone's               | everyone's                          | yes                                        | yes            |
-| The CEO                                    | as an Admin; no Today (untracked), so taken tasks show only in My tasks | yes                                | as an Admin                                                                         | yes                            | everyone's               | everyone's                          | yes                                        | yes            |
-| Member, the task's person                  | own and Anyone tasks, read only (no select)                             | no                                 | no                                                                                  | no ("Add to to-do")            | own minutes only         | own lines only                      | no (Today)                                 | no             |
-| Member, not the task's person              | never sees the task (own and Anyone only)                               | no                                 | no                                                                                  | no                             | no                       | no                                  | no                                         | no             |
-| Anyone task, any member                    | sees it                                                                 | no                                 | no                                                                                  | no                             | own minutes only         | own lines only                      | no (Today)                                 | no             |
-| HR on the project (a member)               | as a member                                                             | no                                 | no                                                                                  | no                             | own minutes only         | own lines only                      | no (Today)                                 | no             |
-| HR not on the project                      | 404                                                                     | no                                 | no                                                                                  | no                             | no                       | no                                  | no                                         | no             |
-| Another PM, not a member                   | read-only PM view: every task, Table without select                     | no                                 | no                                                                                  | no                             | everyone's (`team.view`) | everyone's                          | their own projects only                    | no             |
-| Another PM who is a member                 | read-only PM view                                                       | no                                 | no                                                                                  | no                             | everyone's               | everyone's                          | lists tasks given to them here, no tick    | no             |
-| Someone taken off the project              | 404; their old tasks show "Not on the project"                          | no                                 | no                                                                                  | no                             | no                       | no                                  | those tasks leave their My tasks and Today | no             |
-| Deactivated                                | signed out                                                              | no                                 | no                                                                                  | no                             | no                       | no                                  | no                                         | no             |
+| Viewer                                     | Board and Table                                                         | Assign to me (take)                | Give a task to someone                                                              | Tick, edit, move, delete, bulk | Time on tasks            | Updates and latest report (status chip: the work status, CONTRACT 29) | My tasks (see CONTRACT 29)                 | Reopen project |
+| ------------------------------------------ | ----------------------------------------------------------------------- | ---------------------------------- | ----------------------------------------------------------------------------------- | ------------------------------ | ------------------------ | --------------------------------------------------------------------- | ------------------------------------------ | -------------- |
+| The project's PM                           | every task, managers' board and table (select, bulk)                    | yes                                | Anyone, an active member, themself; never an Admin or another PM who isn't a member | yes                            | everyone's               | everyone's lines                                                      | yes (sidebar, `/team` card)                | yes            |
+| Admin who is a member                      | every task, managers' view                                              | yes                                | Anyone, an active member, the PM, themself                                          | yes                            | everyone's               | everyone's                                                            | yes (sidebar, `/overview` card)            | yes            |
+| Admin who isn't a member (the CEO usually) | every task, managers' view                                              | yes, **without becoming a member** | Anyone, an active member, the PM, themself; never another Admin who isn't a member  | yes                            | everyone's               | everyone's                                                            | yes                                        | yes            |
+| The CEO                                    | as an Admin; no Today (untracked), so taken tasks show only in My tasks | yes                                | as an Admin                                                                         | yes                            | everyone's               | everyone's                                                            | yes                                        | yes            |
+| Member, the task's person                  | own and Anyone tasks, read only (no select)                             | no                                 | no                                                                                  | no ("Add to to-do")            | own minutes only         | own lines only                                                        | no (Today)                                 | no             |
+| Member, not the task's person              | never sees the task (own and Anyone only)                               | no                                 | no                                                                                  | no                             | no                       | no                                                                    | no                                         | no             |
+| Anyone task, any member                    | sees it                                                                 | no                                 | no                                                                                  | no                             | own minutes only         | own lines only                                                        | no (Today)                                 | no             |
+| HR on the project (a member)               | as a member                                                             | no                                 | no                                                                                  | no                             | own minutes only         | own lines only                                                        | no (Today)                                 | no             |
+| HR not on the project                      | 404                                                                     | no                                 | no                                                                                  | no                             | no                       | no                                                                    | no                                         | no             |
+| Another PM, not a member                   | read-only PM view: every task, Table without select                     | no                                 | no                                                                                  | no                             | everyone's (`team.view`) | everyone's                                                            | their own projects only                    | no             |
+| Another PM who is a member                 | read-only PM view                                                       | no                                 | no                                                                                  | no                             | everyone's               | everyone's                                                            | lists tasks given to them here, no tick    | no             |
+| Someone taken off the project              | 404; their old tasks show "Not on the project"                          | no                                 | no                                                                                  | no                             | no                       | no                                                                    | those tasks leave their My tasks and Today | no             |
+| Deactivated                                | signed out                                                              | no                                 | no                                                                                  | no                             | no                       | no                                                                    | no                                         | no             |
 
 Files and links (A's rule, every read):
 
@@ -8600,7 +8631,7 @@ is on this project, or anyone on the project.", unchanged words):
 
 1. `null` (Anyone on the project);
 2. an active member (any role, tracked or not);
-3. the project's PM while active;
+3. the project's PM while active and while their role is PM or Admin (CONTRACT 29);
 4. **an active Admin setting themself** (`assigneeId === actor.id && actor.role === 'admin'`), on any
    project, member or not;
 5. the task's current person, unchanged (`before?.assigneeId === assigneeId`; as 1.12 `editChanges`
@@ -8626,9 +8657,9 @@ avatarUrl, designation, role, status: 'active', kind: 'me' | 'pm' | 'member', op
   (away, or an Admin who took it and isn't on the project) and "Anyone" are added by the browser
   (D's and C3's views, from the task's own `assignee`). Loaded in `loadProjectHead` for managers
   (`head.options`).
-- **`repo.ASSIGNEE_IS_MEMBER`**: 1 for NULL, a `project_members` row, the project's `pm_id`, **or an
-  assignee whose `users.role` is `'admin'`**; so a card never says "Not on the project" for an Admin
-  who took the task. A deactivated Admin still shows "Deactivated" (status).
+- **`repo.ASSIGNEE_IS_MEMBER`**: 1 for NULL, a `project_members` row, the project's `pm_id` (role PM,
+  CONTRACT 29), **or an assignee whose `users.role` is `'admin'`**; so a card never says "Not on the
+  project" for an Admin who took the task. A deactivated Admin still shows "Deactivated" (status).
 - **`messages.recipients({ task, members, manager, others, actorId })`**: a person is found among
   `members`, `manager` and `others`; Anyone still goes to active members only. So the PM's later
   change to a task the CEO took tells the CEO.
@@ -8831,22 +8862,17 @@ Edit details' line) and `sharedByLink: boolean`. Members never get another perso
   (case-insensitive, after `normalize('NFC')`); "#88" also matches task #88, and digits only ("88")
   match task #88 as well as titles containing 88 (as option B), so "404" still finds "Fix the 404
   page".
-- **Status chip**: from the newest report line on the task that the viewer may see (the §13 rule
-  `ownOnlyFor`: viewers without `team.view` see only their own lines): `in_progress` → "In progress"
-  (`--primary-soft` / `--primary-text`), `blocked` → "Blocked" (`--red-soft` / `--red-text`),
-  `done` → "Done" (`--green-soft` / `--green-text`); the line's date in the chip's `title`
-  ("Mon, 23 Nov") and in visually hidden text (", Mon, 23 Nov"). A done task (`status 'done'`): no
-  chip on its card (it is folded and ticked), "Done" in the Table. An open task without a line: no
-  chip on its card, muted "To do" in the Table.
+- **Status chip**: CONTRACT 29, The work status rule.
 - **Report lines** ("Updates"): `report_tasks` rows linked to the task (`project_task_id`), of
   **submitted** reports, on an entry with `minutes > 0` (the §24 rule, as `listReportLines`). The
-  newest line the viewer may see is **one rule** for the status chip, the Table's line under the
-  title, Updates and Latest report: take those lines; when `ownOnlyFor` is set, keep only that
-  person's lines **before** picking the newest (not 1.12's last-reported-day rule, which could pick
-  someone else's line and then hide it); order newest first by `work_date`, `submitted_at`, id.
+  newest line the viewer may see is **one rule** for Updates and Latest report (the chip and the
+  Table's line follow the work status, CONTRACT 29): take those lines; when `ownOnlyFor` is set,
+  keep only that person's lines **before** picking the newest (not 1.12's last-reported-day rule,
+  which could pick someone else's line and then hide it); order newest first by `work_date`,
+  `submitted_at`, id.
   `latestLinesFor` and `listUpdates` share this read, and `TaskDetails.latestReport` = `updates[0]`
   (null when there are none), so a member on an Anyone task that someone else reported on last sees
-  their own newest line in all four places. `withLatestReports` stays only for its 1.12 callers that
+  their own newest line in both places. `withLatestReports` stays only for its 1.12 callers that
   keep it (Today's rows). **New**
   `repo.countReportLines(taskIds, { ownOnlyFor })` (one grouped query) for the board and Table, and
   `repo.listUpdates(taskId, { ownOnlyFor, limit: 10 })` → `[{ userId, userName, avatarUrl, initials,
@@ -8863,30 +8889,24 @@ ended_at))` rounded down to whole minutes; portable), with `user_id = userId` wh
 
 #### My tasks and the badge (B reads, M and O show)
 
-- **`projectTasks.listMine({ viewer, today, limit = 200 })`** → `{ tasks: MineTask[], more: boolean }`:
-  open tasks with `assignee_id = viewer.id` on projects whose status is `'active'` or `'on_hold'`
-  (Completed left out), where the viewer is a member **or** manages the project (its `pm_id`, or an
-  Admin); through `withPlanColumns` (its pre-015 fallback reads no dates). Order: due date (none
-  last), then priority P1 to P3, then oldest first (`created_at`, `id`). `MineTask = { id, title,
-priority, status, phase, dueDate, project: { id, name, color, status }, canManage }` (`canManage`
-  = `projects.canManage(viewer, project)`). Uses the index `(assignee_id, status)`. `more` when there
-  were over `limit`.
+- **`projectTasks.listMine`**: CONTRACT 29.
 - **`projectTasks.countMineDue({ viewer, today })`** → number: the same rows with `due_date <=
 today` (overdue plus due today). One indexed count.
 - **Groups** (pure, M's `myTasksView.whenOf(dueDate, today)`, company date): `'overdue'` (before
   today), `'today'`, `'week'` (after today up to `weekRange(today).to`, `lib/time`, the company's
   Monday-to-Sunday week; on a Sunday nothing is `'week'` and Monday's tasks are `'later'`), `'later'`,
   `'none'` (no date). Labels "Overdue", "Today", "This week", "Later", "No date". A
-  group with nothing is left out.
+  group with nothing is left out. Groups gain "Completed" last (CONTRACT 29).
 - **Who**: PMs and Admins (`project.manage`). Employees and HR keep Today's Priority tasks card.
 
 #### Today (B reads, M shows)
 
 - **`repo.openForUser`** (Today's Priority tasks): open tasks on **active** projects where `(the
 viewer has a project_members row AND (assignee = viewer OR assignee IS NULL)) OR (assignee =
-viewer AND (the project's pm_id = viewer OR the viewer is an Admin))`. So a tracked Admin (Meera)
-  sees the tasks they took on Today; a person taken off still doesn't; PMs and the CEO have no Today
-  page (nav, unchanged).
+viewer AND ((the project's pm_id = viewer AND the viewer's role is PM) OR the viewer is an
+Admin))` (the role check: CONTRACT 29). So a tracked Admin (Meera) sees the tasks they took on
+  Today; a person taken off still doesn't, nor a `pm_id` holder now employee or HR who isn't a
+  member; PMs and the CEO have no Today page (nav, unchanged).
 - `listOpenForUser(user)` takes the user (an id still works: the role is read) and now selects
   `phase` and `dueDate` through `withPlanColumns` (1.12 had neither), for Today's Due column.
 
@@ -9231,7 +9251,7 @@ export function duration(name, reduced = prefersReducedMotion()) {
 | Bulk bar                                                                                      | rises `translateY(var(--shift-bar))` with a fade when the selection goes from none to some; fades out when it empties                                                                                                                                                                                                                              | `--dur-in`, `--dur-out`                         | `--ease-decelerate`, `--ease-accelerate`                             | fade                                               |
 | Done phases rail opens or folds                                                               | the rail's box scales from its old width (`scaleX`, `transform-origin: left`), the columns slide (FLIP), the tiles fade in (delay 60 ms)                                                                                                                                                                                                           | `--dur-room`, tiles `--dur-in`                  | `--ease-standard`; the tiles' fade `--ease-decelerate` (an entrance) | at once                                            |
 | Reopen project                                                                                | after the PATCH answers, the note and the "Completed" tag fade out, then the change (a local `shownStatus`, so they never come back before the refresh); "Add task" is there and focused                                                                                                                                                           | `--dur-out`                                     | `--ease-accelerate`                                                  | fade                                               |
-| My tasks tick                                                                                 | as the card tick, on the row                                                                                                                                                                                                                                                                                                                       | as above                                        |                                                                      | as above                                           |
+| My tasks tick                                                                                 | CONTRACT 29 (the row turns Completed and moves to its group)                                                                                                                                                                                                                                                                                       | as above                                        |                                                                      | as above                                           |
 
 #### Pointer drag (C2: replaces 1.12's native card drag)
 
@@ -10161,10 +10181,11 @@ Today and `?task=`.
      muted; for a viewer without `team.view`, whose number is only their own minutes, the label is
      **Your time**, so a member on an Anyone task never reads their 30m as the team's total);
      **Added by** ("Riya Kapoor on Mon, 23 Nov").
-3. **Footer**: manage: Delete (danger, left), Edit (secondary, Pencil), **Mark done** (primary) or the
-   green "Done" tag and "Reopen"; `today`: "Open project" (text, left) and "Add to to-do" / "In
-   to-do"; `member`: "Add to to-do" while `todoOpen`; **new `mine`**: "Open project" (text, left) and,
-   when `canManage`, Mark done or Reopen (My tasks' `TaskUndoProvider`); `team`: none.
+3. **Footer**: manage: Delete (danger, left), Edit (secondary, Pencil), **Mark done** (primary;
+   "Mark complete" on a Reported done task, CONTRACT 29) or the green "Completed" tag (CONTRACT 29;
+   "Done" before) and "Reopen"; `today`: "Open project" (text, left) and "Add to to-do" / "In
+   to-do"; `member`: "Add to to-do" while `todoOpen`; **new `mine`**: "Open project" (text, left)
+   and, when `canManage`, Mark done or Reopen (My tasks' `TaskUndoProvider`); `team`: none.
 
 - Mode `mine` never shows Edit, Delete, file X, Add files, Assign to me or Move to phase (they live
   on the project page).
@@ -10179,13 +10200,14 @@ Today and `?task=`.
   click (not on a control) opens the task window.
 - **Columns** (manage): select (a 18 px checkbox in a 44 px hit area, "Select Payment settings
   page"; the header's "Select all shown tasks"; done rows disabled), tick (`TaskCheck`; visually
-  hidden header "Done"), **#**, **Task** (the title button, 15 px 500; under it in 13 px the report
-  line "Blocked · Thu, 19 Nov" in red or "In progress · Mon, 23 Nov" in `--primary-text`, open tasks
-  only), **Phase** (only while sorted), **Person** (the face button with the full name, opening the
-  people window; "Anyone on the project"), **Priority**, **Due** (`DueTag`), **Status** (the chip,
-  "Done" for a done task, muted "To do"), **Files** (Paperclip 14 and the count, nothing at 0),
-  **Time** ("5h 40m"). Another PM: no select or tick; the face isn't a button; Time shows. Members: #,
-  Task, Person ("For you" / "Anyone"), Priority, Due, Status, Files.
+  hidden header "Done"), **#**, **Task** (the title button, 15 px 500; under it in 13 px the work
+  status and its day (CONTRACT 29), "Blocked · Thu, 19 Nov" in red or "In progress · Mon, 23 Nov"
+  in `--primary-text`, open tasks only), **Phase** (only while sorted), **Person** (the face button
+  with the full name, opening the people window; "Anyone on the project"), **Priority**, **Due**
+  (`DueTag`), **Status** (the work status chip, "Completed" for a done task, muted "Pending";
+  CONTRACT 29), **Files** (Paperclip 14 and the count, nothing at 0), **Time** ("5h 40m"). Another
+  PM: no select or tick; the face isn't a button; Time shows. Members: #, Task, Person ("For you" /
+  "Anyone"), Priority, Due, Status, Files.
 - **Grouped by phase** (default): a 44 px group row per phase (`--surface-muted`, `data-flip="group:<key>"`):
   the name (15 px 600), "Current" tag, "5 open" (13 px muted), and for managers on an open project,
   except on a done phase and on No phase yet, "+ Add task" (text button, Plus 14; accessible name
@@ -10202,9 +10224,9 @@ Today and `?task=`.
   Sorting lists the rows flat (no groups; the Phase column appears) and the status
   line under the toolbar gains the text button "Group by phase again". Orders: # (number), Task (A to
   Z), Phase (phase order, then the board order), Person (A to Z, Anyone last), Priority (P1 first,
-  then due), Due (soonest first, none last, then P1 first), Status (Blocked, In progress, To do, a
-  Done line, done), Files (most first), Time (most first). Rows slide to their places (Motion). The
-  sort lasts for the visit.
+  then due), Due (soonest first, none last, then P1 first), Status (Blocked, In progress, Pending,
+  Reported done, Completed), Files (most first), Time (most first). Rows slide to their places
+  (Motion). The sort lasts for the visit.
 - **Bulk bar** (managers; when one or more rows are selected; `role="region"` `aria-label="Selected
 tasks"`): sticky 16 px above the bottom of the window, centred, `fit-content` up to the full width,
   at least 56 px, radius 12, 1 px `--line`, `--surface`, `--shadow-menu`, padding 8 px 10 px 8 px
@@ -10276,40 +10298,20 @@ the Table without select, tick or bulk bar; everyone's time and updates (`team.v
 'project.manage'`, `badge: 'myTasks'`, `badgeRoles: ['pm', 'admin']`, `badgeLabel: 'due now'`): PM
   after Team; Admin after Overview. The marigold badge is `countMineDue` (overdue plus due today; 99+
   cap; visually hidden " due now"; nothing at 0). Other items keep " waiting".
-- **Page** `/my-tasks` (M; `requirePage('project.manage')`, `AutoRefresh` every minute while
-  visible, `TaskUndoProvider` and `TaskWindowProvider mode="mine"`): `TopBar` "My tasks" with the
-  subtitle "Tasks you took or were given, on all your projects". A toolbar: "Group by" (muted label)
-  with a `role="group"` of two `aria-pressed` buttons "When" | "Project"; a project select (visually
-  hidden label "Project"; "All projects", then the projects of my tasks); a search "Search my tasks"
-  (title or #number). Then one table (`aria-label="My tasks"`, the Table's look): group rows "Overdue
-  1" (the word in `--red-text`), "Today 1", "This week 1", "Later 4", "No date 1" (or one per project,
-  A to Z, by Project); columns tick (managers of that task's project; visually hidden header "Done"),
-  #, Task (title button, opens the task window `mine`), Project (`ProjectLabel` sm, plus a neutral
-  "On hold" tag), Phase, Due, Priority, Files (paperclip and count). Phone: the same groups as h3
-  headings and a card list of rows (title on line 1; label, phase, due, P, paperclip on line 2). "No
-  tasks match."; empty "No tasks for you. Use Assign to me on any task to see it here."; `more`:
-  "Showing the first 200 tasks." under the table.
-- **Home card** (M; on `/team` for PMs between the KPI tiles and the three-card row, full width; on
-  `/overview` for Admins right under the KPI tiles): `Card` with "My tasks" (18 px 600) and the muted
-  "8 open"; sub "Tasks you took or were given, on all your projects"; one list of the **first 6 rows**
-  by date, with group headings as on the page ("Overdue 1" red, "Today 1", …) for the groups that have
-  shown rows; each row 52 px (`data-flip="mine:<id>"`): tick (or an empty 36 px cell), the title
-  button (opens the task window `mine`), and at the right the project label, the phase (13 px muted),
-  the due tag, the P tag, the paperclip. Footer (1 px `--track` above): "2 more" (muted; nothing when
-  all show) and the text link **"See all my tasks (8)"** (`/my-tasks`). Empty: "No tasks for you. Use
-  Assign to me on any task to see it here." (no footer). Phone: rows stack as on the page.
-- **Tick** (page and card): `tickLeave` on the row, `POST /api/project-tasks/[id]/status { status:
-'done' }`, toast "Marked done." with Undo (1.12 `TaskUndoProvider`); the group count changes. A task
-  the viewer took on another page simply shows on the next load (`/team` refreshes every minute;
-  `/overview` and `/my-tasks` on load and on their own refresh), with no motion.
+- **Page** `/my-tasks`: CONTRACT 29 (Screens, My tasks page).
+- **Home card**: CONTRACT 29 (Screens, Home cards); its place stays: on `/team` for PMs between the
+  KPI tiles and the three-card row, full width; on `/overview` for Admins right under the KPI tiles.
+- **Tick** (page and card): CONTRACT 29 (Screens, Tick, Mark complete, Reopen and Undo on My tasks;
+  Home cards).
 
 #### Today (M: `today/PriorityCard.jsx`, `todayData.js`)
 
 The 1.12 card, plus a **Due** column after "For" (a `DueTag`, its one size, in a
 `PriorityCard.module.css` cell; nothing for no date; stacked rows add
-"Due" under 1024 px). Rows now include tasks a tracked Admin took (`listOpenForUser`, Today rule),
-"For you". Paperclips count linked files (`countsForTasks`). The task window's `today` mode shows
-linked files with "From Files: Design" and Download.
+"Due" under 1024 px), plus a **Status** column (CONTRACT 29). Rows now include tasks a tracked
+Admin took (`listOpenForUser`, Today rule), "For you". Paperclips count linked files
+(`countsForTasks`). The task window's `today` mode shows linked files with "From Files: Design" and
+Download.
 
 #### Files tab (A: `[id]/_files/**`, `FilesTab.jsx`)
 
@@ -10378,7 +10380,7 @@ Every target 44 px; no sideways scroll.
 | Column                                                   | "New task in Testing", "More for Testing", "5 open", "No tasks yet", "Nothing for you yet", "No tasks here. This project is completed.", "Add task" (+ hidden " to Testing"), "Ended 4 days early", "Started 7 days early"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | Rail                                                     | "Done phases", "Fold the done phases", "Show tasks" / "Hide tasks" (+ hidden phase), "6 of 6 tasks", "4 of yours, done"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | Phase move confirm                                       | "Move to Launch?" · "Testing ends today, 17 days early. Launch starts today, 20 days early." · "5 open tasks stay in Testing." / "1 open task stays in Testing." (nothing at 0) · "Cancel" · "Move to Launch"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| Card                                                     | "Assign Checkout fix before client demo to me", "Assign to me" (title), "Move Checkout fix before client demo", "More for …", "Open picture card-payment-error.png", "3 files" (title), " from timers", " of your time from timers" (no `team.view`), " updates", " update", "Assigned to Simran Kaur. Change person", "Assigned to anyone on the project. Change person", "For you", "Anyone", "Not on the project", "Deactivated"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| Card                                                     | "Assign Checkout fix before client demo to me", "Assign to me" (title), "Move Checkout fix before client demo", "More for …", "Open picture card-payment-error.png", "3 files" (title), " from timers", " of your time from timers" (no `team.view`), " updates", " update", "Assigned to Simran Kaur. Change person", "Assigned to anyone on the project. Change person", "For you", "Anyone", "Not on the project", "Deactivated", "Reported done" (the status chip that was "Done"; CONTRACT 29)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | Card menu                                                | "Assign to me", "Assign to…", "Open", "Edit", "Move to phase…", "Delete"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | People window                                            | "Assign to", "Assign Checkout fix before client demo", "Give 2 tasks to", "Find a person", "No one matches.", "Me (Riya Kapoor)", "Anyone on the project", "Everyone on the project sees it", "Project manager · 3 open here", "Full stack developer · 4 open here", "Admin · 0 open here", "Not on the project", "Deactivated", "Admin" (an Admin who took it and isn't on the project), "Cancel"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | Share confirm (people window)                            | "This task has a file only for PM and Admins. Simran Kaur will be able to open it from this task." / "This task has 2 files only for PM and Admins. Simran Kaur will be able to open them from this task." / "This task has a file only for PM and Admins. Everyone on the project will be able to open it from this task." / "This task has 2 files only for PM and Admins. Everyone on the project will be able to open them from this task." / "1 of these tasks has a file only for PM and Admins. Sneha Patil will be able to open it from that task." / "1 of these tasks has 2 files only for PM and Admins. Sneha Patil will be able to open them from that task." / "2 of these tasks have files only for PM and Admins. Sneha Patil will be able to open them from those tasks." / "2 of these tasks have files only for PM and Admins. Everyone on the project will be able to open them from those tasks." · "Back" · "Give and share"                                                                                                                                                                                  |
@@ -10386,10 +10388,10 @@ Every target 44 px; no sideways scroll.
 | New / Edit task                                          | "Assign to", "Find a person", "Anyone on the project", "Me (Riya Kapoor)", "Vishal Saini (not on the project)", "Vishal Saini (deactivated)", "Arvind Menon (Admin)", "No longer in Files", "Everyone on the project sees it on their Today page.", "Due date (optional)", "Note (optional)", "Upload files", "From project files", "Or drag files from your computer here", "Up to 20 files, each up to 500 MB. Any type of file. Files from the project stay in Files.", "From Files · Word · 340 KB", "Remove checkout-flow.docx from this task", "Removed when you save", "Keep checkout-flow.docx", "3 files aren't saved yet. Close anyway?"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | Picker                                                   | "Attach from project files", "Files stay in Files. The task gets a link to them.", "Places", "Show", "All files (6)", "Whole project", "Search files", "Project files", "PDF · 2.4 MB · Whole project", "Only PM and Admins", "On 1 task", "Already on this task", "2 picked", "Attach 2 files", "Attach 1 file", "Attach files", "No files in this project yet. Upload them in Files first.", "Open Files", "No files match “zip”.", "Nothing in Design yet.", "Couldn't load the project's files.", "Try again", "This needs the latest database update. Ask an Admin."                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | Task window                                              | "#8", "Files (3)", "Add files", "Upload files", "From project files", " · From Files: Design", "Remove brief.pdf", "No files on this task.", "Updates (2)", "No updates yet. They come from the daily reports.", "Showing the newest 10.", "Latest report", "No report on this task yet.", "Assigned to", "Assign to me", "Due", "Priority", "critical", "Phase", "Move to phase…", "Time spent", "Your time" (no `team.view`), "5h 40m from timers", "None yet", "Added by", "Riya Kapoor on Mon, 23 Nov", "Open project", "Mark done", "Reopen", "Edit", "Delete"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| Table                                                    | "#", "Task", "Phase", "Person", "Priority", "Due", "Status", "Files", "Time", "Done" (hidden), "Select all shown tasks", "Select Payment settings page", "To do", "5 open", "Add task" (+ hidden " to Testing"), "No tasks match.", "No tasks yet.", "Nothing for you on this project yet.", "Tasks of acme-store"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| Table                                                    | "#", "Task", "Phase", "Person", "Priority", "Due", "Status", "Files", "Time", "Done" (hidden), "Select all shown tasks", "Select Payment settings page", "Pending", "5 open", "Add task" (+ hidden " to Testing"), "No tasks match.", "No tasks yet.", "Nothing for you on this project yet.", "Tasks of acme-store"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | Bulk bar                                                 | "Selected tasks", "2 selected", "Assign to me", "Give to…", "Move to phase…", "Clear", "Move 2 tasks", "You can pick up to 100 tasks at a time."                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | Completed                                                | "This project is completed, so new tasks can't be added." + " Use Reopen project to add tasks again." · "Reopen project" · "Reopen Proposals?" · "It goes back to Active, and tasks can be added again." · "Cancel" · "Couldn't reopen the project"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| My tasks                                                 | "My tasks", "8 open", "Tasks you took or were given, on all your projects", "Group by", "When", "Project", "All projects", "Search my tasks", "Overdue", "Today", "This week", "Later", "No date", "On hold", "2 more", "See all my tasks (8)", "No tasks match.", "No tasks for you. Use Assign to me on any task to see it here.", "Showing the first 200 tasks.", " due now" (badge)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| My tasks                                                 | CONTRACT 29, Every message (the home card keeps "8 open", "2 more" and "See all my tasks (8)", and the badge " due now")                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | Files tab                                                | " · On 2 tasks", "On 1 task", "From Design", "From Whole project", "From Files", "Remove from this task", "Shared with you on Fix the login page", "… and 1 more", "Vishal Saini can still open it from Fix the login page.", "People on the 2 tasks it is on can still open it from those tasks.", "Everyone on the project can still open it from Fix the login page, a task for anyone. Remove it from that task to keep it for PM and Admins only.", "Everyone on the project can still open it from 2 tasks for anyone. Remove it from those tasks to keep it for PM and Admins only.", "It was on 2 tasks."                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | Toasts                                                   | "Task added to Testing." · "Vishal Saini gets a notification." (1.12, with files: "Vishal Saini gets a notification with the 2 file names."; Anyone: "Everyone on the project gets a notification."; yourself: no body) · "Changes saved." (1.12 bodies; a person change: "Vishal Saini and Simran Kaur get a notification.", files then person: "2 files added. Vishal Saini and Simran Kaur get a notification.") · "Checkout fix before client demo is now yours." / "… is now for Vishal Saini." / "… is now for anyone on the project." · "2 files attached." · "Removed from this task. It stays in Files." · "File removed." · "File deleted." · "Moved to Testing." · "Marked done." · "Reopened." · "2 tasks are now yours." · "2 tasks are now for Sneha Patil." · "2 tasks are now for anyone on the project." · "Moved 2 tasks to Testing." · "Nothing to change." (a bulk action that changed nothing; no Undo) · "Phase changed to Launch." · "Project reopened." · errors "Couldn't move the task", "Couldn't change the person", "Couldn't change the tasks", "Couldn't undo" (each with the API's message as body) |
 | Told bodies (from `told`, `toldName`, `toldEarlierName`) | person and earlier: "Vishal Saini and Simran Kaur get a notification."; person: "Vishal Saini gets a notification."; earlier only: "Simran Kaur gets a notification."; members: "Everyone on the project gets a notification." (with an earlier non-member: "Everyone on the project and Riya Kapoor get a notification."); nobody: no body                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
@@ -10541,7 +10543,8 @@ viewerId)`, `shareNeeded(tasks, assignee, project)`, `peopleShareText(tasks, nam
 toldName, toldEarlierName })`), `MoveTaskDialog.jsx` (`{ tasks, ... }`), `useCardFocus.js`.
   - **T**, `_board/table/` (new): `TaskTable.jsx` (`{ board }`), `TableHead.jsx`, `TableGroup.jsx`,
     `TableRow.jsx`, `StackList.jsx`, `BulkBar.jsx`, `tableView.js` (pure: `columnsFor(access,
-filesAccess)`, `SORTS`, `sortRows`, `groupRows`, `statusText`), `useTableSort.js`
+filesAccess)`, `SORTS`, `sortRows`, `groupRows`, `statusText` (gone in 1.14, CONTRACT 29 As
+    built)), `useTableSort.js`
     (`flipSync`), `useSelection.js` (max 100), `useBulkActions.js` (`{ takeAll, giveAll, moveAll,
 undo, busy }`), `bulkView.js` (pure: toasts, undo changes), `TaskTable.module.css`,
     `BulkBar.module.css`.
@@ -11571,8 +11574,7 @@ instant)` and `useHeldValue(open, value)` (a closing window keeps its last conte
    project's board, since an employee can no longer open a task that isn't theirs.
 6. **An Admin who takes a task on a project they aren't on** is listed as "Me" only to themself;
    others see them only as that task's person (checked, last, in the people window and on Edit).
-7. **Status chip**: from the newest daily-report line the viewer may see; the Table shows "To do"
-   when there is none; cards show nothing then.
+7. **Status chip**: replaced by CONTRACT 29 (The work status rule).
 8. **Time from timers** counts finished timers only; employees see only their own minutes, labelled
    "Your time"; PMs and Admins see everyone's (the Table's Time column is for the PM view only).
 9. **Filters dim cards on the Board and hide rows in the Table**; filters last for the visit; the
@@ -11594,8 +11596,7 @@ instant)` and `useHeldValue(open, value)` (a closing window keeps its last conte
     once); the server still accepts phase moves, as 1.12.
 16. **Column dates add early notes** on the board only ("Ended 4 days early", "Started 7 days early");
     the Timeline is unchanged.
-17. **My tasks** shows On hold projects (with an "On hold" tag), leaves Completed ones out, and shows
-    up to 200 tasks.
+17. **My tasks**: replaced by CONTRACT 29 (Completed tasks, status tabs and Given by me).
 18. **The picker** marks every "Only PM and Admins" file with the lock line and lists up to 500 files.
 19. **A shared "Only PM and Admins" file in an employee's Files tab** shows under that task in "On
     tasks" and in "All files" with "Shared with you on …", never in its own place; an employee's
@@ -11708,3 +11709,1850 @@ instant)` and `useHeldValue(open, value)` (a closing window keeps its last conte
   (`dragTo`)" → "… with a pointer drag (CONTRACT 28)".
 - **§11, §21 and §26** (Two more owner requests): the `bellSound` default becomes `'all'` wherever it is given, and the Sound choices read All · Important only · Off, as item 7 of "Sound for every notification" lists.
 - **§21**, Slack preview (append to the "Slack preview off" bullet): "When it shows, its header has a Copy button that copies the exact message (CONTRACT 28)."
+
+## 29. My tasks with status, Given by me and work status (company request, Daybook 1.14)
+
+The owner opened My tasks on their live site on 8 Dec 2026, as an Admin who doesn't track
+attendance, and found it empty after closing their tasks (`scratch/design-1.14/owner-my-tasks-live.png`:
+the 1.13 toolbar, then "No tasks for you. Use Assign to me on any task to see it here."). They wrote:
+
+> "When I completed the task, I should be able to see tasks related details in My Tasks. It should
+> have filters like Pending, In Progress, Completed, etc. fix this and do it and can see the done task
+> also make it correct and add more features for this"
+
+On 26 Nov they had also asked, and never got an answer: when an employee adds a task the Admin gave
+them to their to-do and ticks it, when does the Admin or PM see that it is done? In 1.13 the answer
+is: only after the employee submits the daily report, only as a "Done" chip taken from that report
+line, and only a PM or Admin closes the task; a to-do tick is a private draft (§24).
+
+Why the page is empty: `projectTasks/mine.js` lists only **open** tasks, so a task marked done leaves
+the page at once; and PMs (`NON_TRACKING_ROLES`) and an Admin who doesn't track attendance never
+write daily reports, so their tasks can never show In progress or Blocked.
+
+**The 26 Nov answer in 1.14:** the Admin or PM hears at once when the employee picks Status → Done in
+the task window, or when they submit the daily report with that task's line as Done (the
+reported-done notice). Ticking the to-do line alone still tells no one until the report is submitted (§24), and the
+task window says so to the employee.
+
+The owner said "fix this and do it", so the orchestrator made the decisions below. Daybook
+**'1.14'** ships them with **one** migration, `db/migrations/021_task_work_status.js` (001 to 020 are
+never edited), and **no new npm dependency** (`package.json` and `package-lock.json` don't change).
+
+DECIDED (8 Dec 2026, fixed, not reopened; this section refines details and lists every extra default
+under Choices made):
+
+1. **Completed tasks stay in My tasks.** Marking a task done turns its row Completed in place, then
+   it moves into the Completed group; Undo still works. Completed rows say "Completed 5 Dec by
+   Arvind" and managers of the project get Reopen.
+2. **Status tabs with counts**, in this order and with these words: All, Pending, In progress,
+   Blocked, Reported done, Completed. Completed (and the completed part of All) has a period: Last 7
+   days, Last 30 days (default), Last 90 days, All time, by `done_at` in the company's time zone.
+   Group by keeps When and Project and gains Status. The project select and the search stay; the
+   search also matches "#123" and the project name. View, tab, period, group and project live in
+   the address.
+3. **Work status on the task** (`project_tasks.work_status`, `work_status_at`, `work_status_by`,
+   migration 021): the newer of the status set by hand and the latest counted report line, ties to
+   the hand status, Pending with neither. It feeds every status chip. The task's person (any role)
+   and the project's managers may set it by hand; not on Anyone tasks by members, not on Completed
+   tasks, not on Completed projects. Setting it writes no report and touches no draft. A to-do
+   tick never sets it (§24 unchanged).
+4. **Chip words everywhere**: In progress, Blocked, Reported done (the old "Done" chip of an open
+   task), Completed (a done task, where a chip shows). Pending shows on My tasks rows, the Table and
+   the task window; board cards show no chip for Pending. The board's Blocked filter and the Table
+   follow the new rule.
+5. **Two views for PMs and Admins**: "Mine" (default) and "Given by me". Same tabs, counts, groups,
+   select and search. Given by me rows show the person. Reported done rows get "Mark complete".
+   The sidebar badge stays "due now" for Mine only.
+6. **New notification type `project_task.reported_done`** (normal): when a task's work status
+   becomes done, the task's creator and the project's PM hear about it if they can still manage the
+   project; never the person who did it; once per change. Nothing to Slack or AI.
+7. **Home cards** on `/team` and `/overview` keep the My tasks card and gain a small "Reported done
+   (n)" link to Given by me when n > 0.
+8. **Employees** keep Today's Priority tasks card (no My tasks page). Their task window gets the
+   Status control for their own tasks; Today's rows show the work status.
+9. **Two small fixes**: someone who holds a project's `pm_id` but whose role is no longer PM or Admin
+   can't be given tasks on it unless they are a member; "Change deadline" is hidden on a Completed
+   project.
+10. **Motion**: 1.13's tokens and `src/lib/motion`; calm; transform and opacity only; reduce motion
+    keeps fades only; nothing animates on page load.
+11. **Version '1.14'**, one migration, no new dependency; deploy before migrate works (every read
+    and write behaves as 1.13 without the 021 columns); `scripts/doctor.js` lists 021.
+12. **Hosting**: README "For 1.14" uses the lean host lines, numbered, one command per code block.
+13. **Privacy stays**: members never see other people's hours, report text, attendance, leave or
+    screen time; HR never sees report content; the chip is a status word only; Given by me never
+    shows a task the viewer can no longer see; notices never reach someone who can't see the task.
+14. **Query cost**: counts for six tabs and two views stay cheap; the latest counted line per task
+    is one query for the listed tasks; the minute refresh must not spike the host; 200 rows per tab;
+    counts are exact.
+
+Written against `a2505b3` (1.13), with `scratch/design-1.14/map.md` (the code as it is, checked).
+Where this section and map.md differ, this section wins. Names marked **new** don't exist yet; every
+other name is in the code.
+
+**Design:** `docs/design/my-tasks-prototype.html` (**new**, standalone, the real tokens, as §23 to §28),
+made after this section by the prototype agent from the 1.13 prototype's look, and binding once its
+checker passes it. Screen keys (`window.proto.go(key, options)` resolves with `proto.state()`;
+`proto.set({ role, theme, reduceMotion, width })`; roles `'pm'` Riya Kapoor, `'admin'` Arvind Menon,
+the CEO, an Admin who doesn't track attendance, `'employee'` Simran Kaur, `'other-pm'` Sanjay
+Kulkarni):
+
+- `my-tasks` `{ view: 'mine' | 'given', tab: 'all' | 'pending' | 'in-progress' | 'blocked' |
+'reported-done' | 'completed', group: 'when' | 'project' | 'status', period: '7d' | '30d' | '90d'
+| 'all', project: string, q: string, step: 'tick' | 'moved' | 'left' | 'undo' | 'mark-complete' |
+'reopen' | 'empty' | 'no-match' | 'more' | 'loading' }`
+- `task` `{ id: number, mode: 'mine' | 'manage' | 'team' | 'member' | 'today', step: 'reported' |
+'completed' | 'read-only' | 'not-ready' | 'saving' }`
+- `home` `{ reported: number, step: 'tick' }` (the PM's `/team`, the Admin's `/overview`, by role)
+- `board` `{ filter: 'blocked' }` and `table` `{ sort: 'status' }` (the new chip words)
+- `emp-today` `{ task: number }` (Today's card with the Status column, the window with the Status
+  control)
+- `bell` `{ open: true }` (the reported-done notice in the bell list and as the live preview card)
+- `phone` `{ screen: 'my-tasks' | 'given' | 'task' | 'today' | 'home' }`
+
+It **replaces** these screens of `docs/design/project-tasks-prototype.html` (1.13): the My tasks page
+(`my-tasks { full }`), the My tasks home cards (`my-tasks`), the task window's right rail and footer
+in every mode (`task`), Today's Priority tasks card (`emp-today`) and the phone My tasks
+(`phone { screen: 'my-tasks' }`). These **stay binding** from the 1.13 prototype, changed only by the
+chip words of this section: the board, cards, card menu, people window, filters, Done phases rail,
+Table and bulk bar, New and Edit task, the picker and share confirm, the Completed note, the Files
+tab and all of 1.13's motion. Its look, layout and copy bind every builder's screens; where it and
+this section differ, this section wins and the prototype is fixed. Build with Daybook's components
+and tokens only (`TopBar`, `Card`, `Button`, `IconButton`, `Segmented`, `Select`, `Input`, `Tag`,
+`PriorityTag`, `Avatar`, `ProjectLabel`, `EmptyState`, `Skeleton`, `useToast`, `useToastSlot`,
+`DueTag`, `TaskCheck`, `BusyButton`), lucide icons at `strokeWidth={1.8}`, never raw colours in CSS
+modules.
+
+**Copy:** as §28 (short, plain, sentence case, no dashes; `formatDayMonthShort` "5 Dec" in rows and
+chips, `formatDayShort` "Mon, 7 Dec" in sentences and the task window). **New:** a date outside the
+company's current year gains its year ("5 Dec 2025", "Fri, 5 Dec 2025"), because All time and Last 90
+days can cross a year. Example people as §28: Riya
+Kapoor (PM), Vishal Saini and Simran Kaur (employees), Neha Kapoor (HR), Arvind Menon (the CEO, an
+Admin who doesn't track attendance), Meera Pillai (an Admin who does). Tests take names from the
+demo data. Task numbers are written "#88".
+
+> **Company rule (overrides §28 Words "Status chip" and Rules "Status chip"):** a task's status chip
+> is its **work status**, one value per task, the same for every viewer who can see the task (The
+> work status rule, below). A viewer without `team.view` sees only the word when it comes from
+> someone else's report line, never that person's name or the report's day.
+>
+> **Company rule (overrides §13 "mark done / reopen ... need `project.manage`" for the work status
+> only):** the task's person may set the task's work status in any role. Closing and reopening the
+> task still need a manager of the project.
+>
+> **Company rule (overrides §28 Words "My tasks"):** My tasks also lists Completed tasks, under status
+> tabs, and PMs and Admins also get the view Given by me.
+>
+> **Company rule (overrides §28 The assignee rule, item 3):** the project's PM counts as "the
+> project's PM" for giving tasks only while their role is PM or Admin.
+
+### Words
+
+- **Work status** = where the work on an **open** task stands: `pending`, `in_progress`, `blocked`
+  or `done`, worked out by The work status rule. Every viewer who can see the task sees the same
+  value. A done task's chip says Completed instead.
+- **Hand status** = the work status somebody set with the Status control: `project_tasks.work_status`
+  with `work_status_at` (UTC) and `work_status_by`. NULL = never set. It counts only while its setter
+  is the task's person or a manager of the project (The work status rule); otherwise it reads as
+  never set.
+- **Counted line** = a daily-report task line linked to the task (`report_tasks.project_task_id`) on
+  a **submitted** report, on an entry with **minutes above 0** (the §24 rule, `updates.js`
+  `countedLines`). Draft lines, to-do lines and 0-minute planned lines never count. **For the work
+  status** (the chips, the tabs and counts, the reported-done notice) a counted line counts only when
+  its author may speak for the task now: the task's person, or for an Anyone task a member of the
+  project, or an Admin. Updates and Latest report keep the 1.13 rule for each viewer.
+- **The latest counted line** = of a task's counted lines that count for the work status, the newest
+  by the report's day (`work_date`), then the report's submit time (`submitted_at`), then the line
+  id.
+- **Line time** = when the latest counted line's status or link was last saved, capped at the
+  report's last submit (Rules).
+- **Pending** = an open task whose work status is not started: nothing set and no counted line, or
+  set back to Pending. UI word "Pending".
+- **In progress**, **Blocked** = an open task whose work status is `in_progress`, `blocked`. UI
+  words "In progress", "Blocked".
+- **Reported done** = an open task whose work status is `done`: someone says it is done and no
+  manager has completed it yet. UI word "Reported done". (1.13 called this chip "Done".)
+- **Completed** = a task whose status is done (`project_tasks.status = 'done'`), closed by a
+  manager with Mark done, the tick or Mark complete. UI word "Completed".
+- **Mark complete** = the button that closes a Reported done task (the same request as Mark done).
+- **The person** = the task's assignee (`assignee_id`); NULL is "Anyone" (anyone on the project).
+- **The creator** = `project_tasks.created_by`, the manager who added the task.
+- **Manager of the project** (§27) = its PM (`pm_id`, role PM or Admin) or any Admin. "Can manage"
+  = `projects.canManage(user, project)`: active, `project.manage`, and Admin or the `pm_id`.
+- **Mine** = the My tasks view of tasks whose person is the viewer (1.13's list, plus Completed).
+- **Given by me** = the My tasks view of tasks the viewer created whose person is someone else or
+  Anyone, on projects the viewer can manage now (Rules).
+- **Tab** = one of All, Pending, In progress, Blocked, Reported done, Completed. **All** = every open
+  task of the view plus its Completed tasks in the period.
+- **Period** = how far back Completed tasks are listed: Last 7 days, Last 30 days, Last 90 days, All
+  time, by `done_at` in the company's time zone.
+- **Reported-done notice** = the new notification `project_task.reported_done`.
+
+### Who sees and does what
+
+| Viewer                                                   | Mine                                                                                                                                                                | Given by me                                                       | Set the work status (Status control)                                                                                                               | Mark done, Mark complete, Reopen | Reported-done notice                                                                | Status word they see                                                          |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- | ----------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| The project's PM (role PM, holds `pm_id`)                | yes (sidebar, `/team` card)                                                                                                                                         | yes: tasks they created for others on projects they are PM of now | any open task of the project, Anyone tasks too; not on a Completed project; "Done" = Reported done (they complete with Mark done or Mark complete) | yes                              | yes, as the PM, and as the creator of their own tasks; never for their own change   | every task, with name and day                                                 |
+| Admin (the CEO included)                                 | yes (sidebar, `/overview` card)                                                                                                                                     | yes: tasks they created for others, any project                   | any open task, any project; not on a Completed project; "Done" = Reported done                                                                     | yes                              | yes as the creator; as the PM only if they hold `pm_id`; never for their own change | every task, with name and day                                                 |
+| The task's person, an employee                           | no My tasks page (Today, the project board)                                                                                                                         | no                                                                | their own open task (Today's window, the member board's window); "Done" = Reported done                                                            | no                               | never                                                                               | own and Anyone tasks; name and day only for their own lines and hand statuses |
+| A member who isn't the person                            | never sees the task                                                                                                                                                 | no                                                                | no                                                                                                                                                 | no                               | never                                                                               | nothing (the task is hidden, §27)                                             |
+| Anyone task, any member                                  | not in Mine (no person)                                                                                                                                             | no                                                                | no: only managers set it                                                                                                                           | no                               | never                                                                               | the word; the name and day only when the line is theirs or it was set by hand |
+| HR on the project (a member)                             | no My tasks page                                                                                                                                                    | no                                                                | their own open task, as an employee                                                                                                                | no                               | never (HR can't manage)                                                             | as a member                                                                   |
+| HR not on the project                                    | no                                                                                                                                                                  | no                                                                | 404                                                                                                                                                | 404                              | never                                                                               | nothing                                                                       |
+| Another PM, not the project's PM, not a member           | their own projects only                                                                                                                                             | their own projects only                                           | no (403; they can read the task through `team.view`)                                                                                               | no                               | never                                                                               | every task, read only                                                         |
+| Another PM who is a member                               | lists tasks given to them here, no tick                                                                                                                             | no (can't manage)                                                 | their own task here; "Done" = Reported done                                                                                                        | no                               | never                                                                               | every task                                                                    |
+| A PM taken off the project (`pm_id` moved, not a member) | its tasks leave Mine (1.13)                                                                                                                                         | its tasks leave Given by me at once                               | no                                                                                                                                                 | no                               | no longer                                                                           | read only through `team.view`                                                 |
+| Someone whose role changed                               | PM or Admin to employee or HR: no My tasks page, no notices; employee to PM: My tasks appears; Admin to PM: Given by me keeps only projects whose `pm_id` they hold | as Mine                                                           | by the new role                                                                                                                                    | by the new role                  | by the new role, checked when it is sent                                            | by the new role                                                               |
+| A `pm_id` holder whose role is employee or HR            | Today as a member if they are one                                                                                                                                   | no                                                                | their own task only if they are a member                                                                                                           | no                               | never                                                                               | as a member                                                                   |
+| Deactivated                                              | signed out                                                                                                                                                          | signed out                                                        | no                                                                                                                                                 | no                               | never (inactive people are skipped)                                                 | nothing                                                                       |
+
+- "Can manage" is read at the moment of each request or notice; nothing is cached per person.
+- Given by me never lists a task on a project the viewer can't manage, so it never shows a task the
+  viewer can no longer see as a manager.
+- A notice goes only to managers of the project (they can open every task of it), so it never
+  reaches someone who can't see the task.
+- **When the task's person changes** (the edit dialog, bulk edit, Assign to me), nothing is written:
+  the earlier person's hand status and report lines simply stop counting for the task (The work
+  status rule), so the new person never sees the earlier person's status, name or day on it. The
+  task reads the status a manager set, or the new person's own lines, or Pending. A reassign sends
+  no reported-done notice.
+
+### Data (migration `021_task_work_status.js`, portable to MySQL 8.4 strict and MariaDB 10.4)
+
+One file, owner O, in the style of `018_hr_tools.js` (ALTER) and `020_task_file_links.js`: `export
+const config = { transaction: false }`; **one raw SQL statement** for the change, every identifier
+backtick-quoted, names as knex names them; run on one pinned connection after `SET SESSION
+lock_wait_timeout = 30` (`onPinnedConnection`, `runUnlessThere`, copied, not imported); guarded by
+`hasColumn('project_tasks', 'work_status')`; errno **1060** (duplicate column), **1061** (duplicate
+key name) and **1826** (duplicate foreign key name, MySQL 8) count as "already there" when the check
+then says so. A host "Aborted" run is safe to run again.
+
+```sql
+ALTER TABLE `project_tasks`
+  ADD COLUMN `work_status` ENUM('pending','in_progress','blocked','done') NULL,
+  ADD COLUMN `work_status_at` DATETIME NULL,
+  ADD COLUMN `work_status_by` BIGINT UNSIGNED NULL,
+  ADD KEY `project_tasks_created_by_status_done_at_index` (`created_by`, `status`, `done_at`),
+  ADD KEY `project_tasks_assignee_id_status_done_at_index` (`assignee_id`, `status`, `done_at`),
+  ADD CONSTRAINT `project_tasks_work_status_by_foreign` FOREIGN KEY (`work_status_by`) REFERENCES `users` (`id`)
+```
+
+- `work_status_by` matches `users.id` (BIGINT UNSIGNED); RESTRICT (users are never deleted);
+  InnoDB adds its index itself. Names: 45, 46 and 36 characters (all under 64).
+- `(created_by, status, done_at)` serves Given by me: open tasks (`created_by = ? AND status =
+'open'`) and Completed in a period (`... AND status = 'done' AND done_at >= ?`). `(assignee_id,
+status, done_at)` does the same for Mine's Completed part.
+- `(assignee_id, status)` stays (explicit, 008; it serves the `assignee_id` foreign key).
+  **`project_tasks_created_by_foreign` goes**: it is the index InnoDB generated for the `created_by`
+  foreign key in 008 (008 adds no index of its own on `created_by`), and MySQL 8.4 and MariaDB 10.4
+  both drop a generated foreign-key index silently when a new key starts with the same column. The
+  new `(created_by, status, done_at)` key then serves that foreign key. Nothing else is dropped.
+- Adding a foreign key rebuilds `project_tasks` (a small table: a few thousand rows at most); the
+  rebuild holds writes to it for well under a second. Run it with the lean migrate line (README).
+- The three columns are written together and only by the app (`work_status_at = nowDate()`, UTC).
+  No backfill: every task starts "never set", so the work status is the latest counted line's, as
+  1.13's chip was for PMs and Admins.
+- No generated columns, no CHECK constraint, no new table, no new setting, no new permission key.
+- `down`, three steps, each checked first so a stopped down can run again (`TABLE_SCHEMA =
+DATABASE()` in every `information_schema` read):
+  1. Drop `project_tasks_work_status_by_foreign` if it is there (`information_schema.TABLE_CONSTRAINTS`).
+  2. When no index of `project_tasks` other than `project_tasks_created_by_status_done_at_index` has
+     `created_by` as its first column (`information_schema.STATISTICS`, `SEQ_IN_INDEX = 1`), run
+     ``ALTER TABLE `project_tasks` ADD KEY `project_tasks_created_by_foreign` (`created_by`)``.
+     Without it step 3 fails with errno 1553 ("needed in a foreign key constraint").
+  3. One statement dropping the three columns and whichever of the two 021 keys are there
+     (`hasColumn`, `information_schema.STATISTICS`).
+     Hand statuses are lost; tasks stay. 1.13 never reads them.
+- **Audit action** (new): `project_task.work_status` (`entityType 'project_task'`, before `{
+workStatus }`, after `{ workStatus }`, the hand values). Reopen's existing `project_task.reopen`
+  row gains `workStatus` in `after` when Reopen sets one.
+- **Notification type** (new): `project_task.reported_done` (The reported-done notice).
+- **Portable reads**: grouped queries select only their `GROUP BY` columns and aggregates
+  (`ONLY_FULL_GROUP_BY`); `LEAST`, `GREATEST` and `COALESCE` exist on both servers; locking reads use
+  knex `.forUpdate()`; no window functions.
+
+### Deploy before migrate (errno 1054)
+
+The code ships before the migrate line runs. **New** `src/modules/projectTasks/migration021.js` (O,
+complete, not a stub):
+
+- `isMissing021(error)` → true only when `error.errno === 1054` **and** the message
+  (`error.sqlMessage ?? error.message`) contains `work_status`. Other 1054s are not its business
+  (the 015 guard `isPlanMissing` still owns `phase` and `due_date`, map.md T1).
+- `guard021Read(read, fallback)`, `guard021Write(write)` (throws `UPDATE_NEEDED`, 503, "This needs
+  the latest database update. Ask an Admin.", the 1.12 sentence) and one warning per process: "The
+  1.14 database update is missing (run the migrate line); work status is off". Nothing caches
+  "missing": everything works once migrated, without a Restart.
+- **No 1.13 query gains a 021 column.** Hand statuses are read in their own query by primary key
+  (`readHand`, Modules) through `guard021Read`, so a missing column never reaches the 015 guard's
+  fallback. Reads inside a transaction stay safe (both servers roll back only the failed statement).
+
+| Feature                                                                   | Before 021                                                                                                                                                                                     |
+| ------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Chips on cards, Table, Today, task window, My tasks rows, tabs and counts | work; every hand status reads as never set, so the work status is the latest counted line's (Pending without one)                                                                              |
+| The Status control in the task window                                     | read only (`workStatusReady: false`); no buttons                                                                                                                                               |
+| `POST /api/project-tasks/[id]/work-status`                                | 503 `UPDATE_NEEDED` "This needs the latest database update. Ask an Admin." for every status, the current one included                                                                          |
+| Mark done, Mark complete, the tick, Undo                                  | work as 1.13                                                                                                                                                                                   |
+| Reopen                                                                    | works as 1.13; it sets no hand status (`readHand` answers `ready: false`, so its second UPDATE never runs)                                                                                     |
+| Reported-done notices from report submits                                 | work (they need no new column)                                                                                                                                                                 |
+| Given by me, the Completed tab, the period                                | work, without the new indexes (the `created_by` and `(assignee_id, status)` keys still serve them)                                                                                             |
+| Checking                                                                  | the doctor's database line shows "✗ 1 database update not run: 021_task_work_status.js. Run the migrate line in README Updating." (the existing `migrate.list()` check; no doctor code change) |
+
+A 1.13 process still running after the migration never reads or writes the new columns.
+
+### Rules
+
+#### The work status rule (S: `workStatusRule.js`, `workStatus.js`)
+
+For an open task:
+
+1. **Hand** = `{ status: work_status, at: work_status_at, byId: work_status_by }` when `work_status`
+   is not NULL **and** its setter may speak for the task now: `work_status_by` is the task's person
+   (`assignee_id`), or the setter's role is `admin`, or the setter holds the project's `pm_id` with
+   role `pm`. Otherwise none: a hand status left by an earlier person (the task was given to someone
+   else or to Anyone) or by a PM taken off the project reads as never set. (Members never set Anyone
+   tasks, so an Anyone task's hand status is always a manager's.)
+2. **Line** = the latest counted line (Words) whose **author** (`dr.user_id`) may speak for the task
+   now: `dr.user_id = pt.assignee_id`; or `pt.assignee_id IS NULL` and the author has a
+   `project_members` row on the task's project; or the author's role is `admin`. PMs write no
+   reports. So a line linked by someone who isn't the task's person (anyone may pick any active
+   project in a report, and `reports/links.js` checks only the project and that the task is open)
+   never sets the work status or sends a notice, and after a reassign the earlier person's lines
+   stop counting. Its **line time**:
+   `LEAST(GREATEST(COALESCE(dr.first_submitted_at, dr.submitted_at), COALESCE(rt.updated_at,
+dr.submitted_at)), dr.submitted_at)`.
+   - A line not touched since the report's first submit keeps the first submit time.
+   - A line whose **status or link** changed in a later re-submit (an unlock or an approved edit
+     request) gets that re-submit time: `writeEntries` sets `updated_at` to the submit time then.
+   - **New** (S, Modules, reports): every other write keeps `updated_at` as it is: `writeTask` when
+     only the words, the order, the entry or the timer note change (a line added above it shifts
+     its `sort_order`); `todoTimer.rememberNote`; `carryRepo.setClosed`; `repo.moveTasks`. So a
+     re-submit that only adds a forgotten line, or a carried line closed later, never makes an old
+     Done line newer than a manager's status.
+   - The cap at the report's last `submitted_at` stays, for rows written before 1.14.
+   - An old day submitted late is never the latest line while a newer day has a counted line (the
+     day comes first in the order).
+   - All times are UTC DATETIME; compare as instants, never with `work_date`.
+3. **Work status** = the hand status when there is one and (there is no line or `hand.at >= line
+time`); else the line's status; else `pending`. **Ties go to the hand status** (both have second
+   precision).
+4. The result carries its **source**: `'hand'` (with `byId`, the setter, and `at`), `'report'` (with
+   the line's author as `byId` and the report's `work_date`) or `'none'`.
+5. Lines of **unsubmitted** drafts never count, so a to-do tick (a draft line, §24) never changes the
+   work status; nor does a draft saved over a submitted report, since saving a submitted report is
+   a re-submit (§21) and only then do its lines count.
+6. **Completed tasks** keep their columns as they are, but every chip shows "Completed"; the work
+   status of a done task is read only by Reopen and by the notice (to see a transition).
+7. It is one value per task for every viewer. What a viewer may see of its source (Privacy, below)
+   is cut on the server (`workStatusFor`).
+8. The "now" in steps 1 and 2 is read at each request (the person, the setter's and author's role,
+   `pm_id`, membership); nothing is stored. A reassign writes nothing to the work status columns
+   (Who sees and does what), so it works the same before and after 021.
+
+`workStatusOf({ hand, line })` (pure, **new** `src/modules/projectTasks/workStatusRule.js`) and
+`lineTimeOf({ firstSubmittedAt, submittedAt, updatedAt })` (pure, the same formula as the SQL) hold
+this rule; the SQL computes the line time, the comparison happens in JavaScript.
+
+#### Privacy of the source (S: `workStatusFor`)
+
+`WorkStatusView = { status, source: 'none' | 'hand' | 'report', on: 'YYYY-MM-DD' | null, byId:
+number | null, byName: string | null }`, where `on` is the company date of `work_status_at` for a hand
+status and the report's `work_date` for a line. For a viewer **without** `team.view` and a `'report'`
+source whose `byId` isn't the viewer: `on`, `byId` and `byName` are null (the word only). Hand
+statuses show who set them and when to everyone who can see the task (only the task's person now and
+managers count, rule step 1; it isn't report content). HR never gets report text from any of this.
+
+#### Who may set it, and the route (S)
+
+Three pure helpers in `workStatusRule.js` keep **who** apart from **the task's state**:
+
+- `mayChangeWorkStatus({ viewer, task, project, isMember })` (who): the viewer is active, **and**
+  either the viewer can manage the project (Anyone tasks included), or the task's person is the
+  viewer (`assignee_id = viewer.id`, never NULL) **and** the viewer is a member of the project (a
+  `project_members` row), in any role. It ignores the task's and the project's status.
+- `workStatusLocked({ task, project })` (state): `'completed'` when `task.status` is `'done'`,
+  `'project_completed'` when `project.status` is `'completed'` (On hold is fine), else null.
+- `canSetWorkStatus(...)` = `mayChangeWorkStatus(...) && !workStatusLocked(...)`. Only
+  `TaskDetails.canSetWorkStatus` and the UI use it; the route uses the two parts in order.
+
+So a member can't set an Anyone task, another PM who isn't a member can't set anything, and someone
+taken off can't set their old task.
+
+**`POST /api/project-tasks/[id]/work-status`** (**new**, `withRoute({ permission: 'signed_in', body:
+projectTaskWorkStatusSchema })`, Origin checked, 60 a minute per person with the bulk route's
+per-person limiter, key `project-task-work-status`):
+
+```js
+// projectTasks/schemas.js (S); WORK_STATUSES has one home, workStatusRule.js
+import { WORK_STATUSES } from './workStatusRule';
+export const projectTaskWorkStatusSchema = z.object(
+  {
+    status: z.enum(WORK_STATUSES, {
+      error: 'Status must be Pending, In progress, Blocked or Done.',
+    }),
+  },
+  { error: BODY_MESSAGE },
+);
+```
+
+`projectTasks.setWorkStatus({ user, id, status, ip })` (**new**, `workStatus.js`), one transaction
+through `withDeadlockRetry` (3 tries on 1213, then 409 `CONFLICT` "Something else changed at the same
+moment. Try again."):
+
+1. Lock the task row (`repo.lockById`, `FOR UPDATE`) and read its project. Missing, or the viewer
+   may not open it (the `taskDetails` `mayOpen` rule: `team.view`, or an active member on their own
+   or an Anyone task) → 404 `NOT_FOUND` "We couldn't find that task."
+2. Not allowed by `mayChangeWorkStatus` → 403 `FORBIDDEN`: for an Anyone task "Only the project's PM
+   or an Admin can change the status of a task for anyone."; otherwise "Only the person this task is
+   for, the project's PM or an Admin can change its status." (The state checks come after, so only
+   someone who may act on the task hears about its state.)
+3. `workStatusLocked` is `'completed'` → 409 `TASK_COMPLETED` "This task is already completed, so
+   its status can't change."
+4. `workStatusLocked` is `'project_completed'` → 409 `PROJECT_NOT_ACTIVE` "This project is
+   completed, so task statuses can't change."
+5. `readHand([id], trx)` answers `ready: false` (no 021 yet) → 503 `UPDATE_NEEDED` "This needs the
+   latest database update. Ask an Admin.", before any comparing, so every status answers 503 before 021. Then read the effective work status now (`workStatusMap([id], trx)`). Equal to `status` →
+   nothing is written, no audit, no notice; answer `changed: false`.
+6. Write `work_status = status`, `work_status_at = nowDate()`, `work_status_by = user.id`,
+   `updated_by = user.id`, `updated_at` (through `guard021Write`, for a column dropped between
+   steps 5 and 6).
+7. Audit `project_task.work_status` (before and after: the hand values).
+8. If `status === 'done'` and the status before wasn't `done`: the reported-done notice (below),
+   inside the same transaction.
+9. Answer 200 `{ data: { id, status: 'open', workStatus: WorkStatusView, changed: boolean,
+toldNames: string[] } }` (`toldNames` = the full names the notice reached, for the toast).
+
+It writes no report line, no draft and no to-do line, and sends nothing to Slack.
+
+#### Mark done, Mark complete, Reopen and Undo (S: `writes.js setStatus`; W, M show)
+
+- **Mark done** (the tick, the task window's Mark done) and **Mark complete** (the button on
+  Reported done rows and the window's footer on a Reported done task) are the same request: `POST
+/api/project-tasks/[id]/status { status: 'done' }` (`project.manage`, the project's managers). It
+  writes `done_at`, `done_by`; the work status columns stay as they are. No notification (as 1.13).
+  The Status control's "Done" is never Mark done (Task window).
+- **Reopen** (`{ status: 'open' }`): as 1.13, and **new**: `setStatus` calls `readHand([id], trx)`
+  and, only when it answers `ready: true` and the task's effective work status at that moment is
+  `done` (Reported done), runs a **second UPDATE** after the status update: `work_status =
+'in_progress'`, `work_status_at` now, `work_status_by` the manager. Never in the same UPDATE as
+  `status`, never through `guard021Write`; before 021 nothing more is written and Reopen answers as
+  1.13. So the task doesn't read Reported done again at once and the person sees it is back in
+  progress. Otherwise the work status is left as it was (Pending, In progress or Blocked).
+- **Undo** of Mark done or Mark complete sends **`{ status: 'open', undo: true }`** (**new** optional
+  key): the task reopens exactly as it was, work status untouched.
+- **The answer** of the status route (**new**): the task plus `workStatus: WorkStatusView | null`,
+  worked out with `workStatusMap` in the same transaction and cut for the viewer (null when the task
+  is now done). My tasks uses it to place a reopened row (its chip, its group, its tab count) before
+  the refresh.
+
+```js
+// projectTasks/schemas.js (S), replacing the 1.13 schema
+export const projectTaskStatusSchema = z.object(
+  {
+    status: z.enum(TASK_STATUSES, { error: 'Status must be open or done.' }),
+    undo: z.boolean({ error: 'Send true or false.' }).optional().default(false),
+  },
+  { error: BODY_MESSAGE },
+);
+```
+
+- `TaskUndoProvider`'s Undo (board, My tasks, home cards) sends `undo: true`.
+- **Unticking a box whose "Marked done." toast for that task is still showing is the Undo** (W,
+  `TaskCheck`): it sends `{ status: 'open', undo: true }` and closes the toast, so a tick by mistake
+  undone with the box comes back exactly as it was (Reported done stays Reported done), the same as
+  the toast's Undo. Any other untick, and the window's Reopen, is a Reopen (no `undo`).
+- Ticks on a Completed project's board stay allowed (1.13). My tasks shows no Reopen and no box that
+  can be unticked on a Completed project's rows (a plain check, Screens), and the window in `mine`
+  mode shows no Reopen there either.
+
+#### The reported-done notice (S: `reportedDone.js`, `reportedDoneCopy.js`; O: `alerts.js`)
+
+| Type                                   | When                                                                                                               | To                                                                                                                                                                                                   | Title                                                                                                                | Body                                                                                                                      | Link               | Important |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- | ------------------ | --------- |
+| `project_task.reported_done` (**new**) | an **open** task's work status changes to `done` (from anything else), by the Status control or by a report submit | the creator and the project's PM (`pm_id`), each only if active and able to manage the project now; never the person who made the change, never the person behind the new status; one row per person | "Simran Kaur says a task is done" (the full name of the person behind the new status, `byName`; cut to 200 by `fit`) | "Login page · acme-store. Open it to complete it." (`{task title} · {project name}. Open it to complete it.`; cut to 500) | per person (below) | no        |
+
+- **Link**, per recipient: the creator whose task this isn't (`assignee_id` isn't them) →
+  `/my-tasks?view=given&tab=reported-done&task=88`; a recipient who is the task's person →
+  `/my-tasks?tab=reported-done&task=88`; anyone else (the PM who didn't create it) →
+  `/projects/12?task=88` (the board with the window open). Every recipient is a PM or Admin, so they
+  all have My tasks; the board link is for the task they don't find in their own views.
+- **Once per change**: the notice is sent only on a **transition** (not done before, done after),
+  worked out in the same transaction as the change. Re-submitting a report whose line already said
+  Done sends nothing (it was done before), and a re-submit that only adds or moves other lines keeps
+  that line's time (The work status rule), so it can't make an old Done new again. A manager setting
+  In progress and the person setting Done again is a new change and notifies again. There is no
+  time-based repeat guard (DECIDED 6: once per task until it changes again).
+- **Only the person's own statement**: a notice names the person who just said it. From the Status
+  control that is the setter. From a report submit it is sent only when the new status comes from
+  the submitter's own line (`after.source === 'report' && Number(after.byId) === Number(actor.id)`);
+  a Done brought back by an unlink, or by someone else's older line, changes the chip but sends no
+  notice.
+- **Nothing for**: a done task; Pending, In progress or Blocked; Mark done, Mark complete, Reopen,
+  Undo; a reassign; drafts and to-do ticks; a line whose author doesn't count (Words, Counted line);
+  a recipient who can't manage the project now; an inactive person.
+- Recipients are deduplicated (the creator who is also the PM gets one, with the creator's link).
+- The bell's sound follows the person's Sound setting (default All, §28). Desktop notifications as
+  every type (§26). Nothing goes to Slack, email or AI.
+- **`ALERT_TYPES`** gains `'project_task.reported_done': 'normal'` (group `task` from its prefix): **46
+  types, 19 important, 27 normal**. `tests/unit/notificationAlerts.test.js` pins 46. §26's table gains
+  row 46 (Other section edits).
+
+**Hook in the report submit** (S edits `src/modules/reports/submit.js` `submitReport` only; reports →
+projectTasks is the allowed import direction): inside `lineTransaction`, right after
+`findByIdForUpdate` and `assertEditable`:
+
+```js
+const watch = await projectTasks.watchReportedDone({ reportId, entries, trx });
+// ... writeEntries / lockStoredRows, loadEntriesFor, submitProblems, as now ...
+const revision = await recordSubmit({ user, locked, stored }, trx);
+await projectTasks.sendReportedDone({ watch, actor: user, trx });
+return revision;
+```
+
+- `watchReportedDone` → `{ ids, before: Map<id, { status, taskStatus }> }`: `ids` = the task ids
+  linked by this report's lines now (one query on `report_tasks` joined to `report_entries` by
+  `report_id`) plus the `projectTaskId`s in `entries`; with none, `{ ids: [] }` and no further query.
+  Then `before` = `workStatusMap(ids, trx)` (the report is still a draft, or holds its last submit).
+- `sendReportedDone` (nothing when `ids` is empty): `after` = `workStatusMap(ids, trx)`; for each id
+  whose task is open, whose status went from not `done` to `done`, **and** whose new status comes
+  from the submitter's own line (`after.source === 'report' && Number(after.byId) ===
+Number(actor.id)`): the notice, named after the submitter, who is never a recipient.
+- Both run inside the transaction (an unlink that makes an older Done line the latest changes the
+  chip, but sends no notice).
+  An error in them other than 1213 or 1205 is logged (`logger.warn({ err, reportId }, 'reported-done
+notice failed')`) and the submit goes on; 1213 and 1205 are thrown again (the transaction is gone).
+- The `report.submitted` event bus is not used (no listener; it runs after the commit).
+
+#### Mine and Given by me (S: `mine.js`, **new** `given.js`)
+
+The **open part** of each view is read whole (no 200 cut; at most `OPEN_SAFETY_LIMIT = 2000` rows,
+Limits); the **completed part** is counted exactly and its newest 200 rows are read.
+
+- **Mine, open**: as 1.13 `mineQuery`: `pt.assignee_id = me`, `pt.status = 'open'`, `p.status IN
+('active','on_hold')`; an Admin any project, others where `p.pm_id = me` or a `project_members`
+  row exists.
+- **Mine, completed**: `pt.assignee_id = me`, `pt.status = 'done'`, `pt.done_at >= start` (no bound
+  for All time), the same manage-or-member rule, **any** project status (Completed projects too:
+  read only, no Reopen).
+- **Given by me, open**: `pt.created_by = me`, `(pt.assignee_id IS NULL OR pt.assignee_id <> me)`,
+  `pt.status = 'open'`, `p.status IN ('active','on_hold')`, and the viewer can manage the project
+  now: an Admin any project; a PM where `p.pm_id = me`. (A PM whose `pm_id` moved loses these rows
+  at once; a role change to employee or HR loses the page.)
+- **Given by me, completed**: the same with `pt.status = 'done'`, `pt.done_at >= start`, any project
+  status.
+- Both views: only for an active viewer with `project.manage` (1.13 `mineFor`); anyone else gets the
+  empty answer without a query.
+- **The project filter**: `listMine` applies `projectId` only when the view may hold that project:
+  Mine, an Admin any project, others one whose `pm_id` they hold or where they have a
+  `project_members` row; Given by me, an Admin any project, a PM one whose `pm_id` they hold (one
+  small query by primary key). Otherwise it answers as All projects. It answers the `projectId` it
+  applied (null for All projects); `rows` and `counts` are already filtered. A valid project stays
+  chosen across tab and period changes and is listed in `projects` even with no rows (the tab then
+  shows its empty state).
+- Given by me rows carry the person: `{ id, name, initials, avatarUrl, away }` where `away` is
+  `'deactivated'` (status not active), `'off_project'` (not a member and not the project's PM and
+  not an Admin), else null; or null for Anyone. One `LEFT JOIN users` and one `LEFT JOIN
+project_members` on the open and completed reads.
+
+#### Tabs, counts and the period (S computes, M shows)
+
+- A row's tab: done → `completed`; open → by its work status: `pending`, `in_progress` →
+  `in-progress`, `blocked`, `done` → `reported-done` (`tabOfRow`, pure, `mineKeys.js`).
+- **Counts** (exact, for the view, the project select and the period; the search doesn't change
+  them): `pending`, `in-progress`, `blocked`, `reported-done` from the open part (after the rule);
+  `completed` = the exact count of the completed part; `all` = open + completed.
+- **Period** (company time zone, `settings.timezone`): `start` = 00:00 company time of `today − (n −
+1)` days, as UTC (`localToUtc(addDays(today, −(n − 1)), '00:00', tz)`), for n = 7, 30, 90; "All
+  time" has no start. Example, `today` 2026-12-08 in Asia/Kolkata: Last 7 days from 2026-12-01
+  18:30 UTC (2 Dec, 00:00 IST), Last 30 days from 2026-11-08 18:30 UTC, Last 90 days from 2026-09-09
+  18:30 UTC. A task done exactly at `start` is in.
+- The **200 limit** is per tab, on the screen: a tab shows at most 200 rows (in group order) and then
+  "Showing the first 200 tasks."; Completed's rows are the newest 200 of the period (`completedMore`
+  when there are more). Counts stay exact.
+
+#### Groups and order (M: `myTasksView.js`)
+
+- **Order of the rows** (from the server, kept inside every group): open rows by due date (none
+  last), then P1 to P3, then oldest first (`created_at`, `id`), as 1.13; then completed rows, newest
+  `done_at` first, then `id` descending.
+- **Group by When** (default): "Overdue" (red), "Today", "This week", "Later", "No date" (1.13
+  `whenOf`, open rows), then **"Completed"** last (all completed rows). Empty groups are left out.
+- **Group by Project**: one group per project, A to Z by name; inside, open rows first, then
+  completed rows.
+- **Group by Status**: "Pending", "In progress", "Blocked", "Reported done", "Completed", in that
+  order. In a one-status tab it is one group.
+- Each group heading shows its count of rows shown on this tab ("Overdue 1", "Completed 8"); with
+  `completedMore` the Completed heading counts the 200 rows shown, while the tab keeps the exact
+  count.
+
+#### Search (M)
+
+Case-insensitive, after `normalize('NFC')`, over the rows the tab holds: the title contains the
+text; "#88" matches task #88; digits only ("88") match task #88 and titles containing 88 (1.13);
+**new**: the project name contains the text; in Given by me, the person's name contains the text
+("Anyone" matches Anyone rows). The search is not in the address and doesn't change the counts.
+When `completedMore` is true, the search covers the newest 200 completed tasks only; an empty result
+on Completed (or on All with no open match) then says "No match in the newest 200 completed tasks.
+Pick a shorter period or a project."
+
+#### The address (M: `myTasksUrl.js`, pure; S reads the same keys from `mineKeys.js`)
+
+| Key       | Values                                                                    | Default (left out of the address) | Read by                                        | Invalid |
+| --------- | ------------------------------------------------------------------------- | --------------------------------- | ---------------------------------------------- | ------- |
+| `view`    | `mine`, `given`                                                           | `mine`                            | the server (data)                              | `mine`  |
+| `tab`     | `all`, `pending`, `in-progress`, `blocked`, `reported-done`, `completed`  | `all`                             | the browser (filter), the server (first paint) | `all`   |
+| `period`  | `7d`, `30d`, `90d`, `all`                                                 | `30d`                             | the server (data)                              | `30d`   |
+| `group`   | `when`, `project`, `status`                                               | `when`                            | the browser, the server (first paint)          | `when`  |
+| `project` | a project id the view may hold (Mine and Given by me, The project filter) | none (All projects)               | the server (data)                              | none    |
+| `task`    | a task id                                                                 | none                              | the task window (opens it, instantly)          | ignored |
+
+- The page reads `await searchParams` (Next 16) and renders the right view, tab, group, period and
+  project on the first paint, so a refresh, the minute's `AutoRefresh` and a notification link open
+  them with no jump.
+- **Tab and group** change in the browser at once and write the address with
+  `window.history.replaceState` (Next 16 syncs `useSearchParams`; no server round trip, no history
+  entry). **View, project and period** change with `router.replace(url, { scroll: false })` inside a
+  transition (new data from the server). The minute's `router.refresh()` uses the current address.
+- **One transition for the page** (**new** `MineUrlProvider.jsx`, M, client): `page.js` wraps
+  `<TopBar>` (whose actions hold the view switch) and `<MyTasksView>` in it. It holds one
+  `useTransition` and the setters of `useMineUrl` in a context, so the view switch, the toolbar and
+  the list share `pending`. The switch and the selects show the new value at once (a local
+  optimistic value, put back on an error). While `pending` lasts longer than 200 ms the list fades
+  to 0.6 opacity (`--dur-fade`, the 1.13 ticking look) with `aria-busy="true"`.
+- Invalid or unknown values are ignored and dropped from the address on the first render
+  (`replaceState`); defaults are always left out, so the plain `/my-tasks` is Mine, All, Last 30
+  days, When, All projects. `project` is dropped when `listMine` answered a different `projectId`
+  (null) than the address asked for.
+- Switching the view keeps tab, group and period; the project stays only if the new view may hold
+  it. Closing a window opened by `?task=` drops `task` with `replaceState`.
+
+#### Two small fixes (S, W)
+
+- **The `pm_id` holder** (S, `assignees.js`): `assertAssignee` accepts the project's PM row
+  (`manager`) only when `manager.role` is `'pm'` or `'admin'`; a holder with another role passes
+  only as an active member. The unchanged person (`before`) still passes, so old tasks still save.
+  `listAssigneeOptions` offers the `'pm'` option only for an active holder whose role is PM or Admin
+  (they appear as a member option if they are one). The message is unchanged: "Pick someone who is
+  on this project, or anyone on the project." `teamOf`'s `manager` row carries `role`.
+- **Change deadline** (W, `_board/ProgressBand.jsx`): the `Deadline` part gets `manage={manage &&
+props.status !== 'completed'}`, so a Completed project shows its deadline read only, with no
+  "Change deadline" or "Add deadline" button. The server's `setDeadline` keeps accepting (as 1.13
+  kept phase moves on Completed projects).
+
+#### Nothing to Slack or AI
+
+- No `slack` import in the new files; the scan test covers them.
+- `aiAsk` and `aiSummaries` never read the work status: `tests/unit/noSlackNoAi.test.js` adds
+  `/work_?status|workStatus|reported_?done|reportedDone/i` to the spellings it scans those modules
+  for.
+- The work status chip is a word; report text never leaves `updates.js`'s per-viewer reads.
+
+### Motion (M: My tasks and the home cards; W: the task window and Today)
+
+1.13's tokens (`globals.css`, `src/lib/motion/tokens.js`) and `src/lib/motion` (`flipSync`,
+`flipFrom`, `measure`, `tooManyToFlip`, `crossfade`, `flash`, `cloneForMotion`, `prefersReducedMotion`,
+`duration`) and `tickFocus.placeAfterTick`; no new token, no new library file. The §28 rules all hold:
+only `transform` and `opacity` move (plus the tick's `stroke-dashoffset` and the flash's
+`background-color`); nothing animates on page load, on a refresh by itself, or on a view, project or
+period change beyond the list's crossfade; a window opened by
+`?task=` is `data-instant`; at most two things change at once in one place; no FLIP past 150 rows
+(`LIMITS.flipCards`), in a hidden tab or with reduce motion.
+
+| Moment                                                                                                 | What moves                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | Duration                                                                                                           | Easing                                     | Reduce motion                                                                                            |
+| ------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
+| Tick on My tasks, the row stays on the tab (All, or a group that holds Completed)                      | the check draws; the row's status chip crossfades to "Completed", its title turns `--ink-2` (the completed look) and "Completed 8 Dec by you" fades in under it (`--dur-fade`; today's company date and "you" until the refresh); after `LIMITS.tickWait` (600 ms; unticking or Undo cancels) the row glides to its place in the Completed group (FLIP from its old rect, `data-flip="mine:<id>"`), the rows between close the gap, the group counts crossfade; once landed the row flashes. If its old or new place is out of the list's view, no glide: it fades out, the rows close up and it appears in its new place with the flash, without scrolling the page | check `--dur-tick`; chip `--dur-tag`; glide `--dur-glide`; gap `--dur-room`; fade `--dur-out`; flash `--dur-flash` | `--ease-standard`; out `--ease-accelerate` | check at once; chip `--dur-fade`; the row fades out and appears in place (`--dur-fade`); the flash stays |
+| Tick on a one-status tab (Pending, In progress, Blocked, Reported done)                                | as above until the 600 ms, then the 1.13 leave: the row fades out, the rows below slide up                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | `--dur-out`, `--dur-room`                                                                                          | `--ease-accelerate`, `--ease-standard`     | the row goes at once after its fade                                                                      |
+| Mark complete (Given by me)                                                                            | the button is busy until the answer; then as the tick from the chip's crossfade on                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | as the tick                                                                                                        | as the tick                                | as the tick                                                                                              |
+| Reopen (a Completed row)                                                                               | busy until the answer; the chip crossfades from "Completed" to the word of the answer's `workStatus` (the status route's answer, Rules); then the row glides to its open group (All) or leaves (the Completed tab)                                                                                                                                                                                                                                                                                                                                                                                                                                                   | as the tick                                                                                                        | as the tick                                | as the tick                                                                                              |
+| Undo of a tick or Mark complete                                                                        | the row goes back the same way it came (a glide on All; on a one-status tab it shows again at its place once the page refreshes, and flashes)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | as the tick                                                                                                        | as the tick                                | fade and flash                                                                                           |
+| A tab count changes after the viewer's own action (tick, Mark complete, Reopen, Undo, a status change) | the old number fades out, the new fades in; never a count-up. After a refresh, or a view, project or period change, the numbers just change                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | `--dur-fade` each                                                                                                  | `--ease-out`                               | same                                                                                                     |
+| Tab switch                                                                                             | the list crossfades (`crossfade`): the old list fades out while it stays clickable, the new fades in; a second switch finishes the first at once and only the last one counts                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | `--dur-out`, `--dur-in`                                                                                            | `--ease-accelerate`, `--ease-decelerate`   | both `--dur-fade`                                                                                        |
+| View, project or period change                                                                         | the switch or select shows its new value at once; the list stays until the new data arrives (`aria-busy="true"`, and at 0.6 opacity after 200 ms), then crossfades as a tab switch                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | as above                                                                                                           | as above                                   | as above                                                                                                 |
+| Home card tick                                                                                         | the check draws, the chip crossfades to "Completed", after 600 ms the 1.13 leave (the card lists open tasks only)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | as above                                                                                                           | as above                                   | as above                                                                                                 |
+| Status control press (task window)                                                                     | the pressed button's colours change; the rail's source line crossfades; the card or row behind updates after the refresh with no motion                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | `--dur-press`, `--dur-tag`                                                                                         | `--ease-press`                             | colours at once; fade                                                                                    |
+| "Reported done (n)" link appears or changes on a home card                                             | nothing (a refresh never animates)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |                                                                                                                    |                                            |                                                                                                          |
+
+- **Holds** (`useMineTick`, rewritten by M): a ticked row stays drawn in its old place with the
+  Completed look until its 600 ms have passed and its move has played, even when the refresh already
+  lists it as completed (1.13's hold, now ending in a move instead of a leave). An Undo or untick
+  within the 600 ms cancels the move; one after it moves the row back. `TASK_REOPENED`
+  (`taskEvents.js`) is heard as in 1.13 (its `detail.focus`: where a keyboard Undo put the focus
+  while the row was away). A change in the task window (the Status control, the footer's Mark done
+  or Mark complete: the new `TASK_STATUS_CHANGED`; its Reopen, or the Undo of its Mark complete:
+  `TASK_REOPENED` for a row this list didn't tick) makes the counts of the page's next refresh
+  crossfade (`stamp`); a refresh by itself still just shows.
+- **Counts during a hold** change at once: the tab of the row's work status before the action
+  (`tabOfRow` before the tick: Pending, In progress, Blocked or Reported done, whichever the row was
+  in, shown or not) −1, Completed +1, All unchanged; Undo does the reverse. Reopen: Completed −1 and
+  +1 to the tab of the `workStatus` the status route answered (`countsAfter(counts, { kind:
+'reopen', to: tabOfRow({ status: 'open', workStatus }) })`). The server's counts agree after the
+  refresh.
+
+### Screens
+
+#### My tasks page (M: `src/app/(app)/my-tasks/**`)
+
+`requirePage('project.manage')`, `AutoRefresh` every minute while visible (1.13),
+`MineUrlProvider` (The address) around everything below, `TaskUndoProvider undoBody="Find it in the
+Completed tab."` and `TaskWindowProvider mode="mine" deepLink viewerId today`. Top to bottom:
+
+1. **TopBar**: "My tasks"; subtitle "Tasks you took or were given, on all your projects" (Mine) or
+   "Tasks you gave to other people, on projects you manage" (Given by me). In the TopBar's actions,
+   the **view switch** (**new** `MineViewSwitch.jsx`, inside `MineUrlProvider`): `Segmented`
+   (`label="Whose tasks"`, a `role="group"` of two `aria-pressed` buttons) "Mine" | "Given by me".
+   No counts on it.
+2. **Status tabs** (**new** `MyTasksTabs.jsx`): a `role="tablist"` with `aria-label="Task status"`,
+   **exactly the look of `ProjectTabs`** (`ProjectTabs.module.css`): 44 px tall at every width, 15 px
+   500 `--muted`; the selected tab `--ink` 600 with the 2 px `--primary` bar under it; hover colour
+   `--ink`; 1 px `--line` under the row (inset shadow); the inset 2 px `--primary` focus ring (the
+   strip clips). The row **scrolls sideways inside itself at every width** when it doesn't fit
+   (`overflow-x: auto`, `overscroll-behavior-x: contain`, `scrollbar-width: none`, the board's 24 px
+   edge-fade mask on the side that has more): six tabs with counts are about 750 to 800 px, more
+   than the 720 px of a 1024 px window or a tablet. The selected tab is brought into view by setting
+   the tablist's own `scrollLeft` (from the tab's `offsetLeft` and width), never by
+   `scrollIntoView`, on the first render and when a tab is picked, instantly. Six tabs in order, each
+   the word and its count: "All 24", "Pending 8", "In progress 5", "Blocked 1", "Reported done 2",
+   "Completed 8". The count is a pill (12 px Schibsted tabular, `--track` background, `--ink-2`,
+   min-width 20 px, radius 999; on the selected tab `--primary-soft` / `--primary-text`); 0 shows
+   "0". Each tab is a `button role="tab"` (`id="mt-tab-<key>"`, `aria-selected`,
+   `aria-controls="mt-panel"`, roving `tabIndex`); the count is `aria-hidden` and the tab's name gets
+   visually hidden text: "Pending, 8 tasks" ("1 task", "no tasks"); Completed also names the period:
+   "Completed, 8 tasks in the last 30 days" ("… in the last 7 days", "… in the last 90 days"; All
+   time "Completed, 8 tasks").
+3. **Toolbar** (the 1.13 card): "Group by" (muted) with `Segmented` "When" | "Project" | "Status";
+   the project select (`Select`, visually hidden label "Project"; "All projects", then the view's
+   projects A to Z, a Completed one written "Proposals (Completed)", an On hold one "Portal (On
+   hold)"); the search (`Input type="search"`, visually hidden label and placeholder "Search my
+   tasks" in Mine, "Search tasks you gave" in Given by me); and, at the right end, the **period**
+   (**new** `PeriodSelect.jsx`): a visible muted 13 px label "Completed" (the "Group by" look, a
+   `<label>` tied to the select) and a `Select` "Last 7 days", "Last 30 days", "Last 90 days", "All
+   time", so it reads "Completed, Last 30 days" and never seems to limit open tasks. It shows on All
+   and Completed only; from 641 px up its slot is kept on the other tabs (`visibility: hidden`,
+   `inert`), so the toolbar never changes height or wraps differently between tabs.
+4. **The panel** (`id="mt-panel"`, `role="tabpanel"`, `aria-labelledby` the selected tab): the rows
+   (below), "Showing the first 200 tasks." under them when cut, or the empty state.
+5. A visually hidden `role="status"` line (polite) for the search and filters (Look and
+   accessibility).
+
+**Rows: a table or a stacked list by the list's own width**, never the window's (the sidebar takes
+240 px from 1024 px up, so the list is 720 px wide in a 1024 px window but 975 px in a 1023 px one).
+The panel is a size container (`container-type: inline-size`); a container query, not a media query,
+picks:
+
+- **The table** when the panel is at least **1,000 px** wide, with the **Phase** column from **1,120
+  px**. Column widths (`<col>`, padding included): tick 44, # 48, Task `minmax(220px, 1fr)` (the
+  rest), Status 124, Person 132, Project 140, Phase 112, Due 104, Priority 44, Files 44, Actions 140.
+  Mine (no Person) needs 908 px without Phase; Given by me (no tick) 996 px. So a 1440 px window
+  (1,136 px list) shows the table with Phase, a 1366 px one (about 1,060 px) the table without Phase,
+  and a 1280 px one (976 px) the stacked list. No sideways scroll inside the card (1.13's `min-width:
+880px` goes).
+- **The stacked list** below 1,000 px, at any window width (Rows in the stacked list, below).
+
+The table (`aria-label="My tasks"` or `"Tasks you gave"`, the 1.13 look, `MyTasks.module.css`: white
+card, 40 px header row, **54 px rows** (`--table-row-height`), 1 px `--track` between, **group rows 40
+px** `--surface-muted` with `data-flip="mine-group:<key>"`), every row `data-flip="mine:<id>"`:
+
+| Column                                                                                                | Mine                                                                                                                                                                                                                                                                                                                                                                               | Given by me                                                                                                                                                                                                          |
+| ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Tick (header visually hidden "Done")                                                                  | `TaskCheck` on open rows the viewer manages ("Done: Login page"); checked on completed rows they manage on a project that isn't Completed (unticking = Reopen, or the Undo while its toast shows); on a Completed project's completed rows a plain green check that isn't a control (Check 16, `aria-hidden`; the row's "Completed …" line says it); an empty 44 px cell otherwise | none                                                                                                                                                                                                                 |
+| #                                                                                                     | "#88" (12 px Schibsted muted)                                                                                                                                                                                                                                                                                                                                                      | same                                                                                                                                                                                                                 |
+| Task                                                                                                  | the title button (15 px 500; opens the window `mine`); on a completed row the title is `--ink-2` and under it 13 px muted "Completed 5 Dec by Arvind" ("by you"; no "by" when `done_by` is empty; "5 Dec 2025" outside the current year)                                                                                                                                           | the same; on a Reported done row, under the title, 13 px muted "Simran says it is done · Mon, 7 Dec" (the first name of `byName`, the `on` day; "You say it is done · Mon, 7 Dec" when `byId` is the viewer)         |
+| Status                                                                                                | the chip (Board cards and the Table, below): "Pending" (muted text), "In progress", "Blocked", "Reported done", "Completed"                                                                                                                                                                                                                                                        | same                                                                                                                                                                                                                 |
+| Person                                                                                                | none                                                                                                                                                                                                                                                                                                                                                                               | `Avatar` 24 and the first name ("Simran"; the full name in `title` and visually hidden); Anyone: the dashed 24 px circle and "Anyone"; away people get the muted "Not on the project" / "Deactivated" after the name |
+| Project                                                                                               | `ProjectLabel` sm, plus a neutral "On hold" or "Completed" tag (1.13)                                                                                                                                                                                                                                                                                                              | same                                                                                                                                                                                                                 |
+| Phase                                                                                                 | the phase name, "No phase yet" (only when the list is at least 1,120 px wide)                                                                                                                                                                                                                                                                                                      | same                                                                                                                                                                                                                 |
+| Due                                                                                                   | `DueTag` (`done` on completed rows)                                                                                                                                                                                                                                                                                                                                                | same                                                                                                                                                                                                                 |
+| Priority                                                                                              | `PriorityTag`                                                                                                                                                                                                                                                                                                                                                                      | same                                                                                                                                                                                                                 |
+| Files                                                                                                 | Paperclip 14 and the count; nothing at 0                                                                                                                                                                                                                                                                                                                                           | same                                                                                                                                                                                                                 |
+| Actions (header visually hidden "Actions"; shown on All and Completed in Mine, always in Given by me) | "Reopen" (secondary small, RotateCcw 16, `BusyButton`; name "Reopen Login page") on completed rows the viewer manages on a project that isn't Completed                                                                                                                                                                                                                            | "Mark complete" (secondary small, Check 16, `BusyButton`; name "Mark Login page complete") on Reported done rows; "Reopen" on completed rows as Mine                                                                 |
+
+**Row buttons in the table** are the secondary `BusyButton` with a `MyTasks.module.css` class that
+makes them compact, because `size="small"` (37 px, 15 px, 18 px sides) draws "Mark complete" about
+164 px wide, more than the 140 px Actions column: 36 px tall, 13 px 600, 5 px gap after the 16 px
+icon, 9 px sides (about 130 px for "Mark complete"); the Actions cell has 2 px left and 8 px right
+padding and puts the button at its right. The 13 px button is not new: the 1.11 preview card's
+buttons are 13 px. In the stacked list the buttons stay the 44 px ones (below).
+
+A row click (not on a control) opens the task window, as the Table.
+
+**Rows in the stacked list** (the list narrower than 1,000 px; the 1.13 phone list, now used wherever
+the table doesn't fit): group headings as `h3` ("Overdue 1", red for Overdue), then a card per
+group with rows (`data-flip="mine:<id>"`, at least 64 px): line 1: the tick (Mine, 44 px target; the
+plain check on a Completed project's completed rows) and the title button (15 px 500), "#88" muted at
+its end; line 2 (13 px, wrapping): the status chip (or "Completed 5 Dec by Arvind"), in Given by me
+the person's face 20 and first name, the project label with its tag, the phase, the due tag, the P
+tag, the paperclip; line 3 only when the row has an action: "Mark complete" or "Reopen", 44 px tall,
+at the left.
+
+**Empty states** (one muted 14 px line in the panel's card, the 1.13 `.empty` look, with an optional
+second muted line under it; "No tasks match." when the search or project select leaves nothing on a
+tab that has rows: with a project chosen, only when the tab has rows in another project
+(`countsAllProjects`), else the tab's own sentence below):
+
+| Tab                               | Mine                                                                                                                                                                                                                                     | Given by me                                                                                                                                                 |
+| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| All, period Last 7, 30 or 90 days | "Nothing open, and nothing completed in the last 30 days." ("7 days" / "90 days"); second line "Use Assign to me on any task to see it here. Tasks you gave are under Given by me." ("Given by me" a text button that switches the view) | "Nothing open, and nothing completed in the last 30 days." ("7 days" / "90 days"); second line "Tasks you add for other people on your projects show here." |
+| All, period All time              | "No tasks for you. Use Assign to me on any task to see it here."                                                                                                                                                                         | "No tasks given by you yet. Tasks you add for other people on your projects show here."                                                                     |
+| Pending                           | "Nothing pending."                                                                                                                                                                                                                       | "Nothing pending."                                                                                                                                          |
+| In progress                       | "Nothing in progress."                                                                                                                                                                                                                   | "Nothing in progress."                                                                                                                                      |
+| Blocked                           | "Nothing blocked."                                                                                                                                                                                                                       | "Nothing blocked."                                                                                                                                          |
+| Reported done                     | "Nothing waiting to be completed."                                                                                                                                                                                                       | "Nothing to complete. When someone says a task is done, it shows here."                                                                                     |
+| Completed                         | "No tasks completed in the last 7 days." / "… in the last 30 days." / "… in the last 90 days." / All time: "No completed tasks yet."                                                                                                     | the same                                                                                                                                                    |
+
+#### Tick, Mark complete, Reopen and Undo on My tasks (M)
+
+- **Tick** (Mine): `POST /api/project-tasks/[id]/status { status: 'done' }` (optimistic, through
+  `TaskCheck`), then the Motion above. Toast "Marked done." with Undo (`TaskUndoProvider`, 6 s) and,
+  always on My tasks, the body "Find it in the Completed tab." (the provider's `undoBody`; on All the
+  Completed group is often far below the fold, and with Group by Project there is no "Completed"
+  heading). The counts change at once.
+- **Mark complete** (Given by me, Reported done rows; not optimistic): `BusyButton` busy, the same
+  request; then the motion; toast "Marked complete." with Undo and the same body.
+- **Reopen** (completed rows): `BusyButton` busy, `{ status: 'open' }`; then the motion, placed by
+  the answer's `workStatus`; toast "Reopened." (no Undo, as 1.13). Unticking a completed row's box in
+  Mine does the same, except while that task's "Marked done." toast still shows: then it is the Undo
+  (Rules).
+- **Undo**: `{ status: 'open', undo: true }`; the row goes back; on failure the 1.13 error toast
+  "Couldn't reopen the task" with the API's message.
+- Errors: "Couldn't change the task" with the API's message (the tick and Reopen, as 1.13); the row
+  goes back to how it was.
+
+#### Task window: the Status control (W: `src/components/task/**`)
+
+The rail (`<dl>`, §28) gains **Status** right after **Assigned to** (`dt` "Status",
+`id="tw-status-label"`):
+
+- **Open task, the viewer may set it** (`details.canSetWorkStatus && details.workStatusReady`): a
+  `role="group"` (`aria-labelledby="tw-status-label"`) of four toggle buttons in a 2 × 2 grid (36 px
+  tall, 44 px at 640 px and below, radius 10, 13 px 500): "Pending", "In progress", "Blocked",
+  "Done"; the current one `aria-pressed="true"` in its tone (Pending neutral, In progress primary,
+  Blocked red, Done marigold, the chip colours), the others `--surface` with 1 px `--line`. The
+  pressed one never relies on its fill alone: it also shows Check 14 (`strokeWidth` 1.8,
+  `aria-hidden`) before its word, uses 600 weight and has a 1.5 px border in its tone's strong colour
+  (Pending `--ink-2`, In progress `--primary`, Blocked `--red`, Done `--marigold`).
+  Pressing the pressed one does nothing. **"Done" means the same for every role**: it sets the work
+  status `done` (the chip reads "Reported done") and tells the creator and the PM (The reported-done
+  notice). Completing a task is only ever Mark done or Mark complete (the footer, the tick, the
+  row's button). So a PM who presses Done on a task an Admin gave them tells that Admin. Every
+  press sends `POST /api/project-tasks/[id]/work-status`; the pressed button shows busy (its text
+  stays, `aria-busy`), the others are `aria-disabled` until the answer; then
+  `forgetTaskDetails(id)`, the window reloads its details and the page refreshes (`router.refresh()`
+  in a transition).
+- **Under it** (13 px muted, one line, wrapping): the source: "Set by Simran Kaur on Mon, 7 Dec"
+  ("Set by you on Mon, 7 Dec"); "From Simran Kaur's report for Mon, 7 Dec" ("From your report for
+  Mon, 7 Dec"); a hidden source: "From a daily report"; nothing for Pending never set. When the
+  status is Reported done and the viewer isn't a manager, a second line: "Waiting for the PM or an
+  Admin to complete it."
+- **The hint** (13 px muted, one line, after the source line): for the task's person who isn't a
+  manager of the project, while the status isn't `done`: "Pick Done when it's finished. A ticked
+  to-do counts only when you submit your daily report."
+- **Read only** (the viewer may not set it, or before 021): the chip (Pending as a neutral `Tag`
+  "Pending") and the source line; no buttons. For a member on an Anyone task, a muted line under it:
+  "For a task for anyone, your daily report sets the status."
+- **Done task**: a green "Completed" tag (Check 14) and under it "Sat, 5 Dec by Arvind Menon" ("by
+  you"; "Fri, 5 Dec 2025 by …" outside the current year).
+- **Modes**: `manage` (the project's managers) editable; `team` (another PM) read only; `member`
+  editable on the viewer's own task, read only on Anyone tasks; `today` the same as `member`; `mine`
+  editable unless the project is Completed. The server's `canSetWorkStatus` decides; the mode only
+  places the control.
+- **Toasts**: "Status changed to Pending." / "Status changed to In progress." / "Status changed to
+  Blocked."; Done: "Reported as done." with the body from `toldNames`: "Riya Kapoor gets a
+  notification." / "Riya Kapoor and Arvind Menon get a notification." (no body when empty, for
+  example a PM's Done on their own project's task they created). Error: "Couldn't change the status"
+  with the API's message; the pressed state goes back.
+- **Footer**: as §28, and the primary button reads **"Mark complete"** instead of "Mark done" when the
+  task's work status is `done` (Reported done) and the viewer manages it (`manage`, and `mine` when
+  `canManage`); its toast is "Marked complete." Mode `mine` on a Completed project shows only "Open
+  project". On a completed task the green tag before Reopen (`manage`) reads **"Completed"** instead
+  of "Done" (Check 14 as before), the chip's and the rail's word, because "Done" now names the Status
+  button (Reported done); Reopen stays as §28 (secondary, no icon).
+- The window's **Latest report** and **Updates** stay per viewer (§28); they are report lines, not the
+  work status, and may differ from the chip (a newer hand status).
+
+#### Board cards and the Table (W)
+
+- **Words and looks** (one table in **new** `src/components/task/workStatusLook.js`, used by every
+  chip): `pending` "Pending" (muted text in rows and the Table; neutral `Tag` in the window);
+  `in_progress` "In progress" (`primary`); `blocked` "Blocked" (`red`); `done` "Reported done"
+  (`marigold`); a done task "Completed" (`green`, with Check 14 at `strokeWidth` 2.4, `aria-hidden`).
+  **New** `WorkStatusChip({ task, pending = 'text' | 'tag' | 'none', size })` draws them; the date
+  (`on`) goes in its `title` ("Mon, 7 Dec") and in visually hidden text (", Mon, 7 Dec") when the
+  viewer may see it.
+- **Board cards** (`_board/CardTop.jsx`): the chip from `task.workStatus` on open cards: In progress,
+  Blocked, Reported done; nothing for Pending; nothing on done cards (folded and ticked, §28).
+- **Board filter** "Blocked (n)" (`_board/boardFilters.js`): open tasks whose `workStatus.status` is
+  `blocked`.
+- **Table** (`_board/table/**`): the Status column shows the chip with "Pending" (muted text, was "To
+  do") and "Completed" (was "Done"); the line under the title becomes the work status with its day,
+  "Blocked · Thu, 19 Nov", on open tasks whose status isn't Pending and whose day the viewer may see.
+  Sorting by Status: Blocked, In progress, Pending, Reported done, Completed. The phone stack list
+  the same.
+- **Data** (`BoardTab.jsx`): `extrasFor` asks `projectTasks.workStatusFor({ viewer, taskIds })`
+  instead of `latestLinesFor`; `phasesView.toBoardTask` puts it on the task as `workStatus` (it
+  replaces `statusChip`).
+
+#### Today (W: `today/PriorityCard.jsx`, `todayData.js`)
+
+- The Priority tasks card gains a **Status** column (130 px; the other columns keep their 1.13
+  widths, so the Task column gives up the room) after "For" (before "Due"): the chip of
+  `workStatus` ("Pending" as muted text; a row without `workStatus` reads Pending); stacked rows
+  under 1024 px add the label "Status". With Status the fixed columns are 770 px, more than the
+  720 px card of a 1024 px window (the Task column would be about 40 px), so `PriorityCard` passes
+  **`stackBelow={1280}`** to `DataTable` (as the attendance tables): from 1,024 to 1,279 px each row
+  is a card, the Priority tag across the top and Task, Project, For, Status, Due, To-do in four
+  columns with their labels above (the prototype's `emp-today` at 1024 and 1280).
+- `priorityRows` carries `workStatus` from `projectTasks.workStatusFor({ viewer, taskIds })` (the
+  privacy cut: an Anyone task's chip from another member's line is the word only).
+- The window in `today` mode has the Status control (own tasks editable, Anyone read only). After a
+  Done the row stays (it is still open) with "Reported done"; it leaves Today once a manager
+  completes it (1.13).
+- A to-do tick never changes these chips (§24, draft lines).
+
+#### Home cards (M: `MyTasksCard.jsx`, `myTasksData.js`)
+
+- The 1.13 card (Mine, open tasks, first 6 rows by date, "8 open", "See all my tasks (8)").
+- **New**: at the right of the card's header, when the viewer's Given by me has Reported done tasks,
+  a small text link **"Reported done (2)"** (13 px 500, `--primary-text`, a 6 px marigold dot before
+  it, `aria-hidden`) to `/my-tasks?view=given&tab=reported-done`; its accessible name is "Reported
+  done (2), tasks you gave". Nothing at 0. On a phone it wraps under the title.
+- Rows gain the status chip after the title (In progress, Blocked, Reported done; nothing for
+  Pending, as board cards).
+- **Tick** on the card: the check draws, the chip crossfades to "Completed", after 600 ms the row
+  leaves (1.13); toast "Marked done." with the body "Find it in My tasks, in the Completed tab." (the
+  card's `TaskUndoProvider undoBody`) and Undo.
+- `loadMyTasksCard({ user })` → `{ tasks, total, reportedDone, today, viewerId }` (null on an error,
+  1.13); `today` and `viewerId` go to the card's `TaskWindowProvider` as now.
+- `/team` refreshes every minute (1.13 `AutoRefresh`); `/overview` keeps no minute refresh (1.13),
+  so its link is right on each load and the bell brings the notice in between.
+
+#### The notification in the bell (no new UI)
+
+The bell list and the live preview card show the notice like the other task types (group `task`, its
+icon): "Simran Kaur says a task is done" · "Login page · acme-store. Open it to complete it.".
+Clicking it goes to the link in the app (`isInAppLink`); on My tasks the window opens over Given by
+me, Reported done, with no entrance animation; closing it leaves the tab as it is and puts focus on
+that task's title when it is listed, else on the selected tab.
+
+#### Phone (390 px)
+
+- My tasks: the TopBar's view switch wraps under the title, full width (two 44 px halves). The tabs
+  row scrolls inside itself as at every width (Status tabs, above). The page itself never scrolls
+  sideways (the e2e checks it).
+- The toolbar wraps: Group by on its own row (three 44 px parts), then the project select full width
+  on every tab, then, on All and Completed only, the period on its own row (the "Completed" label and
+  the select), then the search full width (1.13 As built).
+- Rows as "Rows in the stacked list". Every target 44 px. The task window is a full-screen sheet
+  (1.12); the Status group's buttons are 44 px.
+- Today's card: the Status label in its stacked rows. Home cards: rows stack as 1.13; the Reported
+  done link under the title.
+
+#### Look and accessibility
+
+- **Tabs**: Left and Right move to the previous and next tab and select it (the list changes at once,
+  so selection follows focus); Home and End go to the first and last; Tab moves on from the tablist
+  to the toolbar, then the rows (the toolbar card sits between the tablist and `#mt-panel`). Only
+  the selected tab is in the Tab order.
+- **View switch, Group by**: `aria-pressed` buttons (Segmented). **Status control**: `aria-pressed`
+  toggle buttons in a labelled group.
+- **Live region** (`role="status"`, polite, visually hidden, `aria-atomic="true"`), said 400 ms after
+  the search text stops changing, and after a project, period or view change has drawn: "8 tasks
+  shown." / "1 task shown." / "No tasks match.". Tab switches say nothing extra (the tab says it).
+  Toasts are polite (1.13).
+- **Focus**: a tab switch keeps focus on the tab; a view switch on its button (the empty state's
+  "Given by me" text button too: the TopBar's "Given by me" button takes it). After a tick whose row
+  moves or leaves, focus goes to the next row's title in the old place, else the previous row's,
+  else the table (`tabIndex={-1}`) (`placeAfterTick`, read when pressed, 1.13). After Mark complete
+  or Reopen whose row moves or leaves, focus goes to the same button on the next row when it has
+  one (so a keyboard user works down the Reported done queue), else that row's title, else as the
+  tick. An Undo puts focus back on the row's box or button when it is shown, else that place.
+  Windows return focus to their opener (1.13); a window opened by `?task=`, or one whose row is no
+  longer on the tab when it closes, puts focus on that task's title when it is listed, else on the
+  selected tab.
+- Repeated buttons name their task: "Done: Login page", "Mark Login page complete", "Reopen Login
+  page" (as 1.13's "Assign … to me").
+- Contrast 4.5:1 for text in both themes: the marigold chip (`--marigold-soft` / `--marigold-text`),
+  the green Completed tag, the count pills, muted text on `--surface-muted`.
+- Dark theme from the tokens only.
+
+#### Every message (exact copy)
+
+| Where           | Words                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| My tasks header | "My tasks", "Tasks you took or were given, on all your projects", "Tasks you gave to other people, on projects you manage", "Whose tasks" (hidden), "Mine", "Given by me"                                                                                                                                                                                                                                                                                                                                                                                                     |
+| Tabs            | "Task status" (hidden), "All", "Pending", "In progress", "Blocked", "Reported done", "Completed", hidden ", 8 tasks" / ", 1 task" / ", no tasks"; Completed hidden ", 8 tasks in the last 7 days" / "… in the last 30 days" / "… in the last 90 days"                                                                                                                                                                                                                                                                                                                         |
+| Toolbar         | "Group by", "When", "Project", "Status", "Project" (hidden), "All projects", " (Completed)", " (On hold)", "Search my tasks", "Search tasks you gave", "Completed" (the period's label), "Last 7 days", "Last 30 days", "Last 90 days", "All time"                                                                                                                                                                                                                                                                                                                            |
+| Table           | "My tasks", "Tasks you gave" (table names), "Done" (hidden), "#", "Task", "Status", "Person", "Project", "Phase", "Due", "Priority", "Files", "Actions" (hidden), "No phase yet", "On hold", "Completed", "Anyone", "Not on the project", "Deactivated"                                                                                                                                                                                                                                                                                                                       |
+| Groups          | "Overdue", "Today", "This week", "Later", "No date", "Completed", "Pending", "In progress", "Blocked", "Reported done"                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Row lines       | "Completed 5 Dec by Arvind", "Completed 5 Dec by you", "Completed 5 Dec", "Completed 5 Dec 2025 by Arvind" (another year), "Simran says it is done · Mon, 7 Dec", "You say it is done · Mon, 7 Dec" (the viewer's own statement)                                                                                                                                                                                                                                                                                                                                              |
+| Row buttons     | "Mark complete", "Reopen", hidden names "Mark Login page complete", "Reopen Login page", "Done: Login page"                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Empty           | the Empty states table above; "No tasks match."; "No match in the newest 200 completed tasks. Pick a shorter period or a project."; "Showing the first 200 tasks."                                                                                                                                                                                                                                                                                                                                                                                                            |
+| Live region     | "8 tasks shown.", "1 task shown.", "No tasks match."                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| Chips           | "Pending", "In progress", "Blocked", "Reported done", "Completed"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Task window     | "Status", "Pending", "In progress", "Blocked", "Done", "Set by Simran Kaur on Mon, 7 Dec", "Set by you on Mon, 7 Dec", "From Simran Kaur's report for Mon, 7 Dec", "From your report for Mon, 7 Dec", "From a daily report", "Waiting for the PM or an Admin to complete it.", "Pick Done when it's finished. A ticked to-do counts only when you submit your daily report.", "For a task for anyone, your daily report sets the status.", "Completed", "Sat, 5 Dec by Arvind Menon", "Sat, 5 Dec by you", "Fri, 5 Dec 2025 by Arvind Menon" (another year), "Mark complete"  |
+| Today           | "Status" (the column header and the stacked label)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| Home card       | "Reported done (2)", hidden ", tasks you gave"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| Toasts          | "Marked done." · "Marked complete." · bodies "Find it in the Completed tab." (My tasks) / "Find it in My tasks, in the Completed tab." (home cards) · "Reopened." · "Status changed to Pending." / "Status changed to In progress." / "Status changed to Blocked." · "Reported as done." with "Riya Kapoor gets a notification." / "Riya Kapoor and Arvind Menon get a notification." · errors "Couldn't change the task", "Couldn't change the status", "Couldn't reopen the task" (each with the API's message)                                                             |
+| Server          | "Status must be Pending, In progress, Blocked or Done." · "Status must be open or done." · "Send true or false." · "We couldn't find that task." · "Only the person this task is for, the project's PM or an Admin can change its status." · "Only the project's PM or an Admin can change the status of a task for anyone." · "This task is already completed, so its status can't change." · "This project is completed, so task statuses can't change." · "Something else changed at the same moment. Try again." · "This needs the latest database update. Ask an Admin." |
+| Notification    | "Simran Kaur says a task is done" · "Login page · acme-store. Open it to complete it."                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+
+### Modules
+
+**`@/modules/projectTasks`** (S; every file under 300 lines and functions under 50; `repo.js` stays
+as it is, at its cap):
+
+- **New `mineKeys.js`** (pure, browser-safe; O writes it first, S owns it): `MINE_VIEWS = ['mine',
+'given']`, `MINE_TABS = ['all', 'pending', 'in-progress', 'blocked', 'reported-done',
+'completed']`, `MINE_GROUPS = ['when', 'project', 'status']`, `MINE_PERIODS = { '7d': 7, '30d': 30,
+'90d': 90, all: null }`, `DEFAULTS = { view: 'mine', tab: 'all', period: '30d', group: 'when' }`,
+  `tabOfRow(row)` → a tab key.
+- **New `workStatusRule.js`** (pure, browser-safe): `WORK_STATUSES = ['pending', 'in_progress',
+'blocked', 'done']` (its one home; `schemas.js` imports it), `workStatusOf({ hand, line })` →
+  `{ status, source, at, byId, byName, workDate }`, `handCounts({ hand, task, project, setterRole })`
+  → boolean (rule step 1), `lineTimeOf({ firstSubmittedAt, submittedAt, updatedAt })` → Date,
+  `mayChangeWorkStatus({ viewer, task, project, isMember })` → boolean (who),
+  `workStatusLocked({ task, project })` → `'completed' | 'project_completed' | null` (state),
+  `canSetWorkStatus(...)` → boolean (both), `viewOfWorkStatus(viewer, effective, { timeZone })` →
+  `WorkStatusView` (the privacy cut).
+- **New `workStatus.js`**: `readHand(taskIds, trx?)` → `{ ready: boolean, byId: Map<id, hand> }`
+  (by primary key, joined to `projects` for `pm_id` and to `users` for the setter's name and role,
+  then `handCounts`; through `guard021Read`; `ready: false` before 021);
+  `readLatestLines(taskIds, trx?)` → `Map<id, line>` (one grouped query per 500 ids, with the line
+  time). It builds on `countedLines` and joins `project_tasks` (alias `ptk`) on
+  `rt.project_task_id` and `users` (alias `u`) on `dr.user_id`, and adds `AND (dr.user_id =
+ptk.assignee_id OR (ptk.assignee_id IS NULL AND EXISTS (SELECT 1 FROM project_members pmx WHERE
+pmx.project_id = ptk.project_id AND pmx.user_id = dr.user_id)) OR u.role = 'admin')` in **both**
+  the grouped last-day subquery and the outer query (with it in only one, the last day can belong
+  to an author who doesn't count and the task falls back to Pending); `workStatusMap(taskIds, trx?)` → `Map<id, { status, source, at, byId,
+byName, workDate, taskStatus }>` (any task; internal); **`workStatusFor({ viewer, taskIds })`** →
+  `{ [taskId]: WorkStatusView }` (open tasks only; callers pass tasks the viewer may see);
+  **`setWorkStatus({ user, id, status, ip })`** → `{ id, status, workStatus, changed, toldNames }`
+  (throws NOT_FOUND, FORBIDDEN, TASK_COMPLETED, PROJECT_NOT_ACTIVE, CONFLICT, UPDATE_NEEDED,
+  VALIDATION_FAILED); **`countReportedDone({ viewer })`** → number (Given by me open tasks whose work
+  status is `done`; 0 for anyone without My tasks).
+- **New `reportedDone.js`**: **`watchReportedDone({ reportId, entries, trx })`**,
+  **`sendReportedDone({ watch, actor, trx })`** → number sent; `noticeReportedDone({ task, project,
+effective, actor, trx })` → `string[]` names told (used by `setWorkStatus` and
+  `sendReportedDone`). **New `reportedDoneCopy.js`** (pure): `reportedDoneText({ name, taskTitle,
+projectName })` → `{ title, body }` (through `fit`), `reportedDoneLink({ task, recipientId })`.
+- **New `given.js`**: the Given by me open and completed queries (`givenOpenQuery(viewer, trx)`,
+  `givenDoneQuery(viewer, start, trx)`), beside `mine.js`'s.
+- **`mine.js`** (changed): **`listMine({ viewer, view = 'mine', projectId = null, period = '30d',
+today, timeZone, completed = true })`** → `MineList`:
+
+```js
+/**
+ * @typedef {{ id: number, projectId: number, title: string, priority: 'p1' | 'p2' | 'p3',
+ *   status: 'open' | 'done', phase: string | null, dueDate: string | null, createdAt: string,
+ *   project: { id: number, name: string, color: string,
+ *     status: 'active' | 'on_hold' | 'completed' },
+ *   canManage: boolean, assigneeId: number | null,
+ *   assignee: { id: number, name: string, initials: string, avatarUrl: string | null,
+ *     away: null | 'off_project' | 'deactivated' } | null,
+ *   workStatus: WorkStatusView | null,
+ *   done: { on: string, byId: number | null, byName: string | null } | null }} MineRow
+ * @typedef {{ view: 'mine' | 'given', rows: MineRow[],
+ *   counts: { all: number, pending: number, 'in-progress': number, blocked: number,
+ *     'reported-done': number, completed: number },
+ *   countsAllProjects: { all: number, pending: number, 'in-progress': number, blocked: number,
+ *     'reported-done': number, completed: number },
+ *   projects: Array<{ id: number, name: string, status: string }>,
+ *   completedMore: boolean, openCapped: boolean, workStatusReady: boolean,
+ *   projectId: number | null }} MineList
+ */
+```
+
+`rows`: the open rows (all, in order) then the completed rows (newest 200); `assignee` only in
+Given by me (Mine rows: `assignee: null`, `assigneeId` the viewer); `workStatus` null on done rows,
+`done` null on open rows; `projects`: every project with an open row of the view or a completed row
+in the period (before the project filter), A to Z; `countsAllProjects`: the same counts before the
+project filter (equal to `counts` with no project chosen; the empty state's "No tasks match." test);
+with `completed: false` the two completed queries are skipped (`counts.completed` 0). `countMineDue({ viewer, today })` unchanged (the badge,
+Mine only). `MINE_LIMIT = 200` stays (the per-tab screen limit); new `OPEN_SAFETY_LIMIT = 2000`.
+`projectId` in the answer is the project filter applied (null for All projects; Mine and Given by
+me, The project filter); `rows` and `counts` are already filtered.
+
+- **`writes.js`**: `setStatus({ user, id, status, undo = false, ip })` (Reopen rule) → the task plus
+  `workStatus: WorkStatusView | null` (Rules, The answer).
+- **`schemas.js`**: imports `WORK_STATUSES` from `./workStatusRule`; `projectTaskWorkStatusSchema`,
+  `projectTaskStatusSchema` with `undo`.
+- **`taskDetails.js`**: `TaskDetails` gains `workStatus: WorkStatusView | null` (null on a done task),
+  `workStatusReady: boolean`, `canSetWorkStatus: boolean`, `done: { on, byId, byName } | null`.
+- **`assignees.js`**, **`shared.js`** (`teamOf`'s `manager` with `role`): the `pm_id` fix.
+- **`updates.js`**: exports `countedLines` for `workStatus.js`; `latestLinesFor` stays exported (no
+  1.14 caller; its tests stay).
+- **`service.js`** re-exports `setWorkStatus`, `workStatusFor`, `countReportedDone`,
+  `watchReportedDone`, `sendReportedDone`, `listMine`, `countMineDue`.
+- **New `migration021.js`** (O): `isMissing021`, `guard021Read`, `guard021Write`.
+
+**`@/modules/reports`** (S): `submit.js` `submitReport` calls `watchReportedDone` and
+`sendReportedDone` (Rules). And four writes keep `report_tasks.updated_at` (The work status rule,
+step 2), with ``updatedAt: trx.raw('`updated_at`')``, the pattern `queries.js` l.181 already uses (an
+explicit current value stops `ON UPDATE CURRENT_TIMESTAMP`):
+
+- `save.js` `writeTask`: when the stored line's `status` and `projectTaskId` equal the new ones, the
+  other fields are updated with `updated_at` kept; otherwise `updatedAt: at` as now.
+- `carryRepo.js` `setClosed`, `repo.js` `moveTasks`, `todoTimer.js` `rememberNote`: `updated_at`
+  kept.
+
+Nothing reads `report_tasks.updated_at` today (`contentVersion` doesn't). Nothing else in reports
+changes: `links.js` still lets a line link to any open task of its entry's project (the work status
+rule ignores lines whose author doesn't count).
+
+**`@/modules/notifications`** (O): `alerts.js` gains the type. Nothing else.
+
+**Client** (W):
+
+- **New `src/components/task/workStatusLook.js`** (pure): `WORK_STATUS_LOOK = { pending: { word:
+'Pending', tone: 'neutral' }, in_progress: { word: 'In progress', tone: 'primary' }, blocked: {
+word: 'Blocked', tone: 'red' }, done: { word: 'Reported done', tone: 'marigold' } }`, `COMPLETED_LOOK
+= { word: 'Completed', tone: 'green' }`, `lookOf(task)` → the look of a task (`status 'done'` →
+  Completed, else its `workStatus.status`), `STATUS_RANK` (Blocked 0, In progress 1, Pending 2,
+  Reported done 3, Completed 4), `sourceLine(workStatus, { viewerId, formatDay })` → the window's
+  line or null.
+- **New `WorkStatusChip.jsx`**: `{ task, pending: 'text' | 'tag' | 'none' = 'text', size = 'sm' }`.
+- **New `TaskWindowStatus.jsx`** (the rail item) and **`useWorkStatus.js`** (`[busyStatus, set]`; POST
+  to the work-status route for all four buttons and every role, `forgetTaskDetails`, toasts,
+  refresh).
+- `TaskWindowProvider` gains **`deepLink?: boolean`**: `PlainWindows` reads `?task=` like
+  `ProjectWindows` (instant open) and drops it on close with `window.history.replaceState`, keeping
+  every other key.
+- `TaskUndoProvider` (`src/app/(app)/projects/[id]/TaskUndoProvider.jsx`) gains the prop
+  **`undoBody?: string`** (the toast body when `offer` gets none; My tasks and the home card set
+  it, the board doesn't); `offer({ taskId, keyboard, origin, place, title = 'Marked done.', body =
+undoBody })`; its Undo posts `{ status: 'open', undo: true }`. **New** hook
+  `usePendingUndo()` → `null | ((taskId) => boolean)`: when the toast for that task is still showing,
+  it runs the Undo (the same request, closes the toast) and answers true; else false. `useTaskUndo()`
+  keeps answering `offer`, so its callers don't change.
+- `TaskCheck.jsx` (`src/app/(app)/projects/[id]/`): on an untick, `usePendingUndo()?.(taskId)` first;
+  only when it answers false does it post `{ status: 'open' }` (a Reopen). `onChange` and the
+  optimistic box work as now; `onChange(next, saved, { el, undo })` tells whether an untick is the
+  Undo (`undo: true`) or a Reopen, and a Reopen's `saved` resolves to the status route's answer
+  (`{ ...task, workStatus }`), so My tasks places it by its `workStatus`.
+
+**Client** (M): `my-tasks/` gains **new** `MyTasksTabs.jsx`, `MineViewSwitch.jsx`, `PeriodSelect.jsx`,
+`MineActions.jsx` (Mark complete and Reopen), `MineUrlProvider.jsx` (client: one `useTransition`
+and the setters in a context, The address), `myTasksUrl.js` (pure: `parseMineParams(params)` takes a
+`URLSearchParams` or the page's plain `searchParams` object (`string | string[] | undefined` values,
+Next 16; for an array the first item counts) → `{ view, tab, period, group, projectId, taskId,
+dropped: string[] }` (`projectId` a positive whole number or null; `listMine` checks it),
+`mineHref(state)` → the address with defaults left out), `useMineUrl.js` (reads `useSearchParams`
+and `MineUrlProvider`'s context; `setTab`, `setGroup` with `replaceState`; `setView`, `setProject`,
+`setPeriod` with `router.replace` in the shared transition, `pending` for `aria-busy` and the fade),
+`myTasksMotion.js` (the move to a group: `measure`,
+`flipFrom`, `tooManyToFlip`, `crossfade`, `flash`); `myTasksView.js` gains `tabRows(rows, tab)`,
+`groupsFor(rows, { by, today })` with `'status'` and the Completed group, `searchMatches(row, query,
+{ view })` with the project and person names, `countsAfter(counts, change)` (the optimistic tab
+counts), `emptyText({ view, tab, period, filtered })`, `firstName(name)`; `useMineTick.js` is rewritten
+(Motion, Holds). `myTasksData.js`: `loadMyTasks({ user, params })` → `{ ...MineList, fileCounts,
+today, viewerId, state }` (`countsAllProjects` falls back to `counts`) and `loadMyTasksCard({ user })` → `{ tasks, total, reportedDone, today,
+viewerId }` (null on an error, 1.13).
+
+### API
+
+| Route                                                   | Permission                                                                     | Body / returns                                                                                                                                                                                                                                                                                     | Errors and limits                                                                                                                                                                                                     |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /api/project-tasks/[id]/work-status` (**new**, S) | `signed_in`; the service checks `mayChangeWorkStatus`, then `workStatusLocked` | `{ status: 'pending' \| 'in_progress' \| 'blocked' \| 'done' }` → 200 `{ data: { id, status, workStatus, changed, toldNames } }`                                                                                                                                                                   | 400 `VALIDATION_FAILED`, 403 `FORBIDDEN` (two messages), 404 `NOT_FOUND`, 409 `TASK_COMPLETED`, 409 `PROJECT_NOT_ACTIVE`, 409 `CONFLICT`, 429 `RATE_LIMITED` (60 a minute per person), 503 `UPDATE_NEEDED` before 021 |
+| `POST /api/project-tasks/[id]/status` (S)               | unchanged (`project.manage`, own project)                                      | gains `undo?: boolean` (default false), passed on by the route as `undo: body.undo`; Reopen without `undo` may set the hand status; answers 200 `{ data: { ...task, workStatus: WorkStatusView \| null } }` (the work status after the change, cut for the viewer; null when the task is now done) | unchanged                                                                                                                                                                                                             |
+| `GET /api/project-tasks/[id]` (S)                       | unchanged                                                                      | `TaskDetails` gains `workStatus`, `workStatusReady`, `canSetWorkStatus`, `done`                                                                                                                                                                                                                    | unchanged                                                                                                                                                                                                             |
+
+`TASK_COMPLETED` (409) is a new code made with `new AppError('TASK_COMPLETED', { status: 409,
+message })` (no change to `errors.js`); every other code exists. Messages: Every message, Server.
+There is no API for My tasks: the page reads the module on the server.
+
+### Query cost (DECIDED 14)
+
+**`listMine` for one view** (the page, every minute while open):
+
+1. **Open part** (one query): `project_tasks pt JOIN projects p` (and for Given by me `LEFT JOIN users
+a ON a.id = pt.assignee_id LEFT JOIN project_members am ON am.project_id = pt.project_id AND
+am.user_id = pt.assignee_id`), the view's rule, `pt.status = 'open'`, `p.status IN (active,
+on_hold)`, ordered by due date (none last), priority, `created_at`, `id`, `LIMIT 2001`, through
+   `guardPlanRead` (no dates before 015). Index: Mine `(assignee_id, status)` (1.13) or `(assignee_id,
+status, done_at)`; Given by me `(created_by, status, done_at)` (021; before 021 the `created_by`
+   foreign key's index). Non-Admins' member check is an `EXISTS` on `project_members`' key.
+2. **Hand statuses** (one query): `SELECT pt.id, pt.assignee_id, pt.work_status, pt.work_status_at,
+pt.work_status_by, p.pm_id, u.name, u.role FROM project_tasks pt JOIN projects p ... LEFT JOIN
+users u ON u.id = pt.work_status_by WHERE pt.id IN (open ids)`, all by primary key.
+3. **Latest counted lines** (one grouped query per 500 open ids): the `listReportLines` shape (a
+   grouped subquery of each task's latest counted day, joined back) with the line time selected, no
+   per-viewer filter, and the author filter (Modules, `readLatestLines`) in both parts; ordered
+   newest first, the first line per task kept in JavaScript. Indexes: `report_tasks.project_task_id`
+   (008), the `project_tasks`, `users`, `report_entries` and `daily_reports` primary keys, and
+   `project_members`' key for the Anyone check.
+4. **Completed counts by project** (one grouped query): the view's rule, `pt.status = 'done'`,
+   `pt.done_at >= start`, `GROUP BY pt.project_id, p.name, p.color, p.status` with `COUNT(*)`. Index:
+   `(assignee_id | created_by, status, done_at)` range. Gives the exact Completed count, per project
+   too, and the projects for the select.
+5. **Completed rows** (one query): the same filter (plus `pt.project_id = ?` when chosen), `ORDER BY
+pt.done_at DESC, pt.id DESC LIMIT 201`, with `done_by`'s name, through `guardPlanRead`.
+6. File counts for the shown rows: the existing `projectFiles.countsForTasks` (one query).
+7. Only when the address names a project: one small query by primary key that checks the view may
+   hold it (The project filter).
+
+Counts come from (1) to (4): exact, no query per task, no query per tab. The tab, group and search
+are worked out in the browser over the rows already sent, so switching them costs nothing on the
+server.
+
+**Elsewhere**:
+
+- `/team` card (every minute): `listMine({ view: 'mine', completed: false })` (queries 1 to 3) and
+  `countReportedDone` (1 to 3 for Given by me, thin columns). `/overview`: the same on each load.
+- Board: `workStatusFor` = query 2 and query 3 for the board's open tasks; it replaces
+  `latestLinesFor` (query 3's cost), so the board gains one primary-key query.
+- Today (every minute for everyone who tracks): `workStatusFor` for the card's rows (usually under
+  20 ids): two small queries.
+- Task window: queries 2 and 3 for one id.
+- Report submit with linked lines: one query for the report's linked ids, then queries 2 and 3
+  twice, inside the transaction; no extra query when no line is linked.
+- The sidebar badge: unchanged (`countMineDue`, one indexed count).
+
+### Limits
+
+- My tasks: 200 rows shown per tab ("Showing the first 200 tasks."); the newest 200 Completed rows of
+  the period read; the open part read whole up to 2,000 rows per view (`openCapped` past that: the
+  counts then cover those 2,000, the soonest due, and one warning is logged per process; no
+  company is near it: the demo has about 60).
+- The latest-line read takes ids 500 at a time.
+- The work-status route: 60 requests a minute per person.
+- Notices: one per recipient per change (no time-based guard); titles 200, bodies 500 (`fit`).
+- The home card: 6 rows (1.13); the badge counts every Mine row due now (1.13).
+- Motion: the tick pause 600 ms; glides 350 ms; no FLIP past 150 rows.
+
+### Hosting and cost
+
+- **No new npm dependency, process, cron line or setting.** No disk use.
+- **Database**: three nullable columns and two indexes on `project_tasks` (small); the index InnoDB
+  generated for the `created_by` foreign key gives way to the new `(created_by, status, done_at)`
+  key (Data), and `down` puts it back before dropping that key. The reads are
+  listed in Query cost; the largest new steady load is Today's two small queries a minute per person
+  who tracks, and `/team`'s three a minute per PM.
+- **Migration 021**: one `ALTER TABLE` on a pinned connection with a 30 s lock wait; the table
+  rebuild (the foreign key) takes well under a second at Daybook's size. Run with the lean migrate
+  line (README). Deploy before migrate is guarded.
+- **Browser**: tab switches and search are local; motion is transform and opacity only, as 1.13.
+- **Memory and the process limit**: unchanged (no long requests; the route locks one row for
+  milliseconds).
+
+### Files and owners
+
+Five builders, so no file has two owners; O is the orchestrator. A file listed for one builder is
+edited only by that builder. Where a builder needs another's piece that isn't there yet, it codes
+against this section and uses O's stub (the §6 stub rule); the owner replaces it. Each builder writes
+the tests of its own files. Files O changes first (stubs, the `mine.js` signature) belong to their
+builders afterwards.
+
+| Owner                    | Builder                                         | Files                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| ------------------------ | ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| orchestrator             | O (first)                                       | `db/migrations/021_task_work_status.js` (new) and `tests/services/migration021.test.js` (new); `.github/workflows/migration-check.yml` (021 down, up, down, up on MySQL 8.4; then, one file at a time, `npx vitest run tests/services/migration021.test.js tests/services/projectTasksMine.test.js tests/services/projectTasksGiven.test.js tests/services/projectTasksWorkStatus.test.js tests/services/reportedDone.test.js`, so every new grouped query meets `ONLY_FULL_GROUP_BY` before live); every service test that rolls migrations back (`grep -rn "migrate.down\|migrate.rollback" tests/services`) checked, with `await db.migrate.down({ name: '021_task_work_status.js' });` added first only where a later down needs it (none expected: 021 only adds to `project_tasks`); `src/modules/projectTasks/migration021.js` (complete) and `tests/unit/migration021Guard.test.js` (new); `src/config/version.js` ('1.14'); `src/modules/notifications/alerts.js` (the type) and `tests/unit/notificationAlerts.test.js` (46, 19, 27, the new TABLE row); `src/modules/projectTasks/mineKeys.js` (new, complete); **stubs** with the exact signatures of Modules, so every builder starts green: `projectTasks` `workStatusRule.js` (`WORK_STATUSES`, `workStatusOf`, `handCounts`, `lineTimeOf`, `mayChangeWorkStatus`, `workStatusLocked`, `canSetWorkStatus`, `viewOfWorkStatus` written for real: they are short and pure), `workStatus.js` (`workStatusFor` → `{}`, `workStatusMap` → empty Map, `readHand` → `{ ready: false, byId: new Map() }`, `readLatestLines` → empty Map, `setWorkStatus` → `UPDATE_NEEDED`, `countReportedDone` → 0), `reportedDone.js` (`watchReportedDone` → `{ ids: [] }`, `sendReportedDone` → 0), `mine.js` `listMine` taking the new arguments and answering the new `MineList` from 1.13's open rows (every row `workStatus: { status: 'pending', source: 'none', on: null, byId: null, byName: null }`, `done: null`, `assignee: null`; `counts.all` = `counts.pending` = rows; `projectId: null`; Given by me `rows: []`) **plus the 1.13 keys `tasks` and `more`** (the same open rows), so 1.13's `myTasksData.js` and the home cards keep working until M replaces them (S drops the two keys once M's `loadMyTasks` reads `rows`), `service.js` re-exports; W's `src/components/task/workStatusLook.js` (complete, it is a table) and `WorkStatusChip.jsx` (renders the word in a `Tag`, complete); **`db/demo/*`** (hand statuses on a few open tasks: one Blocked and one In progress set by Simran on her own acme-store tasks, one Pending set back by the PM; completed tasks with `done_at` 2, 12 and 60 days ago and `done_by`, so the periods differ; the CEO and Meera each with completed tasks; tasks the PM created for Vishal and Simran and one for Anyone, so Given by me has every tab; the Reported done that the demo's default Done lines already give (map.md T12) kept, with no notification rows) and `tests/unit/demoProjectPlans.test.js` if the demo builders change, so F's spec has its rows from the start; README unchanged until last |
+| orchestrator             | O (last)                                        | `README.md` and `tests/unit/hostScripts.test.js` (README, below); `docs/CONTRACT.md` (this section and Other section edits); `docs/design/my-tasks-prototype.html` fixed where this section won; `scripts/doctor.js` only if its 021 line needs words (it shouldn't: `migrate.list()` names 021); leftovers reported by builders; the full unit, service and e2e runs and `next build`; screenshots against the prototype                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| projects (server)        | S (work status, My tasks reads, notices, fixes) | `src/modules/projectTasks/{mine,writes,schemas,service,taskDetails,assignees,shared,updates}.js` and new `{workStatus,workStatusRule,reportedDone,reportedDoneCopy,given}.js` (after O's first versions), `mineKeys.js` (after O); `src/modules/reports/submit.js` (the two hook lines and their import only); `src/modules/reports/{save,carryRepo,repo,todoTimer}.js` (the four `updated_at` keeps only, Modules); `src/app/api/project-tasks/[id]/work-status/route.js` (new); `src/app/api/project-tasks/[id]/status/route.js` (passes `undo: body.undo` to `setStatus`, answers its `workStatus`; today it passes `status` only); tests: `tests/unit/{workStatusRule (new),reportedDoneCopy (new),minePeriod (new),assigneeRule,noSlackNoAi}.test.js`, `tests/services/{projectTasksWorkStatus (new),projectTasksGiven (new),reportedDone (new),projectTasksMine,projectTasks,projectTasks.reads,projectTasksRoutes,projectTaskTake,reportsPriorityLinks,reportsTimerNote}.test.js` (`reportsPriorityLinks`: its `@/modules/projectTasks` mock gains `watchReportedDone: async () => ({ ids: [] })` and `sendReportedDone: async () => 0`, since `submitReport` now calls them; `reportsTimerNote`: still green with the note's `updated_at` kept; the hook cases go in `reportedDone.test.js` only)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| projects, today (client) | W (task window, chips, Today, deadline)         | `src/components/task/**` (incl. new `{TaskWindowStatus,WorkStatusChip}.jsx`, `{useWorkStatus,workStatusLook}.js`, `TaskWindowStatus.module.css`; `TaskWindowProvider.jsx` `deepLink`); `src/app/(app)/projects/[id]/{BoardTab.jsx,phasesView.js,TaskUndoProvider.jsx,TaskCheck.jsx}` (`undoBody`, `usePendingUndo`, the untick that is the Undo); `_board/{CardTop.jsx,boardFilters.js,ProgressBand.jsx}`; `_board/table/{tableView.js,TableParts.jsx,TableRow.jsx,StackList.jsx}` (+ their css if a chip width changes); `src/app/(app)/today/{PriorityCard.jsx,PriorityCard.module.css,todayData.js}`; tests: `tests/unit/{workStatusLook (new),taskWindowStatus (new),taskCheckUndo (new),taskWindow,taskWindowLook,taskCard,tableView,taskTable,boardFilters,phasesView,projectBoard,memberProjectView,taskReopened,todoCardRender,todoCardActions}.test.js` (`todoCardRender`: the PriorityCard headers become Priority, Task, Project, For, Status, Due; `todoCardActions`: rows without `workStatus` read Pending), `tests/services/{projectBoardTab,todayWorkStatus (new),todayTaskFiles}.test.js`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| shell (My tasks)         | M (My tasks page, home cards, address, motion)  | `src/app/(app)/my-tasks/**` (incl. new `{MyTasksTabs,MineViewSwitch,PeriodSelect,MineActions,MineUrlProvider}.jsx`, `{myTasksUrl,useMineUrl,myTasksMotion}.js` and css modules; `loading.js` with the tabs row); `src/app/(app)/team/{page.js,page.module.css}` and `src/app/(app)/overview/{page.js,page.module.css}` (only if the card's props or place change); tests: `tests/unit/{myTasksView,myTasksCard,mineTick,myTasksUrl (new),myTasksTabs (new),myTasksMotion (new)}.test.js`, `tests/services/{myTasksPage,todayTakenTasks}.test.js` (`todayTakenTasks` reads `mine.rows`, no longer `mine.tasks`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| orchestrator             | F (end to end)                                  | new `tests/e2e/my-tasks-status.spec.js`; changed `tests/e2e/{assign-to-me,smoke,no-sideways-scroll,board-focus,board-table,project-board,todo,completed-project,task-links}.spec.js` (where the words or the tick change: "Reported done" for 1.13's "Done" chip, "Pending" for "To do", "Completed" in the Table, the My tasks tick that stays); `tests/e2e/support/fixtures.js` (new `setWorkStatus(email, taskId, status)`: signs in, then `context.request.post('/api/project-tasks/<id>/work-status')`) and `tests/e2e/support/demoData.js` (new `notificationsFor(email)`, `completedTask(title)`, knex only)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+
+Contracts the others code against: S's `listMine` and `MineList`, `countReportedDone`, `workStatusFor`
+and `WorkStatusView`, `TaskDetails`' new fields, the work-status route and the status route's `undo`
+(W, M, F); W's `WorkStatusChip`, `workStatusLook`, `TaskWindowProvider deepLink`,
+`TaskUndoProvider.offer({ title, body })` and its `undoBody` prop (M); M's `MyTasksCard` (its own
+pages); O's `mineKeys.js`, `migration021.js`, the alert type. No other file changes: `TopBar`,
+`Segmented`, `Select`, `Tag`, `Menu`, `navigation.js`, `dashboard/service.js`, `AutoRefresh`,
+`tickFocus.js`, `apiClient`, `route.js`, `errors.js`, `permissions.js`, `reports/links.js` and the
+notifications module beyond `alerts.js` stay as they are.
+
+### Tests and version
+
+- **Unit** (node only, no jsdom; `react-dom/server` rendering and the 1.13 motion fakes):
+  - `workStatusRule.test.js` (S, new): no hand and no line → `pending`/`none`; hand only; line only;
+    hand newer than the line; line newer; **a tie** (same second) → hand; a hand `pending` newer
+    than a `done` line → `pending`; `lineTimeOf`: untouched since the first submit → first submit
+    time; changed in a re-submit → that time; a later timer-note bump → capped at `submitted_at`;
+    missing `first_submitted_at` → `submitted_at`; `handCounts`: set by the person now, by an
+    Admin, by the PM with role PM → counts; set by the earlier person after a reassign, by a PM
+    taken off, by a `pm_id` holder whose role is employee → reads as never set;
+    `mayChangeWorkStatus` per role (PM of the project, Admin, the person who is a member, the person
+    who isn't a member any more, a member on an Anyone task, another PM, HR on the project as the
+    person, a `pm_id` holder with role employee, inactive), and it ignores a done task and a
+    Completed project; `workStatusLocked`: done task → `'completed'`, Completed project →
+    `'project_completed'`, On hold → null; `canSetWorkStatus` = both; `viewOfWorkStatus`: a viewer
+    without `team.view` gets the word only for another person's line, everything for their own line
+    and for hand statuses.
+  - `minePeriod.test.js` (S, new): the three starts for `today` 2026-12-08 in Asia/Kolkata (Rules
+    example), one in a zone with daylight saving (Europe/London across 25 Oct), All time → null.
+  - `reportedDoneCopy.test.js` (S, new): title and body words, cut at 200 and 500, the three links.
+  - `assigneeRule.test.js` (S, changed): a `pm_id` holder with role employee or HR who isn't a member
+    is refused with the message; the same person as a member passes; unchanged (`before`) passes;
+    a holder with role PM or Admin passes.
+  - `notificationAlerts.test.js` (O): 46 types, 19 important, 27 normal, the row.
+  - `migration021Guard.test.js` (O, new): `isMissing021` true for 1054 naming `work_status`, false for
+    1054 naming `phase` or `due_date`, false for 1146; `guard021Write` throws `UPDATE_NEEDED` with
+    the 1.12 sentence; one warning per process.
+  - `workStatusLook.test.js`, `taskWindowStatus.test.js` (W, new): words and tones; the control per
+    mode and per `canSetWorkStatus`/`workStatusReady` (buttons or read only); "Done" posts the
+    work-status route for every role (never the status route) and its name has no extra words; the
+    pressed button carries the check, 600 weight and the strong border; the source lines word for
+    word; "Waiting for the PM or an Admin to complete it."; the hint only for the person who isn't a
+    manager and only while not done; the Anyone read-only line; Completed with "by you" and with the
+    year outside the current year; the footer's "Mark complete" on a Reported done task for
+    managers only.
+  - `taskCheckUndo.test.js` (W, new, the `hookTree` helpers as `taskReopened.test.js`): an untick
+    while the task's toast shows sends `{ status: 'open', undo: true }` and closes the toast; an
+    untick after it ends sends `{ status: 'open' }`; `undoBody` is the body when `offer` gets none;
+    `useTaskUndo()` still answers `offer`.
+  - `taskCard`, `tableView`, `taskTable`, `boardFilters`, `phasesView` (W, changed): "Reported done"
+    on cards, no chip for Pending, "Pending" and "Completed" in the Table, the Status sort order, the
+    Blocked filter from the work status.
+  - `myTasksUrl.test.js` (M, new): defaults; every invalid value dropped; defaults left out of
+    `mineHref`; a `URLSearchParams` and a plain object with an array value read the same; `project`
+    not a positive whole number dropped; `task` kept; view switch keeps tab, group, period.
+  - `myTasksView.test.js` (M, changed): `tabRows` for every tab; groups for When (Completed last),
+    Project (completed after open inside each project), Status (five, in order); search by title,
+    "#88", "88", project name, person name, "Anyone"; `countsAfter` for a tick on All and on a
+    one-status tab (the row's own tab −1, Completed +1, All unchanged), Mark complete, Reopen (to the
+    answered tab) and Undo; `emptyText` for every view, tab and period (All with 7, 30, 90 days and
+    All time; the "newest 200" text with `completedMore`); the 200 cut; "Completed 5 Dec 2025 by
+    Arvind" in another year; a Completed project's completed row gets the plain check, no box and
+    no Reopen.
+  - `myTasksTabs.test.js` (M, new): the tablist markup (roles, `aria-selected`, `aria-controls`,
+    hidden count words, Completed's period words, roving `tabIndex`), Left, Right, Home and End; the
+    selected tab brought into view through `scrollLeft`, never `scrollIntoView`.
+  - `mineTick.test.js`, `myTasksMotion.test.js` (M): the hold ends in a move (All) or a leave (a
+    one-status tab); untick or Undo within 600 ms cancels; no FLIP past 150 rows or with reduce
+    motion (fade in place); focus to the next row's title after a tick, to the next row's same
+    button after Mark complete or Reopen.
+  - `myTasksCard.test.js` (M): the "Reported done (2)" link and its name; nothing at 0; chips on
+    rows.
+- **Services** (MariaDB locally, the five new or grouped ones also on MySQL 8.4 in CI):
+  - `migration021.test.js` (O, new): up, down, up, down on a `daybook_test_<n>` database (and on
+    MySQL 8.4 in CI); the three columns, the two keys and the foreign key with their names; after
+    up, `project_tasks_created_by_foreign` is gone and the `created_by` foreign key still exists;
+    after down, a key with `created_by` first exists again with 1.13's other keys, and no 1553; a
+    down stopped after step 1 or 2 runs again cleanly; `up` run twice does nothing the second time;
+    a simulated 1060 (the column added between check and run) counts as there.
+  - `projectTasksWorkStatus.test.js` (S, new): the route through `setWorkStatus` per role (Who sees
+    and does what: every row), Anyone task by a member 403 with its message, another PM 403, HR not
+    on the project 404, a done task 409 `TASK_COMPLETED` for the person and for a manager (403 for
+    someone who may not change it), a Completed project 409 `PROJECT_NOT_ACTIVE`, On hold allowed,
+    same status → no write and `changed: false`, audit row; the rule with real report rows: a
+    submitted line, a draft line (never), a 0-minute line (never), a re-submit that changes the
+    line's status (its time moves), a re-submit that only adds a line above it or fixes its words
+    (its time stays), a carry close and a timer note after a re-submit (time stays), a tie with a
+    hand status; **authors**: a Done line by someone who isn't the task's person (a non-member who
+    picked the project) never sets the work status; a member's line on an Anyone task counts, a
+    non-member's doesn't; an Admin's line counts; after a reassign Simran → Vishal, Simran's Done
+    line and her hand status no longer count (the task reads Pending, or a manager's status), and
+    Simran taking an Anyone task keeps her own In progress line; the status route answers
+    `workStatus`; Reopen of a Reported done task sets `in_progress`; Reopen of an In progress task
+    leaves it; `undo: true` leaves it; before 021 (021 rolled down): every read answers as 1.13 with
+    no error and no 015 fallback, the route answers 503 with the sentence for every status, the
+    current one included, Reopen works and writes nothing more, a reassign answers 200.
+  - `projectTasksMine.test.js` (S, changed) and `projectTasksGiven.test.js` (S, new): `listMine` per
+    view, project and period; counts exact per tab with a mix of hand and line statuses; Completed
+    includes a Completed project's done task (no Reopen: `canManage` true but the project
+    completed); the period starts in the company zone (a task done at 18:29 and 18:31 UTC on the
+    boundary day); `completedMore` past 200; `projects` list; Given by me: the creator only, never
+    the creator's own tasks, Anyone included, a PM whose `pm_id` moved loses them, an Admin turned PM
+    keeps only their `pm_id` projects, an employee gets nothing; `countReportedDone`; the project
+    filter: a project the view may hold but with no rows in the period stays applied and listed,
+    one it may not hold answers All projects with `projectId: null`.
+  - `reportedDone.test.js` (S, new): a non-manager's Done notifies the creator and the PM once
+    (deduplicated when the same person), with the per-recipient links; never the actor; never a
+    creator who can't manage now or is inactive; nothing for In progress or Blocked; done again
+    after In progress notifies again (no time guard); a PM's Done on a task an Admin created tells
+    the Admin; the report submit hook: a Done line on a submitted report notifies, a re-submit of
+    the same line doesn't, a re-submit that adds a line above it after a manager set In progress
+    doesn't, a draft doesn't, a 0-minute line doesn't, a Done line on an old day while a newer day
+    says In progress doesn't, a Done line by someone who isn't the task's person doesn't, an unlink
+    that brings back someone else's older Done line doesn't; a failing notice doesn't fail the
+    submit.
+  - `projectTasks.reads.test.js` (S): `TaskDetails`' new fields per viewer (privacy cut).
+  - `projectBoardTab.test.js` (W): chips from `workStatus`; a member's Anyone task chip from another
+    member's line is the word only. `todayWorkStatus.test.js` (W, new): Today rows carry the work
+    status with the same cut.
+  - `myTasksPage.test.js` (M): `loadMyTasks` reads the params (a dropped `project` when `listMine`
+    answered another `projectId`); `loadMyTasksCard` gives `reportedDone`, `today` and `viewerId`.
+- **End to end** (F, `tests/e2e/my-tasks-status.spec.js`, CI mode from a copy of the project with its
+  own port and database, never localhost:3000 or the `daybook` database):
+  1. The CEO (an Admin) on `/my-tasks`: ticks a task; it turns Completed and stays on the page in the
+     Completed group with "Completed … by you"; the toast "Marked done." offers Undo; Undo brings it
+     back to its group.
+  2. Tabs and counts: each tab's count equals the rows it shows; Left and Right move between tabs;
+     `?tab=completed` survives a reload; the period select "Last 7 days" changes the Completed
+     count and the address (`period=7d`) (the demo's completed tasks 2, 12 and 60 days back, O
+     first).
+  3. An employee (Simran) on Today opens a task the PM created → Status → Done → the row shows
+     "Reported done" and the toast "Reported as done." names the PM; the PM's bell shows "Simran
+     Kaur says a task is done"; clicking it opens `/my-tasks?view=given&tab=reported-done` with the
+     window open; the PM closes it and presses Mark complete; the row leaves the tab, Completed's
+     count goes up, Undo brings it back.
+  4. A to-do tick on Today never changes the task's chip (the employee ticks the line; the chip
+     stays "Pending" until the report is submitted).
+  5. Phone 390: `/my-tasks` and `/my-tasks?view=given&tab=completed` have no sideways scroll; the
+     tabs row scrolls inside itself (also in `no-sideways-scroll.spec.js`). At 1280 px Given by me
+     shows the stacked list and at 1440 px the table, both with no sideways scroll.
+  6. A Completed project shows its deadline without "Change deadline" (`completed-project.spec.js`).
+- **Version**: `APP_VERSION = '1.14'`.
+
+### As built (where the code differs from the text above, for a sound reason)
+
+Each item says what the code does and why; the text above stays as the plan was written. Files named
+here that Files and owners doesn't list belong to the builder of their row (split out to keep files
+under about 300 lines and functions under about 50). Query times were not measured: the build ran
+on MariaDB 10.4 test databases only; the five grouped service files run on MySQL 8.4 in the
+"Migration check" workflow.
+
+**Data and the server (O, S)**
+
+- **Migration 021 after a down**: `down` puts `project_tasks_created_by_foreign` back as a key of its
+  own (step 2), and InnoDB drops only keys it generated itself, so an `up` after a `down` keeps that
+  key beside `(created_by, status, done_at)`: one small extra key. On a live site 021 runs once from
+  1.13, so there the generated key goes as Data says. `migration021.test.js` checks "gone" after the
+  first `up` and "kept" after a later one. The statement is the exact one above (no `DROP KEY` added).
+- `tests/services/projectPlanMigration.test.js` (not in a row): its `SHOW INDEX` check of `done_at`
+  at `Seq_in_index = 3` also names `project_tasks_project_id_status_done_at_index`, because 021's
+  two keys have `done_at` third too.
+- S's new files: `workStatusReads.js` (`readHand`, `readLatestLines`, `readTaskRows`, `handOfRow`,
+  `LINE_CHUNK = 500`; `workStatus.js` re-exports the first two), `mineRead.js` (the open and completed
+  reads, `heldProject`, `toMineRow`, `projectsOf`, `MINE_LIMIT`, `OPEN_SAFETY_LIMIT`; `mine.js`
+  re-exports the two limits), `minePeriod.js` (`periodKey`, `periodStart`), and
+  `shared.mayOpenTask(user, task)` (the `taskDetails` open rule, shared with `setWorkStatus`).
+  `given.js` also exports `myTasksViewerId(viewer)` (who has My tasks), so `mine.js` and
+  `workStatus.js` share it without importing each other.
+- `workStatus.js` also exports `companyTimeZone()`, `effectiveMap(taskIds, trx)` (`{ ready, map,
+rows }`, so a caller learns whether 021 has run from the same read), `workStatusViewOf(viewer,
+taskId, trx)` (the status route's answer) and `reopenWorkStatus({ user, taskId, at }, trx)`
+  (Reopen's second UPDATE, called by `writes.setStatus`). `reportedDone.js` and `workStatus.js`
+  import each other (each only inside functions).
+- `readHand` with no ids still runs one empty probe (`SELECT work_status … WHERE 1 = 0`, through
+  `guard021Read`), so `listMine` with no open rows still answers `workStatusReady`.
+- `watchReportedDone` answers `{ ids, before, reportId }` (the report id for the warning in
+  `sendReportedDone`). `countReportedDone` reads at most 2,000 Given by me open tasks, as
+  `listMine`'s open part.
+- **Query cost, as built**: `TaskDetails` adds one `isMember` query (for `canSetWorkStatus`) to
+  queries 2 and 3; the status route's answer adds queries 2 and 3 inside its transaction. `/team`'s
+  card is about six small queries a minute per PM (`listMine` queries 1 to 3 and `countReportedDone`'s
+  three), not the three Hosting and cost says.
+- **`countsAllProjects`** (review fix: a chosen project's empty tab said "No tasks match." even when
+  the tab was empty in every project): `listMine` reads the effective work status (`effectiveMap`)
+  of every open task of the view, not only the chosen project's, and counts both. With a project
+  chosen that is the read All projects does (no extra query; the same 2,000 open-task cap), and the
+  completed count over all projects is the sum of the per-project counts it already had.
+- The work-status route counts towards its 60 a minute only after the body passes the schema
+  (`withRoute` validates first), so a 400 isn't counted.
+- `submitReport` is 56 lines with the two hook lines (52 before; `recordSubmit` and `writeEntries`
+  were already over 50).
+- DECIDED 11's "behaves as 1.13" holds for every 1.13 read and write; the new work-status route
+  answers 503 `UPDATE_NEEDED` before 021, as Deploy before migrate says.
+- A hand status and a report line count by the setter's and the author's role now (rule steps 1
+  and 2), not their account status: a deactivated PM's, Admin's or person's status keeps counting
+  until someone changes it, as the rule is written.
+- **The `pm_id` holder, everywhere** (review fix): Words' "Manager of the project" (`pm_id` with role
+  PM or Admin) now holds in three more reads. Given by me's `away` (`mineRead.js`) counts the
+  `pm_id` only when the person's role is PM, so a holder now employee or HR who isn't a member reads
+  `'off_project'`; `repo.ASSIGNEE_IS_MEMBER` does the same, so the board's "Not on the project"
+  agrees; and `repo.openForUser` (Today, My projects counts) takes a task the viewer took on a
+  project whose `pm_id` they hold only when their role is PM, so such a holder sees it on Today only
+  as a member (Who sees and does what), never as a row whose window and Status control answer 404.
+  `projectTasksGiven.test.js` and `todayTakenTasks.test.js` check both.
+
+**Task window, chips and Today (W)**
+
+- W's new file `src/components/task/workStatusView.js` (pure): `WAITING_LINE`, `HINT_LINE`,
+  `ANYONE_LINE`, `STATUS_BUTTONS`, `statusPart(task, { mode, viewerId, today, workStatus })`,
+  `toldBody(names)`, `statusToast(status, toldNames)`. `src/app/(app)/today/priorityRows.js` (new):
+  `MAX_PRIORITY_TASKS = 6`, `priorityRows(tasks, userId, fileCounts, today, workStatuses)` (also
+  gives `viewerId`, so Today's window says "Set by you"), `priorityExtras(user, tasks)` → `{
+fileCounts, workStatuses }`.
+- `workStatusLook.js` also exports `rankOf(task)`, `statusDay(date, today?)` ("Mon, 7 Dec", "Fri, 5
+  Dec 2025" outside the company year), `doneLine(done, { viewerId, today })` and `statusLine(task,
+today)` (the Table's line under the title). `WorkStatusChip` takes an optional `today` so its day
+  carries the year outside the company year; `_board/TaskCard.jsx` passes `board.today` to
+  `CardTop` (a one-prop edit outside W's row).
+- `useWorkStatus(task)` answers `[busyStatus, set, answeredWorkStatus, swap]`: the third is the
+  route's `workStatus`, so the rail shows the new source line before the details reload. While a
+  press is saving, the pressed button has `aria-busy` and a 12 px spinner (the prototype's), and only
+  the other three are `aria-disabled`.
+- **The source line's crossfade** (Motion, Status control press), where the prototype only fades
+  the new line in: `swap` (`{ from, to, end }`, the work status shown at the press and the answer's)
+  lasts until its fade has played (`end` on `animationend`, at the latest four `--dur-tag` later),
+  so a details reload within the 200 ms doesn't cut it. The old line, absolutely placed over the new
+  one and `aria-hidden`, fades out (`line-out`) as the new one fades in (`line-in`); a first source
+  line only fades in, and one that reads as before (the same setter and day) doesn't move.
+  `workStatusView.js` also exports `sourceOf(workStatus, { viewerId, today })` (the rail's source
+  line, which `statusPart` uses).
+- **An untick while the tick is still saving** is never dropped (Holds): 1.13's `if (busy) return`
+  now drops only a tick. The box and `onChange` take the untick at once, so the hold stops; once the
+  tick has its answer, `TaskCheck` sends the Undo itself (`TaskUndoProvider`'s new
+  `sendUndo(taskId, { focus })`, the toast's request, `TASK_REOPENED` and `forgetTaskDetails`) and
+  the tick offers no toast; when the tick failed nothing more is sent. A refused Undo toasts "Couldn't reopen the task".
+- **Review fixes for My tasks** (outside W's files' own needs): `taskEvents.js` has the new
+  `TASK_STATUS_CHANGED` ('daybook:task-status-changed', `detail.taskId`) and
+  `sayStatusChanged(taskId)` (nothing without a `window`), said by `useWorkStatus`'s press and the
+  footer's Mark done and Mark complete once the server has them, before the refresh;
+  `sayReopened(taskId, { focus })` carries where the toast's keyboard Undo put the focus
+  (`returnFocus` now answers that element, `sendUndo(taskId, { focus })` passes it on), so My tasks
+  gives the focus to the row's box once its row is back. `TaskCheck`'s `onChange` gets `undo`, and a
+  Reopen's `saved` resolves to the route's answer (Rules above).
+- `tableView.statusText` (CONTRACT 28) is gone: nothing called it once the Table's Status column
+  drew `WorkStatusChip` and its line `statusLine`. Today's `baseColumns` takes its For and Status
+  columns from `FOR_COLUMN` and `statusColumn(today)` (the Status column took it to 57 lines);
+  `boardCodeSize.test.js` now measures `PriorityCard.jsx`, `priorityRows.js`, `TaskCheck.jsx` and
+  `TaskUndoProvider.jsx` too.
+- `TaskWindowProvider` also exports `linkedReturn(taskId)`: closing a window opened by `?task=`
+  puts focus on the first shown `[data-task-title="<id>"]`, else the selected tab.
+  `usePendingUndo()` answers `null | ((taskId, { onSettled? }) => boolean)`. The toast's Undo also
+  calls `forgetTaskDetails(taskId)`, so a task window still open on that task reloads and leaves
+  "Completed".
+- The Table's title line takes its colour from `TaskTable.module.css` (`.marigold`, which replaced
+  the 1.13 `.green` for a Done line).
+- **Today at 390 px** keeps the 1.13 app's stacked row (the title beside the P tag, values left
+  aligned) where the prototype draws a labelled "Task" row with values at the right; this section
+  asks only for the "Status" label, which is there. The same gap was there between 1.13 and its
+  prototype; matching it means changing the shared `DataTable` stacked layout.
+
+**My tasks (M)**
+
+- M's new files beyond the list: `CountSwap.jsx` (+ css, the tab count's fade), `MyTasksStack.jsx`
+  (+ css, the stacked list), `mineHolds.js` (the holds and `countsWith`), `myTasksWords.js` (the
+  words; `myTasksView.js` re-exports them) and `MyTasksTabs.module.css`, `MineViewSwitch.module.css`.
+  `loadMyTasks`' `state` also carries `dropped` (the address keys to drop), and `loadMyTasksCard`'s
+  `tasks` are the open rows with their `fileCount`.
+- **The Phase column** below 1,120 px is 0 wide with its cells `visibility: hidden`, not
+  `display: none`: with `display: none` the group rows' `colspan` still counted it and a blank column
+  took a share of every row at 1366 px. The prototype now does the same.
+- The Due cell has 8 px left and no right padding, so "Due 8 Jan 2027" (a date with its year, about
+  94 px) doesn't run into Priority in the 104 px column.
+- A failed Mark complete says "Couldn't change the task" with the API's message, as the tick and
+  Reopen.
+- **Review fixes**: an untick once the toast has gone is a Reopen in the motion too: the row keeps
+  its look until the answer, then takes the answer's `workStatus` and "Reopened." shows (it was
+  drawn as an Undo of up to 15 s while the server reopened). `useMineTick` is split: `mineFocus.js`
+  (`rowOf`, `nextFocus`, `hadFocus`, `takesFocusBack`, `focusOn`, `controlOf`; `useMineTick`
+  re-exports the first three) and `useMineHeard.js` (`useLive`, `useHeard`: `TASK_REOPENED` and
+  `TASK_STATUS_CHANGED`). `MineViewSwitch.jsx` exports `focusView(view)` and its group carries
+  `data-mine-views`. The stacked list's tick is `.line1 label.stackTick` (44 px at every width:
+  TaskTick's `label.tick`, 36 px from 641 px, was more specific than `.stackTick`); the table's
+  Phase is 13 px on 18 px lines and wraps in its 112 px ("Requirement gathering" was cut).
+  `tests/unit/myTasksLook.test.js` and `tests/unit/mineViewFocus.test.js` (new) check them.
+- **Review fixes (2)**: a row held after the viewer's own tick carries `data-ticking`
+  (`MyTaskRow.tickingOf`, on the table row, the stacked row and the home card row), so TaskTick's
+  drawn check plays once; a row loaded done, or drawn again after its move, never draws. A row
+  marked done here (`mineHolds.doneRow`'s `doneHere`, when) goes first in its done day
+  (`myTasksView.doneOrder`), where listMine's newest `done_at` puts it, and a hold whose refresh
+  came during its 600 ms ends as it moves (`settleHolds` on landing), so the row goes to the
+  server's place, not after 15 s. The fading picture of a moved row ends its own CSS animations as
+  it goes in the page (the chip's crossfade no longer replays the old chip). `GroupWords` has a
+  space before the count ("Overdue 1" as text and name); the table's count keeps a 2 px margin so
+  the gap stays about 6 px.
+
+**Demo (O)**
+
+- `db/demo/myTasks.js` (new) holds the 1.14 tasks (ids 78 to 90) and the hand statuses
+  (`insertHandStatuses` writes 0 before 021); `tests/unit/demoMyTasks.test.js` (new) checks every tab
+  of the three views. `priority.js` `linkReportLines` links a line to an Anyone task only when its
+  author is a member of the project, so Permissions check and Product image zoom read Pending
+  (non-members' lines would not count anyway).
+
+### Order of work
+
+1. **O first**: migration 021 with its test (up, down, up, down on a `daybook_test_<n>` database,
+   never the live "daybook" database; once on MySQL 8.4 through the workflow); `migration021.js` and
+   its test; version '1.14'; the alert type and its count test; `mineKeys.js`; the stubs (with
+   `listMine`'s legacy `tasks` and `more`); the demo data; the workflow.
+2. **S, W and M in parallel**: S the rule, the reads, the route, Reopen and Undo, `listMine` and Given
+   by me, the notice and the submit hook, the `pm_id` fix; W the chips, the Status control, the
+   footer, `deepLink`, Undo's `undo`, Today, the deadline (on O's stubs of S); M the page, tabs,
+   address, rows, actions, motion and the home cards (on O's stubs of S and W). Each replaces O's
+   stub of its own files. S removes `listMine`'s legacy `tasks` and `more` only after M's
+   `myTasksData.js` reads `rows`.
+3. **F** once S, W and M are in: the new spec, then the changed ones.
+4. **O last**: README and `hostScripts.test.js`, the CONTRACT edits, the prototype fixed
+   where this section won, reviews, refute checks, fixes, the full unit and service runs, e2e (CI
+   mode from a copy), `next build`, screenshots of every changed screen against the prototype at
+   1440 and 390 px, light and dark (`tests/visual/shot.mjs`, `compare.py`).
+
+### Choices made in this section (for the owner to confirm)
+
+1. **Which report time counts**: the latest counted line is picked by the report's day, then its
+   submit time, then the line; its time is when its status or link was last saved (the first
+   submit, or the re-submit that changed them), capped at the last submit. Fixing a line's words,
+   adding a line above it, a timer note, closing a carried line and a project merge keep its time
+   (four one-line `updated_at` keeps in reports).
+2. **Ties go to the hand status** at second precision (DECIDED), and the hand status wins over any
+   older line, even a newer day's line submitted earlier than the hand change.
+3. **Reopen sets "In progress"** when the task was Reported done, so the person sees it is back; any
+   other work status is kept. **Undo of Mark done keeps everything as it was** (`undo: true`).
+4. **Setting the status a task already has writes nothing** (no audit, no notice).
+5. **"Done" in the Status control always means Reported done**, for every role. Managers complete a
+   task with Mark done or Mark complete (the footer, the tick, the row button). So a PM's Done on a
+   task an Admin gave them tells the Admin (the 26 Nov question), and "Done" never means two
+   things.
+6. **The window's Mark done reads "Mark complete" on a Reported done task**, matching the row button.
+7. **Colours**: Reported done marigold (it waits for a manager); Completed green with a check;
+   In progress primary; Blocked red; Pending muted text (a neutral tag in the window).
+8. **The Table says "Pending" instead of "To do"**, and sorts Blocked, In progress, Pending, Reported
+   done, Completed.
+9. **Privacy of the source**: viewers without `team.view` see who said it and when only for their own
+   lines and for hand statuses; for someone else's line only the word.
+10. **Defaults**: view Mine, tab All, period Last 30 days, group When, All projects; defaults are left
+    out of the address; URL values `in-progress`, `reported-done`, `7d`, `30d`, `90d`, `all`.
+11. **Tab and group switch in the browser** (instant, `replaceState`); view, project and period go
+    to the server (`router.replace`). The search stays out of the address.
+12. **Counts follow the view, the project and the period, not the search.**
+13. **Completed tasks of Completed projects show** in Completed (read only, no Reopen); open tasks of
+    Completed projects stay out of My tasks (1.13).
+14. **Groups**: When puts all completed rows in one "Completed" group, last; Project puts them after
+    each project's open rows; Status has five groups.
+15. **On a one-status tab a ticked row turns Completed, then leaves the tab.** Every "Marked done."
+    and "Marked complete." toast on My tasks has the body "Find it in the Completed tab." (on All
+    too: the Completed group is often out of view).
+16. **The home card keeps listing open tasks**: a ticked row turns Completed, then leaves, with the
+    body "Find it in My tasks, in the Completed tab."; card rows gain the chip (no Pending chip).
+17. **Given by me has no tick column**: Mark complete on Reported done rows, Reopen on completed
+    rows, a Person column; its search also matches the person's name and "Anyone".
+18. **Mine's completed rows keep the ticked box** (unticking reopens, as the board) **and get a Reopen
+    button** (DECIDED 1); on a Completed project's rows a plain check that isn't a control, and no
+    Reopen.
+19. **`/overview` gets no minute refresh** (unchanged since 1.13, to keep its many reads off the
+    minute); the card is right on each load and the bell brings the notice between loads.
+20. **The notice names the person in full** ("Simran Kaur says a task is done", as every Daybook
+    notification); the creator's link opens Given by me, Reported done; a PM who didn't create the
+    task gets the project board link.
+21. **No time-based repeat guard**: every real change to done notifies once (DECIDED 6); re-submits
+    that don't change the line can't repeat it (choice 1).
+22. **Notices from report submits work before 021** (they need no new column).
+23. **The update error uses the existing sentence** "This needs the latest database update. Ask an
+    Admin." (the words every 1.12 and 1.13 write already uses).
+24. **"Change deadline" is hidden only in the UI**; the server still accepts a deadline change on a
+    Completed project, as 1.13 kept phase moves there.
+25. **Ticks on a Completed project's board stay allowed** (1.13); My tasks shows no Reopen there.
+26. **The open part is read whole up to 2,000 tasks per view** so the counts are exact without SQL per
+    tab.
+27. **The Status control is four toggle buttons**, not a menu, so every choice is one press and
+    visible.
+28. **Rows say "by Arvind" (first name) and "by you"**; the window gives full names.
+29. **The view switch shows no counts** (only the current view is read).
+30. **No Undo for a work status change** (pick the old one again); the route is limited to 60 a
+    minute per person.
+31. **Table or stacked list by the list's own width** (a container query): the table from 1,000 px
+    of list, Phase from 1,120 px, the stacked list below (a 1280 px window gets the list, 1366 px the
+    table without Phase, 1440 px the full table). No sideways scroll inside the card.
+32. **A live region** says how many tasks show after a search, project, period or view change.
+33. **The new audit action** `project_task.work_status`.
+34. **Whose report lines count for the work status**: the task's person now, any member for an
+    Anyone task, and Admins. Lines linked by anyone else still show in Updates for those allowed to
+    see them, but never change the chip or send a notice.
+35. **A reassign writes nothing**: the earlier person's hand status and lines stop counting, so the
+    new person's task reads Pending (or a manager's status, or their own lines). A hand status
+    counts only while its setter is the person or a manager of the project.
+36. **A report notice only for the submitter's own line**: a Done brought back by an unlink or by
+    someone else's older line changes the chip quietly.
+37. **Unticking during the "Marked done." toast is the Undo** (exactly as it was), not a Reopen.
+38. **The period select has a visible "Completed" label** and keeps its place on every tab, so the
+    toolbar never moves.
+39. **The project filter stays across tab and period changes**, even when the project has no rows
+    in the new period.
+40. **The search on a Completed list past 200 rows covers the newest 200** and says so when it finds
+    nothing.
+41. **Dates gain the year outside the current year** ("Completed 5 Dec 2025 by Arvind").
+42. **The task window tells the employee** "Pick Done when it's finished. A ticked to-do counts only
+    when you submit your daily report." (the 26 Nov question).
+43. **After Mark complete or Reopen, focus moves to the same button on the next row**, so a keyboard
+    user works down the Reported done queue.
+44. **The All tab's empty text names the period** ("Nothing open, and nothing completed in the last
+    30 days.") and points Mine to Given by me.
+
+### Risks to watch
+
+- **Two people's Done at the same moment** on an Anyone task (two submits in parallel) can each see
+  "not done before" and send a notice each; rare and harmless.
+- **The line time** moves only when a line's status or link changes in a re-submit; rows written
+  before 1.14 may carry an older `updated_at` bump, which the cap at the last submit keeps in
+  check.
+- **Author rule cost**: the latest-line query joins `project_tasks`, `users` and an `EXISTS` on
+  `project_members` in both its parts; all by key. Watch it on the board of a big project (As
+  built).
+- **A missed 021 guard** would show a 1054 through the 015 guard's fallback (map.md T1): no 1.13 query
+  may select a 021 column; `migration021Guard.test.js` and the before-021 service case check it.
+- **Today's minute refresh** gains two small queries per person; watch the host's slow query log in
+  the first days (As built).
+- **Payload**: the open part is sent whole; a view with hundreds of open tasks sends a bigger page.
+  If a real view passes 1,000 open tasks, page the open part by tab (As built).
+- **e2e churn**: the chip words change on cards and the Table, the My tasks tick no longer removes
+  the row; F changes them in one pass.
+- **Demo data** reads Reported done at once on many tasks (default Done lines). `linkReportLines`
+  already links a line only for the task's person or for an Anyone task, so the author rule keeps
+  almost all of them; O checks that an Anyone task's linked lines come from members, keeps at least
+  one Reported done task in the PM's Given by me, and e2e takes titles from the demo data.
+- **Size caps**: `taskWindowView.js`, `TaskWindowFooter.jsx`, `TaskWindow.jsx`, `PriorityCard.jsx`,
+  `useMineTick.js` and `repo.js` are near or at 300 lines; new code goes in new files.
+- **Deploy before migrate**: until the migrate line runs, the Status control is read only and the
+  chips come from reports alone; everything else works.
+
+### Other section edits
+
+- **§6** projectTasks (append): "`listMine({ viewer, view, projectId, period, today, timeZone,
+completed })` → `MineList` (Mine and Given by me, open and Completed, exact tab counts);
+  `countReportedDone({ viewer })`; `workStatusFor({ viewer, taskIds })` → `WorkStatusView` per task;
+  `setWorkStatus({ user, id, status, ip })`; `watchReportedDone` and `sendReportedDone` (called by the
+  report submit); `setStatus` takes `undo`; `TaskDetails` gains `workStatus`, `workStatusReady`,
+  `canSetWorkStatus`, `done` (CONTRACT 29)." reports: "`submitReport` tells projectTasks about linked
+  lines for the reported-done notice (CONTRACT 29)."
+- **§7**, "Later sections add" (append): "projects → `POST project-tasks/[id]/work-status` (29)".
+- **§9** pages: "`/my-tasks` reads `view`, `tab`, `period`, `group`, `project`, `task` from the address
+  (CONTRACT 29)".
+- **§13** (append to the table bullet): "`work_status` (pending | in_progress | blocked | done, NULL =
+  never set), `work_status_at`, `work_status_by` (migration 021): the hand status; the task's work
+  status is the newer of it and the latest counted report line (CONTRACT 29)." Who (append): "The
+  task's person may set the work status in any role; closing and reopening still need
+  `project.manage` (CONTRACT 29)." Notifications (append): "`project_task.reported_done` tells the
+  creator and the PM when a task's work status becomes done (CONTRACT 29)." Audit (append):
+  "`project_task.work_status`". API (append): "`POST /api/project-tasks/[id]/work-status { status }`;
+  `POST /api/project-tasks/[id]/status` also takes `undo` (CONTRACT 29)." The `latestReport` bullet
+  (append): "Status chips no longer read it (CONTRACT 29)."
+- **§20**, Version label: "now '1.14'".
+- **§22** (TaskCheck, append): "Unticking a box while its "Marked done." toast still shows is the
+  Undo (CONTRACT 29)."
+- **§24** Words, To-do (append after "ticking a to-do line never closes a priority task"): "and never
+  sets its work status (CONTRACT 29)."
+- **§26**, Important notifications: "45: 19 important, 26 normal" → "46: 19 important, 27 normal";
+  add the row "| 46 | `project_task.reported_done` | no | task | Someone says a task you gave or
+  manage is done; like the other task types. |"; Tests: "exactly the 45 types" → "exactly the 46
+  types".
+- **§27** Task window (append): "The rail gains Status after Assigned to (CONTRACT 29)."
+- **§28**:
+  - Words: "**Status chip** = ..." → "**Status chip** = the task's work status (CONTRACT 29): In
+    progress, Blocked, Reported done on cards; Pending and Completed too in the Table and My tasks."
+    "**My tasks** = ..." (append): "CONTRACT 29 adds Completed tasks, status tabs and Given by me."
+  - Who sees and does what, the "Updates, status chip, latest report" column: "status chip: the
+    work status (CONTRACT 29)"; the My tasks column: "see CONTRACT 29".
+  - Rules, "Task number, status chip, time and updates per viewer", the **Status chip** bullet:
+    replaced by "Status chip: CONTRACT 29, The work status rule." The **Report lines** bullet: "one
+    rule for the status chip, the Table's line under the title, Updates and Latest report" →
+    "one rule for Updates and Latest report (the chip and the Table's line follow the work status,
+    CONTRACT 29)".
+  - Rules, "My tasks and the badge": the `listMine` bullet → "`listMine`: CONTRACT 29."
+    (`countMineDue` and Groups stay; Groups gain "Completed" last, CONTRACT 29.)
+  - Rules, "The assignee rule" item 3: "the project's PM while active" → "the project's PM while
+    active and while their role is PM or Admin (CONTRACT 29)".
+  - Motion, Moments, "My tasks tick": "as the card tick, on the row" → "CONTRACT 29 (the row turns
+    Completed and moves to its group)".
+  - Screens, Table: "**Status** (the chip, "Done" for a done task, muted "To do")" → "**Status**
+    (the work status chip, "Completed" for a done task, muted "Pending"; CONTRACT 29)"; Sorting:
+    "Status (Blocked, In progress, To do, a Done line, done)" → "Status (Blocked, In progress,
+    Pending, Reported done, Completed)"; the line under the title: "the work status and its day
+    (CONTRACT 29)".
+  - Screens, Task window, Footer: "**Mark done** (primary)" (append) "("Mark complete" on a Reported
+    done task, CONTRACT 29)".
+  - Screens, "My tasks: sidebar, page and home cards": the Page, Home card and Tick bullets →
+    "CONTRACT 29". The Sidebar bullet stays.
+  - Screens, Today: "plus a **Status** column (CONTRACT 29)".
+  - Every message: Table "To do" → "Pending"; Card "Done" chip → "Reported done"; My tasks row →
+    "CONTRACT 29, Every message".
+  - Choices made 7 (Status chip) and 17 (My tasks leaves Completed out): "replaced by CONTRACT 29".
+
+### README (O last)
+
+(a) "Deployment notes" gains: "Daybook 1.14 (My tasks with status tabs, Completed tasks, Given by me,
+task status set by hand, a notice when someone says a task is done): one database update (migration
+021 adds three columns and two indexes to `project_tasks`). Nothing new to install and no new
+setting."
+
+(b) "Updating" gains, after the 1.13 part (after step 6 of "To go back to 1.12, step by step:") and
+before **Checking**, as numbered copy-paste steps with each command in its own code block:
+
+> For 1.14 (My tasks with status), step by step:
+>
+> 1. phpMyAdmin → your Daybook database → Export → Go: keep the file as a backup.
+> 2. Wait for the green "Build for cPanel" and "Migration check" runs on GitHub (the check tries this
+>    update on MySQL 8.4 first). Then in Terminal, after the `source` command (it also goes to
+>    `~/daybook`):
+>
+> ```bash
+> git pull origin deploy
+> ```
+>
+> then the migrate line:
+>
+> ```bash
+> NODE_ENV=production UV_THREADPOOL_SIZE=2 node --disable-wasm-trap-handler --v8-pool-size=2 node_modules/knex/bin/cli.js migrate:latest
+> ```
+>
+> It ends with "Batch … run". If it stops with `Aborted` (or says the migration table is already
+> locked), run this line once:
+>
+> ```bash
+> NODE_ENV=production UV_THREADPOOL_SIZE=2 node --disable-wasm-trap-handler --v8-pool-size=2 node_modules/knex/bin/cli.js migrate:unlock
+> ```
+>
+> then the migrate line again; it continues where it stopped:
+>
+> ```bash
+> NODE_ENV=production UV_THREADPOOL_SIZE=2 node --disable-wasm-trap-handler --v8-pool-size=2 node_modules/knex/bin/cli.js migrate:latest
+> ```
+>
+> If it says `Lock wait timeout exceeded` instead, the database was busy for 30 seconds and nothing
+> was changed. Wait a minute, then run the migrate line again (no unlock line needed).
+>
+> 3. Press Restart in Setup Node.js App.
+> 4. Check, in Terminal after the `source` command:
+>
+> ```bash
+> NODE_ENV=production UV_THREADPOOL_SIZE=2 node --disable-wasm-trap-handler --v8-pool-size=2 --import ./src/worker/alias.js scripts/doctor.js
+> ```
+>
+> It shows "✓ Database is up to date" (no "021_task_work_status.js" left to run).
+>
+> 5. Test: as an employee, open Today → a task under Priority tasks → Status → Done; the row says
+>    "Reported done". As the PM, the bell shows "… says a task is done"; open it: My tasks opens on
+>    Given by me, Reported done. Press Mark complete; the task moves to Completed. As an Admin, tick
+>    a task on My tasks: it stays, under Completed.
+>
+> To go back to 1.13, step by step:
+>
+> 1. On your computer, in the Daybook folder:
+>
+> ```bash
+> git revert --no-commit <the 1.14 commit>
+> ```
+>
+> 2. Put the database update file back. The live database has run it; without it, the doctor line
+>    and the migrate line stop with "The migration directory is corrupt" (1.13 never reads the new
+>    columns):
+>
+> ```bash
+> git checkout <the 1.14 commit> -- db/migrations/021_task_work_status.js
+> ```
+>
+> 3. Save the change:
+>
+> ```bash
+> git commit -m "Back to 1.13"
+> ```
+>
+> 4. Send it to GitHub:
+>
+> ```bash
+> git push
+> ```
+>
+> If GitHub's "Migration check" turns red for this commit, that is expected. Only "Build for cPanel"
+> must be green.
+>
+> 5. Wait for the green "Build for cPanel" run. Then in Terminal, after the `source` command:
+>
+> ```bash
+> git pull origin deploy
+> ```
+>
+> 6. Press Restart in Setup Node.js App. Leave the database as it is: statuses set by hand stay in
+>    the database; 1.13 shows chips from daily reports only.
+
+(c) `tests/unit/hostScripts.test.js` (O last): the README contains "For 1.14 (My tasks with status),
+step by step:" and its code blocks are exactly `git pull origin deploy`, the lean `migrate:latest`,
+the lean `migrate:unlock`, the lean `migrate:latest`, the lean doctor line; the slice from "To go back
+to 1.13, step by step:" to the next `\nTo go back to`, `\nFor 1.` or `\n**Checking**` has exactly
+the five blocks of the rollback in order, and the `021_task_work_status.js` checkout comes before
+`git push`; no code block in "Deploying on cPanel" contains `npm run` (1.13's pins stay). The 1.13
+case "keep the 1.13 database update file when going back to 1.12, before the push" changes its
+slice from `sliceToChecking('To go back to 1.12, step by step:')` to the same bounded slice (to the
+next `\nFor 1.`, `\nTo go back to` or `\n**Checking**`), because the 1.14 blocks now sit between
+it and **Checking**; its five blocks and its order check stay the same.

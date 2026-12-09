@@ -17,6 +17,10 @@ export { listAssigneeOptions } from './assignees';
 export { bulkUpdate } from './bulk';
 export { countMineDue, listMine } from './mine';
 export { latestLinesFor, updateCountsFor } from './updates';
+// CONTRACT 29: the work status (the Status control, the chips' reads, the home cards' Reported
+// done count) and the reported-done notice of a report submit.
+export { countReportedDone, setWorkStatus, workStatusFor } from './workStatus';
+export { sendReportedDone, watchReportedDone } from './reportedDone';
 
 /** The member filter of a viewer without team.view (their own and Anyone tasks), else null. */
 function memberFilterFor(viewer) {

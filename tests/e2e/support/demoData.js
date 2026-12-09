@@ -7,6 +7,9 @@
 // startBreakToday (breaks.spec.js needs someone on a break now, at any time of day),
 // addNotification (live-notifications.spec.js needs a new notification while a page is open), and
 // addTasks / removeTasks (board-perf.spec.js needs a board of 150 cards, CONTRACT 28).
+// CONTRACT 29 adds two reads for my-tasks-status.spec.js: notificationsFor (the reported-done
+// notices a person got, which the bell shows only once they arrive) and completedTask (whether a
+// task is closed, when and by whom).
 import knex from 'knex';
 import { buildKnexConfig } from '../../../knexfile.js';
 
@@ -124,6 +127,44 @@ export async function userIdByEmail(email) {
   const row = await db()('users').where({ email }).first('id');
   if (!row) throw new Error(`The demo data has no person ${email}.`);
   return row.id;
+}
+
+/**
+ * A person's bell notifications, newest first, optionally of one type only.
+ * @param {string} email
+ * @param {{ type?: string }} [options]
+ * @returns {Promise<Array<{ id: number, type: string, title: string, body: string | null,
+ *   link: string | null, readAt: Date | null }>>}
+ */
+export async function notificationsFor(email, { type = null } = {}) {
+  const userId = await userIdByEmail(email);
+  const query = db()('notifications')
+    .where({ userId })
+    .orderBy([
+      { column: 'createdAt', order: 'desc' },
+      { column: 'id', order: 'desc' },
+    ]);
+  if (type) query.andWhere({ type });
+  return query.select('id', 'type', 'title', 'body', 'link', 'readAt');
+}
+
+/**
+ * A task by its title (the newest with that title, on one project when it is given) as it is now:
+ * open or closed, and when and by whom it was closed.
+ * @param {string} title
+ * @param {number | null} [projectId] for a title two projects have ("Go live")
+ * @returns {Promise<{ id: number, projectId: number, status: 'open' | 'done',
+ *   doneAt: Date | null, doneBy: string | null }>} doneBy: the full name of who closed it
+ */
+export async function completedTask(title, projectId = null) {
+  const query = db()('projectTasks as t')
+    .leftJoin('users as u', 'u.id', 't.doneBy')
+    .where('t.title', title)
+    .orderBy('t.id', 'desc');
+  if (projectId) query.andWhere('t.projectId', projectId);
+  const row = await query.first('t.id', 't.projectId', 't.status', 't.doneAt', 'u.name as doneBy');
+  if (!row) throw new Error(`The demo data has no task "${title}".`);
+  return row;
 }
 
 /**

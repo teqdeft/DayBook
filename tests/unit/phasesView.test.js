@@ -1,5 +1,6 @@
 // The phases' rules (CONTRACT 22, 27 and 28): the order of the tasks, the words beside them and a
-// task as the board's cards and the Table read it, with the per-viewer status chip, files, minutes,
+// task as the board's cards and the Table read it, with the per-viewer work status (CONTRACT 29,
+// workStatusFor's view; null on a done task), files, minutes,
 // updates and private links (phasesView.js, which keeps nothing of the old Phases tab: the
 // Board's columns are boardView.js's, tests/unit/boardView.test.js); and Delete with Undo's queue
 // (undoQueue.js): sent when the toast ends, taken back by Undo, sent with keepalive when the page
@@ -128,7 +129,7 @@ describe('a task on the board', () => {
     const board = toBoardTask(row, TODAY, {
       viewerId: 7,
       files: { count: 3, chips },
-      line: { status: 'blocked', userId: 9, userName: 'Neha Arora', workDate: TODAY },
+      workStatus: { status: 'blocked', source: 'report', on: TODAY, byId: 9, byName: 'Neha Arora' },
       minutes: 340,
       updateCount: 2,
       privateLinkCount: 1,
@@ -151,8 +152,7 @@ describe('a task on the board', () => {
         away: 'Not on the project',
         isViewer: false,
       },
-      statusChip: { status: 'blocked', workDate: TODAY },
-      latest: 'Neha, today: Blocked',
+      workStatus: { status: 'blocked', source: 'report', on: TODAY, byId: 9, byName: 'Neha Arora' },
       files: { count: 3, chips },
       fileCount: 3,
       minutes: 340,
@@ -162,11 +162,28 @@ describe('a task on the board', () => {
     });
   });
 
-  it('takes the status chip only from latestLinesFor, never the 1.12 latest report', () => {
-    expect(toBoardTask(row, TODAY).statusChip).toBeNull();
-    expect(toBoardTask(row, TODAY).latest).toBeNull();
-    const odd = toBoardTask(row, TODAY, { line: { status: 'odd', workDate: TODAY } });
-    expect(odd.statusChip).toEqual({ status: 'in_progress', workDate: TODAY });
+  it('takes the work status only from workStatusFor, never the 1.12 latest report', () => {
+    const plain = toBoardTask(row, TODAY);
+    expect(plain.workStatus).toBeNull();
+    expect(plain).not.toHaveProperty('statusChip');
+    expect(plain).not.toHaveProperty('latest');
+    // The word alone (the privacy cut: another member's line for a viewer without team.view).
+    const word = toBoardTask(row, TODAY, {
+      workStatus: { status: 'in_progress', source: 'report', on: null, byId: null, byName: null },
+    });
+    expect(word.workStatus).toEqual({
+      status: 'in_progress',
+      source: 'report',
+      on: null,
+      byId: null,
+      byName: null,
+    });
+    // A done task's chip says Completed: no work status, whatever was read.
+    const done = toBoardTask({ ...row, status: 'done' }, TODAY, {
+      workStatus: { status: 'done', source: 'report', on: TODAY },
+    });
+    expect(done.workStatus).toBeNull();
+    expect(toBoardTask(row, TODAY, { workStatus: {} }).workStatus).toBeNull();
   });
 
   it("marks the viewer's own task, and a deactivated person", () => {
@@ -185,8 +202,7 @@ describe('a task on the board', () => {
       phase: null,
       dueDate: null,
       assignee: null,
-      statusChip: null,
-      latest: null,
+      workStatus: null,
       files: { count: 0, chips: [] },
       fileCount: 0,
       minutes: 0,

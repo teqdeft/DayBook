@@ -939,6 +939,53 @@ describe('an add meeting a row waiting behind Undo', () => {
   });
 });
 
+describe("the Priority tasks card's Status (CONTRACT 29)", () => {
+  const row = (id, title, extra = {}) => ({
+    id,
+    priority: 'p2',
+    title,
+    projectId: 5,
+    project: { name: SU.name, color: SU.color },
+    forYou: true,
+    ...extra,
+  });
+  function WithPriority({ initialTodo, priority }) {
+    return createElement(
+      TodoProvider,
+      { initialTodo },
+      createElement(TodoCard, { picker: PICKER, priority: {}, tz: TZ }),
+      createElement(PriorityCard, { priority }),
+    );
+  }
+  const statusWords = (view) =>
+    find(view, (element) => element.props['data-label'] === 'Status').map((cell) =>
+      flat(cell).replace(/\s+/g, ' ').trim(),
+    );
+
+  it('reads Pending on a row without a work status, and a to-do tick never changes a chip', async () => {
+    const list = groups();
+    list[1].lines[0] = { ...list[1].lines[0], projectTaskId: 40 };
+    const working = { status: 'in_progress', source: 'hand', on: '2026-11-12', byId: 3 };
+    const priority = {
+      rows: [
+        row(40, '1 web blog publish'),
+        row(41, 'Payment settings page', { workStatus: working }),
+      ],
+      initial: 6,
+      today: '2026-11-13',
+    };
+    const view = mount(WithPriority, { initialTodo: todo({ groups: list }), priority });
+    expect(statusWords(view)).toEqual(['Pending', 'In progress , Thu, 12 Nov']);
+    api.patch.mockResolvedValueOnce({ data: todo({ groups: list }) });
+    named(view, 'Done: 1 web blog publish').props.onChange({ target: { checked: true } });
+    await act(view);
+    expect(api.patch).toHaveBeenCalledWith('/api/me/todo/lines/21', { done: true });
+    // A ticked line is a draft until the report is submitted (CONTRACT 24): the chips stay.
+    expect(statusWords(view)).toEqual(['Pending', 'In progress , Thu, 12 Nov']);
+    expect(textOf(view)).not.toContain('Reported done');
+  });
+});
+
 /** The to-do with these Studio Ubique lines Done. */
 function ticked(ids) {
   const list = groups();

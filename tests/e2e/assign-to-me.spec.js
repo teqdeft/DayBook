@@ -3,8 +3,9 @@
 // told, and focus goes to the card's face. He finds it on /overview's My tasks card and on /my-tasks
 // in its group, and the sidebar badge counts what is due now (overdue and today); there the task's
 // window says "(you)", and a tick from the keyboard hands the focus on (Undo, then the next row's
-// title). Simran's bell says who took it. The PM's people window never offers the CEO on other tasks, and on the CEO's task
-// lists him last and checked. The PM takes a task from the card menu and Undo gives it back.
+// title); since 1.14 (CONTRACT 29) the ticked row stays, Completed "by you", in the Completed
+// group, and the toast's Undo brings it back with the focus on its box. Simran's bell says who took it. The PM's people window never offers the CEO on other
+// tasks, and on the CEO's task lists him last and checked. The PM takes a task from the card menu and Undo gives it back.
 //
 // Everything is put back (Undo, and the CEO's task goes back to Simran through the API), so the
 // later specs find acme-store as the demo has it. Every /api/ai/** request is answered in the
@@ -18,6 +19,7 @@ import {
 } from './support/demoData.js';
 import {
   PEOPLE,
+  dayMonthShort,
   expect,
   open,
   problemsOf,
@@ -121,7 +123,10 @@ test('he finds it on /overview and /my-tasks, and the badge counts what is due n
   await expect(table.getByRole('button', { name: TAKEN, exact: true })).toBeVisible();
   const groups = await table.evaluate((element) =>
     [...element.tBodies].map((body) => ({
-      head: body.querySelector('th[scope="rowgroup"]')?.textContent.trim() ?? '',
+      // "This week 2": 1.14 draws the count as its own element (CountSwap), with no space between.
+      head: [...(body.querySelector('th[scope="rowgroup"]')?.children ?? [])]
+        .map((part) => part.textContent.trim())
+        .join(' '),
       titles: [...body.querySelectorAll('[data-flip^="mine:"] [data-mine-title]')].map((title) =>
         title.textContent.trim(),
       ),
@@ -165,14 +170,29 @@ test('on My tasks his window says "(you)", and a keyboard tick hands the focus o
   await page.keyboard.press('Space');
   const undo = toasts(page).getByRole('button', { name: 'Undo' });
   await expect(undo).toBeFocused();
-  await expect(title).toHaveCount(0); // the row has left
+  // 1.14 (CONTRACT 29): the row stays, Completed, and glides into the Completed group.
+  const row = table
+    .locator('[data-flip^="mine:"]')
+    .filter({ has: page.getByRole('button', { name: TAKEN, exact: true }) });
+  await expect(row).toContainText(`Completed ${dayMonthShort(await companyToday())} by you`);
+  await expect
+    .poll(() =>
+      row.evaluate(
+        (element) =>
+          element.closest('tbody').querySelector('th[scope="rowgroup"] > span')?.textContent,
+      ),
+    )
+    .toBe('Completed');
   await page.keyboard.press('Tab');
   await expect(table.getByRole('button', { name: next, exact: true })).toBeFocused();
   await undo.focus();
   await page.keyboard.press('Enter');
   await expect(title).toBeVisible();
-  await expect(table.getByRole('checkbox', { name: `Done: ${TAKEN}` })).not.toBeChecked();
-  await expect(table.getByRole('button', { name: next, exact: true })).toBeFocused();
+  const box = table.getByRole('checkbox', { name: `Done: ${TAKEN}` });
+  await expect(box).not.toBeChecked();
+  // CONTRACT 29, Focus: an Undo puts the focus back on the row's box once the row is back (the
+  // toast's Undo first put it on the next row's title while the box was away).
+  await expect(box).toBeFocused();
   expect((await taskByTitle(projectId, TAKEN)).status).toBe('open');
   expect(problemsOf(page), 'console and page errors').toEqual([]);
 });

@@ -3,10 +3,11 @@
 // brand guide (everyone on the project) and the signed contract (only PM and Admins). The picker
 // asks before sharing the contract with Vishal; after "Attach and share" both show as linked chips
 // and the task is saved with them. Vishal then sees the paperclip 2 on Today (and its new Due
-// column), both files in the task window ("From Files: Whole project"), downloads the contract,
-// and finds it in his Files tab only under On tasks and in All files ("Shared with you on …"),
-// never in its place. The PM takes the contract off the task in the task window; once the Undo
-// toast ends, Vishal's link answers 404 and Today counts 1.
+// column, and since 1.14 its Status column: "Pending"), both files in the task window ("From
+// Files: Whole project"), downloads the contract, and finds it in his Files tab only under On
+// tasks and in All files ("Shared with you on …"), never in its place. The PM takes the contract
+// off the task in the task window; once the Undo toast ends, Vishal's link answers 404 and Today
+// counts 1.
 //
 // The task is deleted at the end, so the files stay as the demo has them (the contract unlinked).
 // Every /api/ai/** request is answered in the browser (support/projectPlan.js).
@@ -142,12 +143,19 @@ test('Vishal sees both files on Today and in the task window, and opens the cont
   const task = await todayTask(page);
   await expect(task.getByRole('img', { name: '2 files' })).toBeVisible();
 
-  await test.step('Today has a Due column (CONTRACT 28): a date, or nothing', async () => {
+  await test.step('Today has a Due column (CONTRACT 28) and a Status column (29)', async () => {
     const table = page.getByRole('table', { name: 'Priority tasks' });
     const due = (title) =>
       cellUnder(table, table.getByRole('row').filter({ hasText: title }), 'Due');
     await expect(await due('Payment settings page')).toHaveText(/^\d+ days? late$/);
     await expect(await due(TITLE)).toHaveText('');
+    // CONTRACT 29: a new task's work status is Pending.
+    const status = await cellUnder(
+      table,
+      table.getByRole('row').filter({ hasText: TITLE }),
+      'Status',
+    );
+    await expect(status).toHaveText('Pending');
   });
 
   await task.getByRole('button', { name: TITLE, exact: true }).click();

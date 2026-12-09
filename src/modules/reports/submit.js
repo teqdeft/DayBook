@@ -4,6 +4,7 @@ import { AppError } from '@/lib/errors';
 import { emit } from '@/lib/events';
 import { logger } from '@/lib/logger';
 import { nowDate } from '@/lib/time';
+import { projectTasks } from '@/modules/projectTasks';
 import { slack } from '@/modules/slack';
 import * as repo from './repo';
 import { isEmptyEntry, isPlannedEntry, writtenTasks } from './planned';
@@ -188,6 +189,8 @@ export async function submitReport({ user, reportId, entries, baseVersion }) {
     lineTransaction(async (trx) => {
       const locked = await repo.findByIdForUpdate(reportId, trx);
       assertEditable(locked);
+      // The reported-done notice (CONTRACT 29): the linked tasks' work status before this submit.
+      const watch = await projectTasks.watchReportedDone({ reportId, entries, trx });
       if (entries) {
         // Again under share locks, so a task deleted or marked done meanwhile can't slip in.
         await checkPriorityLinks({ reportId, entries }, trx);
@@ -199,7 +202,9 @@ export async function submitReport({ user, reportId, entries, baseVersion }) {
       const stored = (await loadEntriesFor([reportId], trx)).get(reportId) ?? [];
       const problem = submitProblems(stored);
       if (problem) throw problem;
-      return recordSubmit({ user, locked, stored }, trx);
+      const revision = await recordSubmit({ user, locked, stored }, trx);
+      await projectTasks.sendReportedDone({ watch, actor: user, trx });
+      return revision;
     }),
   );
   await emit('report.submitted', {

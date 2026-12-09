@@ -3,9 +3,10 @@
 // theirs and Anyone tasks) and, per task and per viewer: the files the viewer may see (count and
 // the first two chips; nothing about files for a viewer with no file rights, another PM who isn't
 // on the project), the minutes from timers (everyone's for a `team.view` holder, else only the
-// viewer's own), the report lines and the newest one (the status chip; a viewer without
-// `team.view` counts and sees only their own) and, for the project's PM and Admins, the links to
-// "Only PM and Admins" files. Each of those reads falls back to nothing when it fails, so the board
+// viewer's own), the count of report lines (a viewer without `team.view` counts only their own),
+// the open tasks' work status (the status chip, CONTRACT 29: one value per task, cut for the
+// viewer by workStatusFor) and, for the project's PM and Admins, the links to "Only PM and
+// Admins" files. Each of those reads falls back to nothing when it fails, so the board
 // still shows (before migration 020 links read as none). A member's band counts every task of the
 // project per phase, without their names. The view (Board or Table) and the Done phases rail
 // (open or closed) come from the viewer's cookies, so the first paint is already right; `?view=`
@@ -36,15 +37,16 @@ async function safe(read, fallback, what) {
 
 /**
  * What the cards show per task, for this viewer.
- * @returns {Promise<{ chips: object, minutes: object, updates: object, lines: object,
+ * @returns {Promise<{ chips: object, minutes: object, updates: object, statuses: object,
  *   privateLinks: object }>} each keyed by task id
  */
 async function extrasFor({ viewer, rows, access, filesAccess }) {
   if (rows.length === 0)
-    return { chips: {}, minutes: {}, updates: {}, lines: {}, privateLinks: {} };
+    return { chips: {}, minutes: {}, updates: {}, statuses: {}, privateLinks: {} };
   const taskIds = rows.map((task) => task.id);
+  const openIds = rows.filter((task) => task.status !== 'done').map((task) => task.id);
   const ownOnly = !can(viewer, 'team.view');
-  const [chips, minutes, updates, lines, privateLinks] = await Promise.all([
+  const [chips, minutes, updates, statuses, privateLinks] = await Promise.all([
     filesAccess === 'none'
       ? {}
       : safe(() => projectFiles.chipsForTasks({ viewer, tasks: rows }), {}, 'file chips'),
@@ -54,12 +56,14 @@ async function extrasFor({ viewer, rows, access, filesAccess }) {
       'minutes',
     ),
     safe(() => projectTasks.updateCountsFor({ viewer, taskIds }), {}, 'update counts'),
-    safe(() => projectTasks.latestLinesFor({ viewer, taskIds }), {}, 'report lines'),
+    openIds.length > 0
+      ? safe(() => projectTasks.workStatusFor({ viewer, taskIds: openIds }), {}, 'work statuses')
+      : {},
     access === 'manage'
       ? safe(() => projectFiles.privateLinkCounts(taskIds), {}, 'private links')
       : {},
   ]);
-  return { chips, minutes, updates, lines, privateLinks };
+  return { chips, minutes, updates, statuses, privateLinks };
 }
 
 /** The view and rail cookies; none when they can't be read. */
@@ -93,7 +97,7 @@ export default async function BoardTab({ head, query = {} }) {
     toBoardTask(task, today, {
       viewerId,
       files: extras.chips[task.id],
-      line: extras.lines[task.id],
+      workStatus: extras.statuses[task.id],
       minutes: extras.minutes[task.id],
       updateCount: extras.updates[task.id],
       privateLinkCount: extras.privateLinks[task.id],

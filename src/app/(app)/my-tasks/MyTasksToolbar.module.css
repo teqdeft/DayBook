@@ -1,6 +1,9 @@
-/* The My tasks toolbar (CONTRACT 28, My tasks: sidebar, page and home cards), as the prototype
-   draws it: a white bar with "Group by" and When | Project, the project select (200 px, the
-   prototype's chevron) and the search (260 px). On a phone each control takes a 44 px row. */
+/* The My tasks toolbar (CONTRACT 29, My tasks page, Toolbar), as the prototype's `.mt-tools`: a
+   white bar with "Group by" and When | Project | Status, the project select (200 px, the
+   prototype's chevron), the search (260 px) and, at the right end, "Completed" and the period
+   (156 px). The period's place is kept on the other tabs (`data-off`: hidden, inert). On a phone:
+   Group by on its own row, then the project select, the period (All and Completed only) and the
+   search, each a full-width 44 px row. */
 
 .toolbar {
   display: flex;
@@ -16,34 +19,43 @@
 }
 
 .groupBy {
-  display: flex;
+  display: inline-flex;
+  flex: none;
   align-items: center;
   gap: 10px;
 }
 
-.groupByLabel {
+.label {
   font-size: var(--text-small);
   line-height: 18px;
   color: var(--muted);
+  white-space: nowrap;
 }
 
 .segmented button {
   padding: 0 12px;
 }
 
-.projectPick {
+.pick {
   position: relative;
-  width: 200px;
   max-width: 100%;
 }
 
+.projectPick {
+  width: 200px;
+}
+
+.periodPick {
+  width: 156px;
+}
+
 /* The prototype's ChevronDown in place of the browser's arrow */
-.projectPick select {
+.pick select {
   padding-right: 36px;
   appearance: none;
 }
 
-.projectPick > svg {
+.pick > svg {
   position: absolute;
   top: 50%;
   right: 12px;
@@ -75,29 +87,36 @@
   appearance: none;
 }
 
+.period {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+}
+
+.period[data-off] {
+  visibility: hidden;
+}
+
 @media (max-width: 640px) {
   .toolbar {
-    gap: 8px;
+    gap: 10px;
     padding: 10px;
   }
 
-  .projectPick,
-  .search {
+  .groupBy {
     flex: 1 1 100%;
-    width: auto;
-  }
-
-  .projectPick select,
-  .search input.searchInput {
-    height: 44px;
   }
 
   .groupBy .segmented {
+    flex: 1 1 auto;
     height: 44px;
   }
 
   .segmented button {
     position: relative;
+    flex: 1 1 0;
     height: 38px;
   }
 
@@ -106,5 +125,35 @@
     content: '';
     position: absolute;
     inset: -3px 0;
+  }
+
+  .projectPick,
+  .search {
+    flex: 1 1 100%;
+    width: auto;
+  }
+
+  .search {
+    order: 4;
+  }
+
+  .period {
+    order: 3;
+    flex: 1 1 100%;
+    margin-left: 0;
+  }
+
+  .periodPick {
+    flex: 1 1 auto;
+    width: auto;
+  }
+
+  .period[data-off] {
+    display: none;
+  }
+
+  .pick select,
+  .search input.searchInput {
+    height: 44px;
   }
 }

@@ -1,8 +1,8 @@
-/* A My tasks row (CONTRACT 28, My tasks: sidebar, page and home cards), as the prototype's home
-   card draws it: 52 px, the round tick (or an empty 36 px cell), the title, then the project label,
-   the phase, the due tag, the P tag and the paperclip in their columns. From 641 to 1023 px the
-   phase and the paperclip step aside; on a phone the rest goes under the title. Also the parts the
-   page's table cells share (title button, paperclip, project cell, phase). */
+/* A My tasks row's parts (CONTRACT 29, My tasks page and Home cards): the title button, the line
+   under it, the chip's crossfade, the person, the plain check, the project, the phase, the
+   paperclip and the row buttons; and the home card's row (52 px: the tick, the title with its
+   chip, then the project, phase, due tag, P tag and paperclip in their columns). From 641 to
+   1023 px the card's phase and paperclip step aside; on a phone the rest goes under the title. */
 
 .row {
   display: grid;
@@ -13,6 +13,7 @@
   min-height: 52px;
   padding: 6px 20px;
   border-bottom: 1px solid var(--track);
+  background: var(--surface);
   cursor: pointer;
   transition: background-color var(--dur-press) var(--ease-press);
 }
@@ -21,21 +22,32 @@
   background: var(--surface-muted);
 }
 
-/* Ticked done, before it leaves the list (useMineTick) */
-.row[data-ticking] {
-  opacity: 0.6;
-}
-
-.row[data-ticking] .title {
-  color: var(--muted);
-}
-
 .meta {
   display: contents;
 }
 
+.titleCell {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+}
+
 .noTick {
+  display: inline-block;
   width: 36px;
+}
+
+/* a Completed project's completed row: done, but not a control */
+.plainCheck {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  margin: -8px -6px -8px -8px;
+  color: var(--green);
 }
 
 /* The title: a button that opens the task window */
@@ -59,10 +71,110 @@
   text-underline-offset: 3px;
 }
 
-.project {
+.doneTitle {
+  color: var(--ink-2);
+}
+
+/* "Completed 5 Dec by Arvind", "Simran says it is done · Mon, 7 Dec" */
+.line {
+  display: block;
+  margin-top: 1px;
+  font-size: var(--text-small);
+  line-height: 18px;
+  color: var(--muted);
+}
+
+.lineIn {
+  animation: part-in var(--dur-fade) var(--ease-out) backwards;
+}
+
+/* the chip after the viewer's own change: the old one fades out as the new one fades in */
+.chipSwap {
+  display: inline-grid;
+  justify-items: start;
+  vertical-align: middle;
+}
+
+.chipSwap > * {
+  grid-area: 1 / 1;
+}
+
+.chipOut {
+  animation: part-out var(--dur-tag) var(--ease-out) forwards;
+  pointer-events: none;
+}
+
+.chipIn {
+  animation: part-in var(--dur-tag) var(--ease-out) backwards;
+}
+
+@keyframes part-in {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes part-out {
+  from {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0;
+  }
+}
+
+/* Given by me's person: the face, the first name, and the away words */
+.person {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  font-size: var(--text-small);
+  line-height: 18px;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+
+.person > span:not(:first-child) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.away {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+
+.away > :first-child {
+  opacity: 0.5;
+}
+
+.awayText {
+  flex-basis: 100%;
+  margin-top: -4px;
+  font-size: 12px;
+  line-height: 14px;
+  color: var(--muted);
+}
+
+.personSmall .awayText {
+  flex-basis: auto;
+  margin-top: 0;
+}
+
+.project {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .phase {
@@ -82,6 +194,20 @@
   line-height: 18px;
   color: var(--muted);
   white-space: nowrap;
+}
+
+/* The row buttons: compact in the table (36 px, 13 px), 44 px in the stacked list */
+.rowButton.rowButton {
+  --btn-pad-x: 9px;
+  --btn-pad-extra: 0px;
+  gap: 5px;
+  height: 36px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.rowButtonTall.rowButtonTall {
+  height: 44px;
 }
 
 /* A computer narrower than the sidebar's breakpoint: the tick, the title, project, due and P */
@@ -109,8 +235,11 @@
     grid-row: 1 / span 2;
   }
 
-  .rowTitle {
+  .titleCell {
     grid-column: 2 / 4;
+  }
+
+  .rowTitle {
     margin-block: -12px;
     padding-block: 12px;
   }

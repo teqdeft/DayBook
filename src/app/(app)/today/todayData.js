@@ -1,7 +1,8 @@
 // Loads and shapes everything the Today page shows. Server only (called from page.js). Today's
 // to-do (CONTRACT 24) replaced "My tasks this week": its first state comes from todayTodo.js.
 // CONTRACT 25: the person's day (holiday, own leave), the This week labels from todayDay.js, the
-// "coming up" lines and the missing check-outs for the pop-up.
+// "coming up" lines and the missing check-outs for the pop-up. The Priority tasks rows come from
+// priorityRows.js (CONTRACT 29: with their work status).
 import {
   addDays,
   clockToMinutes,
@@ -23,20 +24,17 @@ import {
 import { can } from '@/lib/permissions';
 import { activity } from '@/modules/activity';
 import { attendance } from '@/modules/attendance';
-import { projectFiles } from '@/modules/projectFiles';
 import { projects } from '@/modules/projects';
 import { projectTasks } from '@/modules/projectTasks';
 import { reports } from '@/modules/reports';
 import { settings } from '@/modules/settings';
+import { priorityExtras, priorityRows } from './priorityRows';
 import { shortDuration } from './timerData';
 import { comingUpLines, weekDayLabel } from './todayDay';
 import { statusPill, stillWorkingNote } from './todayStatus';
 import { loadTimerParts, pickerWithTasks, timerCard, timersShownFor } from './todayTimers';
 import { loadTodo } from './todayTodo';
 import { loadWfh } from './todayWfh';
-
-// The "Priority tasks" card shows this many; "Show more" opens the rest.
-const MAX_PRIORITY_TASKS = 6;
 
 /**
  * Day bar labels for phones, where the bar is too short for all four: the start, the moving
@@ -117,34 +115,6 @@ function weekDays({ today, current, submitted, dayStatus, presentToday, dayOf })
 }
 
 /**
- * The "Priority tasks" card (CONTRACT section 13): every open priority task of the person, P1
- * first (the order listOpenForUser gives); the card shows the first MAX_PRIORITY_TASKS and opens
- * the rest with "Show more". CONTRACT 27: each row carries the files on it this person may see
- * (`fileCount`, the paperclip, own files and links), and the card gets the company's date for the
- * task window. CONTRACT 28: and its due date (the Due column; null without one), and a task a
- * tracked Admin took is "For you".
- * @param {object[]} tasks listOpenForUser's tasks
- * @param {number} userId
- * @param {Record<number, number>} fileCounts projectFiles.countsForTasks ({} when unread)
- * @param {string} today the company's date
- * @returns {{ rows: Array<{ id, priority, title, projectId, project, forYou, fileCount,
- *   dueDate }>, initial: number, today: string }}
- */
-export function priorityRows(tasks, userId, fileCounts = {}, today = null) {
-  const rows = tasks.map((task) => ({
-    id: task.id,
-    priority: task.priority,
-    title: task.title,
-    projectId: Number(task.projectId ?? task.project?.id) || null,
-    project: { name: task.project?.name ?? '', color: task.project?.color ?? null },
-    forYou: Number(task.assigneeId ?? task.assignee?.id) === Number(userId),
-    fileCount: Number(fileCounts?.[task.id]) || 0,
-    dueDate: task.dueDate ?? null,
-  }));
-  return { rows, initial: MAX_PRIORITY_TASKS, today };
-}
-
-/**
  * The quiet "Screen time today" line in Your day (docs/CONTRACT.md section 11), or null when the
  * day couldn't be read.
  */
@@ -220,10 +190,9 @@ export async function loadToday({ user, ip }) {
       ]),
     ]);
   const [timerState, wfhParts, todo] = cards;
-  // The files on the priority tasks this person may see (CONTRACT 27; {} before migration 019).
-  const fileCounts = priority.length
-    ? await safe(projectFiles.countsForTasks({ viewer: user, tasks: priority }), {})
-    : {};
+  // The files on the priority tasks this person may see (CONTRACT 27; {} before migration 019)
+  // and their work statuses (CONTRACT 29; {} when unread, every row then reads Pending).
+  const { fileCounts, workStatuses } = await priorityExtras(user, priority);
   const row = mine.row;
   const presentToday = mine.presentMinutes;
   // Today's bar shows worked time (present minus breaks, CONTRACT 15) until the report is in.
@@ -276,7 +245,7 @@ export async function loadToday({ user, ip }) {
     missing: mine.missing,
     comingUp: comingUpLines({ upcoming: mine.upcoming, today }),
     screenTime: screenTracked ? screenTimeLine(screen) : null,
-    priority: priorityRows(priority, user.id, fileCounts, today),
+    priority: priorityRows(priority, user.id, fileCounts, today, workStatuses),
     timer: timerCard({ row, parts: timerState, breaks: mine.breaks, tz }),
     // Today's to-do (CONTRACT 24): { initialTodo, picker, priority }, null without report.self.
     todo,

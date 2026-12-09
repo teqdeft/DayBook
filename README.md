@@ -361,6 +361,9 @@ hold the text of files and notes, and Ask Daybook never reads it.
 - Daybook 1.13 (task board and table, files from the project on tasks, Assign to me, My tasks, calm
   motion): one database update (migration 020 adds one table, `task_file_links`). Nothing new to
   install and no new setting.
+- Daybook 1.14 (My tasks with status tabs, Completed tasks, Given by me, task status set by hand, a
+  notice when someone says a task is done): one database update (migration 021 adds three columns
+  and two indexes to `project_tasks`). Nothing new to install and no new setting.
 
 ## Deploying on cPanel (Setup Node.js App)
 
@@ -643,6 +646,93 @@ To go back to 1.12, step by step:
 
 6. Press Restart in Setup Node.js App. Leave the database as it is: files linked to tasks stay in
    Files; the tasks just stop showing them.
+
+For 1.14 (My tasks with status), step by step:
+
+1. phpMyAdmin → your Daybook database → Export → Go: keep the file as a backup.
+2. Wait for the green "Build for cPanel" and "Migration check" runs on GitHub (the check tries this
+   update on MySQL 8.4 first). Then in Terminal, after the `source` command (it also goes to
+   `~/daybook`):
+
+   ```bash
+   git pull origin deploy
+   ```
+
+   then the migrate line:
+
+   ```bash
+   NODE_ENV=production UV_THREADPOOL_SIZE=2 node --disable-wasm-trap-handler --v8-pool-size=2 node_modules/knex/bin/cli.js migrate:latest
+   ```
+
+   It ends with "Batch … run". If it stops with `Aborted` (or says the migration table is already
+   locked), run this line once:
+
+   ```bash
+   NODE_ENV=production UV_THREADPOOL_SIZE=2 node --disable-wasm-trap-handler --v8-pool-size=2 node_modules/knex/bin/cli.js migrate:unlock
+   ```
+
+   then the migrate line again; it continues where it stopped:
+
+   ```bash
+   NODE_ENV=production UV_THREADPOOL_SIZE=2 node --disable-wasm-trap-handler --v8-pool-size=2 node_modules/knex/bin/cli.js migrate:latest
+   ```
+
+   If it says `Lock wait timeout exceeded` instead, the database was busy for 30 seconds and
+   nothing was changed. Wait a minute, then run the migrate line again (no unlock line needed).
+
+3. Press Restart in Setup Node.js App.
+4. Check, in Terminal after the `source` command:
+
+   ```bash
+   NODE_ENV=production UV_THREADPOOL_SIZE=2 node --disable-wasm-trap-handler --v8-pool-size=2 --import ./src/worker/alias.js scripts/doctor.js
+   ```
+
+   It shows "✓ Database is up to date" (no "021_task_work_status.js" left to run).
+
+5. Test: as an employee, open Today → a task under Priority tasks → Status → Done; the row says
+   "Reported done". As the PM, the bell shows "… says a task is done"; open it: My tasks opens on
+   Given by me, Reported done. Press Mark complete; the task moves to Completed. As an Admin, tick
+   a task on My tasks: it stays, under Completed.
+
+To go back to 1.13, step by step:
+
+1. On your computer, in the Daybook folder:
+
+   ```bash
+   git revert --no-commit <the 1.14 commit>
+   ```
+
+2. Put the database update file back. The live database has run it; without it, the doctor line
+   and the migrate line stop with "The migration directory is corrupt" (1.13 never reads the new
+   columns):
+
+   ```bash
+   git checkout <the 1.14 commit> -- db/migrations/021_task_work_status.js
+   ```
+
+3. Save the change:
+
+   ```bash
+   git commit -m "Back to 1.13"
+   ```
+
+4. Send it to GitHub:
+
+   ```bash
+   git push
+   ```
+
+   If GitHub's "Migration check" turns red for this commit, that is expected. Only "Build for
+   cPanel" must be green.
+
+5. Wait for the green "Build for cPanel" run. Then in Terminal, after the `source` command:
+
+   ```bash
+   git pull origin deploy
+   ```
+
+6. Press Restart in Setup Node.js App. Leave the database as it is: statuses set by hand stay in
+   the database; 1.13 shows chips from daily reports only.
 
 **Checking** — the doctor line (after the `source` command, in `~/daybook`):
 

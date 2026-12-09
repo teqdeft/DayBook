@@ -37,6 +37,7 @@ import {
   toTask,
 } from './shared';
 import { attachToNewTask, changeFiles, checkReassignShare } from './taskFiles';
+import { reopenWorkStatus, workStatusViewOf } from './workStatus';
 
 export { ASSIGNEE_MESSAGE, assertAssignee } from './assignees';
 
@@ -216,17 +217,26 @@ export async function update({ user, id, input, ip = null }) {
 }
 
 /**
- * Marks a task done or reopens it. Setting the status it already has changes nothing.
- * @param {{ user: object, id: number, status: 'open'|'done', ip?: string | null }} args
- * @returns {Promise<object>} the task
+ * Marks a task done or reopens it. Setting the status it already has changes nothing. Mark done,
+ * the tick and Mark complete are `done` (the work status columns stay); a Reopen of a Reported done
+ * task also sets In progress by the manager, and `undo: true` (the Undo of a Mark done) reopens it
+ * exactly as it was (CONTRACT 29).
+ * @param {{ user: object, id: number, status: 'open'|'done', undo?: boolean,
+ *   ip?: string | null }} args
+ * @returns {Promise<object>} the task plus `workStatus` (the WorkStatusView after the change, cut
+ *   for the user; null when the task is now done)
  * @throws FORBIDDEN, NOT_FOUND, VALIDATION_FAILED, CONFLICT (409, a deadlock after 3 tries)
  */
-export async function setStatus({ user, id, status, ip = null }) {
+export async function setStatus({ user, id, status, undo = false, ip = null }) {
   if (!can(user, 'project.manage')) throw forbidden();
-  const values = parseInput(projectTaskStatusSchema, { status });
+  const values = parseInput(projectTaskStatusSchema, { status, undo });
   return withDeadlockRetry(async (trx) => {
     const { before } = await lockForManage(user, id, trx);
-    if (before.status === values.status) return before;
+    const answer = async (task) => ({
+      ...task,
+      workStatus: await workStatusViewOf(user, task.id, trx),
+    });
+    if (before.status === values.status) return answer(before);
     const at = nowDate();
     const done = values.status === 'done';
     await repo.update(
@@ -240,10 +250,14 @@ export async function setStatus({ user, id, status, ip = null }) {
       },
       trx,
     );
+    // Never in the same UPDATE as the status: a second one, only after 021 (CONTRACT 29, Reopen).
+    const reopened =
+      done || values.undo ? null : await reopenWorkStatus({ user, taskId: before.id, at }, trx);
     const task = toTask(await repo.findWithPlan(before.id, trx));
     const action = done ? 'project_task.done' : 'project_task.reopen';
-    await log({ user, action, task, before, after: task, ip }, trx);
-    return task;
+    const afterExtra = reopened ? { workStatus: reopened } : undefined;
+    await log({ user, action, task, before, after: task, afterExtra, ip }, trx);
+    return answer(task);
   });
 }
 

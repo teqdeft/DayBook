@@ -1,12 +1,25 @@
-/* The /my-tasks page (CONTRACT 28, My tasks: sidebar, page and home cards), as the prototype draws
-   it: under the toolbar (MyTasksToolbar.module.css), one table in the Table's look (a white card;
-   a 40 px sticky header; 40 px group rows; 54 px rows). Below a 1,280 px window the table scrolls
-   sideways inside its card and its header isn't sticky; on a phone the table gives way to the
-   groups as headings over card lists of rows (MyTaskRow.module.css). */
+/* The /my-tasks panel (CONTRACT 29, My tasks page), as the prototype draws it: a size container
+   whose own width picks the table (1,000 px and up, Phase from 1,120 px) or the stacked list. The
+   table is the Table's look (a white card, a 40 px sticky header, 40 px group rows, 54 px rows,
+   fixed column widths, no sideways scroll); the stacked list is group headings over cards of
+   rows. While a view, project or period change waits over 200 ms the rows fade to 0.6. */
+
+.panel {
+  container: mine-panel / inline-size;
+  min-width: 0;
+}
+
+.panelBody {
+  transition: opacity var(--dur-fade) var(--ease-out);
+}
+
+.panelBody[data-slow] {
+  opacity: 0.6;
+}
 
 /* ---------- the table ---------- */
 .tableWrap {
-  position: relative;
+  display: none;
   min-width: 0;
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
@@ -15,6 +28,7 @@
 
 .table {
   width: 100%;
+  table-layout: fixed;
   border-collapse: separate;
   border-spacing: 0;
   font-size: 14px;
@@ -59,6 +73,57 @@
   border-bottom: 0;
 }
 
+.table tbody:last-child tr:last-child td:first-child {
+  border-bottom-left-radius: 15px;
+}
+
+.table tbody:last-child tr:last-child td:last-child {
+  border-bottom-right-radius: 15px;
+}
+
+/* "Priority" is wider than its 44 px column: it runs left over the Due header */
+.table thead th.priCell {
+  padding: 0 6px 0 0;
+  overflow: visible;
+  direction: rtl;
+  text-align: left;
+}
+
+.table td.priCell,
+.table .filesCell {
+  padding-right: 0;
+  padding-left: 6px;
+}
+
+.table .tickCell {
+  padding: 0 0 0 10px;
+}
+
+/* a due date in another year ("Due 8 Jan 2027") needs the whole 104 px: no right padding */
+.table th.dueCell,
+.table td.dueCell {
+  padding-right: 0;
+  padding-left: 8px;
+}
+
+.table td.actionCell {
+  padding: 6px 8px 6px 2px;
+  text-align: right;
+}
+
+/* Phase only from 1,120 px: below it the column is 0 wide and its cells hidden. Not display: none,
+   which takes the column out of the grid while the group rows' colspan still counts it (a blank
+   column then takes a share of the width at the right end of every row). */
+.table col.phaseCell {
+  width: 0;
+}
+
+.table .phaseCell {
+  padding: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+
 .groupRow th {
   height: 40px;
   padding: 0 14px;
@@ -76,9 +141,17 @@
 }
 
 .groupCount {
+  margin-left: 6px;
   font-family: var(--font-heading-stack);
-  font-variant-numeric: tabular-nums;
+  font-weight: 600;
   color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* In the table's group row the space before the count shows (GroupWords: "Overdue 1"), so 2 px
+   more keep the prototype's gap of about 6 px; the stacked list's flex heading draws no space. */
+.groupRow .groupCount {
+  margin-left: 2px;
 }
 
 .row {
@@ -93,27 +166,14 @@
   background: var(--surface-muted);
 }
 
-/* Ticked done, before it leaves the list (useMineTick) */
-.row[data-ticking] {
-  opacity: 0.6;
+/* a row gliding to its new group passes over the others */
+.row[data-gliding] {
+  position: relative;
+  z-index: 1;
 }
 
-.row[data-ticking] .title {
-  color: var(--muted);
-}
-
-.tickCell {
-  width: 40px;
-  padding-right: 0;
-}
-
-.table td.tickCell {
-  padding-right: 0;
-}
-
-.fit {
-  width: 1%;
-  white-space: nowrap;
+.row[data-gliding] td {
+  background: var(--surface);
 }
 
 .number {
@@ -128,73 +188,75 @@
   font-size: 15px;
 }
 
+/* the prototype's `td.ph-c.small`: 13 px on 18 px lines, wrapping inside its 112 px ("Requirement
+   gathering" on two lines), never cut */
 .table .phase {
-  font-size: 14px;
+  display: block;
+  font-size: var(--text-small);
+  line-height: 18px;
   color: var(--ink);
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
-/* ---------- the phone's list ---------- */
-.stack {
-  display: none;
+@container mine-panel (min-width: 1000px) {
+  .tableWrap {
+    display: block;
+  }
+
+  .stack {
+    display: none;
+  }
+}
+
+@container mine-panel (min-width: 1120px) {
+  .table col.phaseCell {
+    width: 112px;
+  }
+
+  .table th.phaseCell {
+    padding: 0 10px;
+    visibility: visible;
+  }
+
+  .table td.phaseCell {
+    padding: 6px 10px;
+    visibility: visible;
+  }
+}
+
+/* ---------- under the rows, and the empty state ---------- */
+.more {
+  padding: 12px 4px 0;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--muted);
 }
 
 .empty {
   padding: 22px 20px;
   font-size: 14px;
+  line-height: 20px;
   color: var(--muted);
 }
 
-.more {
-  margin-top: -8px;
-  font-size: var(--text-small);
-  line-height: 18px;
-  color: var(--muted);
+.emptySecond {
+  margin-top: 6px;
 }
 
-@media (max-width: 1279px) {
-  .tableWrap {
-    overflow-x: auto;
-  }
-
-  .table {
-    min-width: 880px;
-  }
-
-  .table thead th {
-    position: static;
-  }
+.textButton {
+  display: inline;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--primary);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
 }
 
-@media (max-width: 640px) {
-  .tableWrap {
-    display: none;
-  }
-
-  .stack {
-    display: block;
-  }
-
-  .stackHead {
-    padding: 14px 4px 8px;
-    font-size: 16px;
-    font-weight: 600;
-  }
-
-  .stackGroup:first-child .stackHead {
-    padding-top: 0;
-  }
-
-  .stackList {
-    margin: 0;
-    padding: 0;
-    overflow: hidden;
-    list-style: none;
-    border: 1px solid var(--line);
-    border-radius: var(--radius-card);
-    background: var(--surface);
-  }
-
-  .stackList > li:last-child {
-    border-bottom: 0;
-  }
+.textButton:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }

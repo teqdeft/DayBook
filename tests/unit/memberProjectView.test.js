@@ -13,6 +13,7 @@ import { setNowForTests } from '@/lib/time';
 import { PROJECT_PHASES } from '@/modules/projectPlan/phases';
 
 const listForProject = vi.fn();
+const workStatusFor = vi.fn();
 const countsByPhase = vi.fn();
 const progressByProject = vi.fn();
 const listAssigneeOptions = vi.fn();
@@ -73,7 +74,7 @@ vi.mock('@/modules/projectTasks', () => ({
     progressByProject: (...args) => progressByProject(...args),
     listAssigneeOptions: (...args) => listAssigneeOptions(...args),
     updateCountsFor: async () => ({}),
-    latestLinesFor: async () => ({}),
+    workStatusFor: (...args) => workStatusFor(...args),
   },
 }));
 vi.mock('@/modules/timers', () => ({ timers: { minutesByTask: async () => ({}) } }));
@@ -245,6 +246,7 @@ describe('the member’s Board tab', () => {
       development: { total: 12, done: 6 },
     });
     countsForTasks.mockReset().mockResolvedValue({ 1: 2 });
+    workStatusFor.mockReset().mockResolvedValue({});
   });
 
   const board = async (more = {}) =>
@@ -285,6 +287,18 @@ describe('the member’s Board tab', () => {
     expect(text).toContain('For you');
     expect(text).toContain('Anyone');
     expect(text).toContain('Only your tasks and tasks for anyone on the project are shown.');
+  });
+
+  it('shows the chips workStatusFor cut for the member: the word alone on an Anyone task', async () => {
+    workStatusFor.mockResolvedValue({
+      1: { status: 'in_progress', source: 'hand', on: '2026-11-20', byId: 9, byName: null },
+      2: { status: 'blocked', source: 'report', on: null, byId: null, byName: null },
+    });
+    const html = await board();
+    expect(workStatusFor).toHaveBeenCalledWith({ viewer: VISHAL, taskIds: [1, 2] });
+    expect(html).toMatch(/title="Fri, 20 Nov"[^>]*>In progress</);
+    expect(html).toMatch(/<span class="[^"]*"[^>]*>Blocked<\/span>/);
+    expect(html).not.toMatch(/title="[^"]*"[^>]*>Blocked</);
   });
 });
 

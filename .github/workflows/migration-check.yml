@@ -1,10 +1,12 @@
-# Migrations 018 (CONTRACT 25), 019 (CONTRACT 27) and 020 (CONTRACT 28) on MySQL 8.4, the engine
-# production may run. Local development runs MariaDB 10.4 (XAMPP), so this is where they meet
-# MySQL 8.4 before the live migrate: migrate up from an empty database, down for 020 and then 019
-# (019's down can't drop project_files while task_file_links points at it), up again, down for 018
-# only, up again, down for 020 only, up again, then the 018, 019 and 020 service tests and the 1.13
-# service tests whose new grouped and locking reads must pass MySQL 8.4's ONLY_FULL_GROUP_BY. It
-# runs on main and pull requests to main only, never on the deploy branch, and publishes nothing.
+# Migrations 018 (CONTRACT 25), 019 (CONTRACT 27), 020 (CONTRACT 28) and 021 (CONTRACT 29) on
+# MySQL 8.4, the engine production may run. Local development runs MariaDB 10.4 (XAMPP), so this is
+# where they meet MySQL 8.4 before the live migrate: migrate up from an empty database, down for 020
+# and then 019 (019's down can't drop project_files while task_file_links points at it), up again,
+# down for 018 only, up again, down for 020 only, up again, down for 021, up, down and up again (its
+# down puts back the created_by key InnoDB had generated, so it never stops with errno 1553), then
+# the 018, 019, 020 and 021 service tests, and the 1.13 and 1.14 service tests whose new grouped
+# and locking reads must pass MySQL 8.4's ONLY_FULL_GROUP_BY. It runs on main and pull requests to
+# main only, never on the deploy branch, and publishes nothing.
 name: Migration check
 
 on:
@@ -113,6 +115,22 @@ jobs:
           node --disable-wasm-trap-handler node_modules/knex/bin/cli.js migrate:latest
           node --disable-wasm-trap-handler node_modules/knex/bin/cli.js migrate:list
 
+      # 021 adds three columns, two keys and a foreign key to project_tasks; its down drops them
+      # in three checked steps.
+      - name: Migrate down for 021
+        run: node --disable-wasm-trap-handler node_modules/knex/bin/cli.js migrate:down 021_task_work_status.js
+
+      - name: Migrate up again after 021
+        run: node --disable-wasm-trap-handler node_modules/knex/bin/cli.js migrate:latest
+
+      - name: Migrate down for 021 again
+        run: node --disable-wasm-trap-handler node_modules/knex/bin/cli.js migrate:down 021_task_work_status.js
+
+      - name: Migrate up again after the second 021 down
+        run: |
+          node --disable-wasm-trap-handler node_modules/knex/bin/cli.js migrate:latest
+          node --disable-wasm-trap-handler node_modules/knex/bin/cli.js migrate:list
+
       - name: Migration 018 service test
         run: |
           if [ -f tests/services/migration018.test.js ]; then
@@ -142,3 +160,16 @@ jobs:
           tests/services/projectTaskTake.test.js
           tests/services/taskMinutes.test.js
           tests/services/projectBoardTab.test.js
+
+      # The 1.14 reads (CONTRACT 29): migration 021 up and down again, then every new grouped query
+      # (the latest counted line per task, the Completed counts by project) and locking read of My
+      # tasks, Given by me, the work status and the reported-done notice meets MySQL 8.4's default
+      # ONLY_FULL_GROUP_BY here before the live site. One file at a time, as the 1.13 step.
+      - name: The 1.14 service tests on MySQL 8.4
+        run: >-
+          npx vitest run
+          tests/services/migration021.test.js
+          tests/services/projectTasksMine.test.js
+          tests/services/projectTasksGiven.test.js
+          tests/services/projectTasksWorkStatus.test.js
+          tests/services/reportedDone.test.js

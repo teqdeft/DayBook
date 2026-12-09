@@ -29,8 +29,11 @@ function idsOf(taskIds) {
   return [...new Set((taskIds ?? []).map(toId).filter(Boolean))];
 }
 
-/** The lines that count, joined to their entry and report; only one person's with `ownOnlyFor`. */
-function countedLines(trx, taskIds, ownOnly, alias = { rt: 'rt', re: 're', dr: 'dr' }) {
+/**
+ * The lines that count, joined to their entry and report; only one person's with `ownOnlyFor`.
+ * workStatus.js builds the work status's latest line on it (CONTRACT 29).
+ */
+export function countedLines(trx, taskIds, ownOnly, alias = { rt: 'rt', re: 're', dr: 'dr' }) {
   const query = trx(`reportTasks as ${alias.rt}`)
     .join(`reportEntries as ${alias.re}`, `${alias.re}.id`, `${alias.rt}.entryId`)
     .join(`dailyReports as ${alias.dr}`, `${alias.dr}.id`, `${alias.re}.reportId`)

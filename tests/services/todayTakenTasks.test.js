@@ -3,11 +3,13 @@
 // its due date for the Due column, beside her own project's tasks and its Anyone tasks; a task on a
 // Completed project or one already done doesn't show; someone taken off a project loses their
 // tasks there; the CEO (an Admin who isn't tracked) has no Today page, so the task he took shows
-// only in My tasks; a row without a due date has none.
+// only in My tasks; a row without a due date has none. A pm_id holder whose role is now employee
+// sees a task they took there only as a member (CONTRACT 29, Who sees and does what).
 import { beforeAll, describe, expect, it } from 'vitest';
 import { db } from '@/lib/db';
 import { setNowForTests } from '@/lib/time';
 import { navigationFor } from '@/config/navigation';
+import { projectTasks } from '@/modules/projectTasks';
 import { createUser, resetDatabase, setSettings } from '../helpers/db.js';
 import { addMembers, createProject } from './dashboardKit.js';
 import { createTask } from './projectFilesKit.js';
@@ -21,6 +23,7 @@ let p;
 let t;
 
 const rowsOf = async (user) => (await loadToday({ user, ip: null })).priority.rows;
+const titlesOf = (tasks) => tasks.map((task) => task.title);
 const byTitle = (rows) =>
   Object.fromEntries(rows.map((row) => [row.title, { forYou: row.forYou, due: row.dueDate }]));
 
@@ -108,6 +111,33 @@ describe('the CEO', () => {
     expect(hrefs).toContain('/my-tasks');
     expect(navigationFor(p.meera).map((item) => item.href)).toContain('/today');
     const mine = await loadMyTasks({ user: p.ceo });
-    expect(mine.tasks.map((task) => task.title)).toEqual(['Approve the hosting invoice']);
+    expect(mine.rows.map((row) => row.title)).toEqual(['Approve the hosting invoice']);
+  });
+});
+
+describe('a pm_id holder whose role is now employee (CONTRACT 29)', () => {
+  it('sees the task they took only while PM, or as a member', async () => {
+    const rohit = await createUser({ name: 'Rohit Verma', role: 'pm' });
+    const site = await createProject(rohit, { name: 'alpha-site' });
+    const held = await createTask(site, {
+      title: 'Holder task',
+      assigneeId: rohit.id,
+      priority: 'p1',
+      createdBy: p.ceo.id,
+    });
+    expect(titlesOf(await projectTasks.listOpenForUser(rohit))).toEqual(['Holder task']);
+    expect(await projectTasks.countOpenByProjectForUser(rohit.id)).toEqual({
+      [site.id]: { total: 1, p1: 1 },
+    });
+    await db('users').where({ id: rohit.id }).update({ role: 'employee' });
+    const employee = { ...rohit, role: 'employee' };
+    expect(await rowsOf(employee)).toEqual([]);
+    expect(await projectTasks.listOpenForUser(employee)).toEqual([]);
+    expect(await projectTasks.countOpenByProjectForUser(rohit.id)).toEqual({});
+    await addMembers(site, [rohit]);
+    expect(byTitle(await rowsOf(employee))).toEqual({
+      'Holder task': { forYou: true, due: null },
+    });
+    expect((await rowsOf(employee))[0].id).toBe(held.id);
   });
 });

@@ -3,6 +3,8 @@
 import { z } from 'zod';
 import { uploadKeySchema } from '@/modules/projectFiles/schemas';
 import { planDate, taskPhase } from '@/modules/projectPlan/schemas';
+// WORK_STATUSES has one home (CONTRACT 29).
+import { WORK_STATUSES } from './workStatusRule';
 
 /** Highest first. */
 export const PRIORITIES = ['p1', 'p2', 'p3'];
@@ -195,9 +197,25 @@ export const projectTaskBulkSchema = z.object(
   { error: BODY_MESSAGE },
 );
 
-/** POST /api/project-tasks/:id/status */
+/**
+ * POST /api/project-tasks/:id/status. `undo: true` is the Undo of Mark done or Mark complete: the
+ * task reopens exactly as it was, work status untouched (CONTRACT 29).
+ */
 export const projectTaskStatusSchema = z.object(
-  { status: z.enum(TASK_STATUSES, { error: 'Status must be open or done.' }) },
+  {
+    status: z.enum(TASK_STATUSES, { error: 'Status must be open or done.' }),
+    undo: z.boolean({ error: 'Send true or false.' }).optional().default(false),
+  },
+  { error: BODY_MESSAGE },
+);
+
+/** POST /api/project-tasks/:id/work-status: the Status control (CONTRACT 29). */
+export const projectTaskWorkStatusSchema = z.object(
+  {
+    status: z.enum(WORK_STATUSES, {
+      error: 'Status must be Pending, In progress, Blocked or Done.',
+    }),
+  },
   { error: BODY_MESSAGE },
 );
 

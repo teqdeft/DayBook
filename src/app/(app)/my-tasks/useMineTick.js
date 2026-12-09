@@ -1,207 +1,288 @@
 'use client';
-// The tick on a My tasks row (CONTRACT 28, Motion, Moments: "My tasks tick", as a card's tick): the
-// check draws and the row turns 0.6 at once (`data-ticking`); after 600 ms (unticking cancels) it
-// fades out, leaves its group while the rows below slide up, and the group's count changes. Until
-// its leave has played the row keeps its place, ticked, even when the refresh already left the
-// task out (the hold); a failed save brings it back. TaskCheck's own save, its "Marked done." toast
-// with Undo (the page's TaskUndoProvider) and the refresh run at once. The task opened again from
-// outside its row (that Undo, the task window's Reopen: TASK_REOPENED) stops the leave, or stops
-// hiding the row. Focus after the row leaves (Look and accessibility): the next row's title, else
-// the previous row's, else the list (tickFocus.js, where the toast's Undo hands it back to too).
-import { useEffect, useMemo, useState } from 'react';
+// The viewer's own changes on My tasks and the home cards (CONTRACT 29, Motion, Holds): a tick,
+// Mark complete, Reopen, an untick and Undo. The row takes its new look at once (the check draws,
+// the chip crossfades, "Completed 8 Dec by you" fades in) and keeps its place for 600 ms
+// (`LIMITS.tickWait`, even when the refresh already moved it); then it glides to its new group,
+// or leaves a tab that no longer holds it (myTasksMotion.js). The toast's Undo (or an untick while
+// it shows) within the wait puts it back where it is; one after it moves it back. Any other untick
+// is a Reopen: placed by the answer's work status, with "Reopened.". The tab counts change at once,
+// and after a change in the task window (TASK_STATUS_CHANGED) the counts of the next refresh
+// crossfade. Focus after a move (mineFocus.js): the next row's title in the old place
+// (tickFocus.placeAfterTick), or after Mark complete and Reopen the same button on the next row;
+// read when pressed; after an Undo, the row's box once it is back.
+import { useMemo, useState } from 'react';
 import { flushSync } from 'react-dom';
+import { useToast } from '@/components/ToastProvider';
 import { LIMITS } from '@/lib/motion/tokens';
-import { flipSync } from '@/lib/motion/useMotion';
-import { riseIn, tickLeave } from '@/app/(app)/projects/[id]/_board/boardMotion';
-import { TASK_REOPENED } from '@/app/(app)/projects/[id]/taskEvents';
 import { placeAfterTick } from '@/app/(app)/projects/[id]/tickFocus';
-import { withTicks } from './myTasksView';
+import {
+  FORGET_MS,
+  countsWith,
+  doneRow,
+  makeHold,
+  movedHold,
+  openRow,
+  settleHolds,
+  shownRows,
+  withHold,
+  withoutHold,
+} from './mineHolds';
+import { controlOf, focusOn, hadFocus, takesFocusBack } from './mineFocus';
+import { moveRow, shownRow } from './myTasksMotion';
+import { tabRows } from './myTasksView';
+import { useHeard, useLive } from './useMineHeard';
 
-const FORGET_MS = 15000; // a left row the page still lists shows again after this
-const ROW = '[data-flip^="mine:"]';
-const MOVING = '[data-flip^="mine"]'; // the rows, the group headings and the card's foot
+export { hadFocus, nextFocus, rowOf } from './mineFocus';
 
-/** The row a control is in. */
-export const rowOf = (el) => el?.closest?.(ROW) ?? null;
-
-/**
- * The focus as this row leaves, read before it does: a function that moves it to the row's
- * `placeAfterTick` afterwards, or does nothing when the focus was somewhere else on the page (the
- * toast's Undo has it: the toast hands it back there itself).
- * @param {Element | null} row
- * @returns {() => void}
- */
-export function focusAfterLeave(row) {
-  const doc = row?.ownerDocument;
-  if (!doc) return () => {};
-  const active = doc.activeElement;
-  const hadFocus = !active || active === doc.body || row.contains(active);
-  if (!hadFocus) return () => {};
-  const place = placeAfterTick(row);
-  return () => {
-    const to = place();
-    to?.focus({ preventScroll: to.getAttribute('tabindex') === '-1' }); // a list or a part: no jump
-  };
+/** A row as the server would send it (without what a hold draws). */
+function plain(row) {
+  const copy = { ...row };
+  delete copy.place;
+  delete copy.chipFrom;
+  delete copy.doneHere;
+  return copy;
 }
 
-/** The change, with the rows below sliding up (no FLIP past 150 rows: rule 6). */
-function leaveWithFlip(row, change) {
-  const root = row?.closest?.('[data-mine-root]') ?? row?.closest?.('[data-mine-list]');
-  if (!root || root.querySelectorAll(ROW).length > LIMITS.flipCards) {
-    flushSync(change);
+// ---- the moves; `ctx` is { live, put, setHolds, setFresh } (live: a ref the actions read when
+// they run)
+
+const now = (ctx) => ctx.live.current;
+const rootOf = (ctx) => now(ctx).rootRef?.current ?? null;
+
+/** The row's new state is on the list's tab (a home card lists open rows only). */
+function staysOn(ctx, row) {
+  const { tab } = now(ctx);
+  return tab ? tabRows([row], tab).length > 0 : row.status !== 'done';
+}
+
+function clearWait(ctx, id) {
+  clearTimeout(now(ctx).timers.get(id));
+  now(ctx).timers.delete(id);
+}
+
+/** A moved hold the server never agrees with ends after FORGET_MS. */
+function forgetLater(ctx, hold) {
+  setTimeout(
+    () =>
+      ctx.setHolds((holds) => (holds.get(hold.id) === hold ? withoutHold(holds, hold.id) : holds)),
+    FORGET_MS,
+  );
+}
+
+/**
+ * The 600 ms are over: the glide to the new group, or the leave. A refresh that came during the
+ * wait already lists the row as it is now, so the hold ends there and the row moves to the
+ * server's place (it would otherwise wait for the next refresh, or FORGET_MS).
+ */
+function land(ctx, id, focusTo) {
+  now(ctx).timers.delete(id);
+  const hold = now(ctx).holds.get(id);
+  if (!hold || hold.phase !== 'held') return;
+  const focus = hadFocus(shownRow(rootOf(ctx), id));
+  const moved = movedHold(hold, Date.now());
+  forgetLater(ctx, moved);
+  const commit = () =>
+    ctx.put((holds) =>
+      holds.get(id) === hold ? settleHolds(withHold(holds, moved), now(ctx).rows) : holds,
+    );
+  moveRow(rootOf(ctx), id, commit, { stays: staysOn(ctx, hold.row) }).catch(() => {});
+  if (focus) queueMicrotask(() => focusOn(focusTo?.()));
+}
+
+/** A new hold: the new look at once, the move after the wait. */
+function startHold(ctx, hold, focusTo) {
+  clearWait(ctx, hold.id);
+  if (hold.kind === 'done') now(ctx).befores.set(hold.id, { before: hold.before, at: Date.now() });
+  ctx.put((holds) => withHold(holds, hold));
+  const timer = setTimeout(() => land(ctx, hold.id, focusTo), LIMITS.tickWait);
+  now(ctx).timers.set(hold.id, timer);
+}
+
+/** The row as it was before the viewer's own done (within FORGET_MS), or null. */
+function beforeDone(ctx, id) {
+  const hold = now(ctx).holds.get(id);
+  if (hold?.kind === 'done') return hold.before;
+  const kept = now(ctx).befores.get(id);
+  return kept && Date.now() - kept.at < FORGET_MS ? kept.before : null;
+}
+
+/**
+ * The Undo of the viewer's own done (the toast's, or an untick while it shows): back in place, or
+ * a move back. False: not ours. `focusAt`: where the toast's keyboard Undo put the focus while the
+ * row was away (the row's box takes it back, mineFocus.takesFocusBack).
+ */
+function moveBack(ctx, id, { focusAt = null } = {}) {
+  const before = beforeDone(ctx, id);
+  const hold = now(ctx).holds.get(id);
+  const listed = Boolean(hold) || now(ctx).rows.some((row) => Number(row.id) === id);
+  if (!before || !listed) return false; // not this list's (another view since)
+  clearWait(ctx, id);
+  now(ctx).befores.delete(id);
+  const current = hold?.row ?? now(ctx).rows.find((row) => Number(row.id) === id) ?? before;
+  const undo = makeHold({
+    kind: 'undo',
+    row: before,
+    before: current,
+    phase: 'moved',
+    now: Date.now(),
+  });
+  if (hold?.phase === 'held') {
+    forgetLater(ctx, undo);
+    ctx.put((holds) => withHold(holds, undo)); // in place: the chip crossfades back
+    return true;
+  }
+  const moved = movedHold(undo, undo.at);
+  forgetLater(ctx, moved);
+  const focus = takesFocusBack(shownRow(rootOf(ctx), id), focusAt);
+  moveRow(rootOf(ctx), id, () => ctx.put((holds) => withHold(holds, moved)), {
+    stays: staysOn(ctx, before),
+  })
+    .catch(() => {})
+    .finally(() => focus && focusOn(controlOf(shownRow(rootOf(ctx), id))));
+  return true;
+}
+
+/** A save that failed: the row goes back to the server's state. */
+function saveFailed(ctx, id) {
+  clearWait(ctx, id);
+  now(ctx).befores.delete(id);
+  const hold = now(ctx).holds.get(id);
+  if (!hold) return;
+  const drop = () => ctx.put((holds) => withoutHold(holds, id));
+  if (hold.phase === 'held') drop();
+  else moveRow(rootOf(ctx), id, drop, { stays: true }).catch(() => {});
+}
+
+// ---- the actions the rows and their buttons call
+
+const who = (ctx) => ({ today: now(ctx).today, viewerId: now(ctx).viewerId });
+const titleOf = (ctx, id) => shownRow(rootOf(ctx), id)?.querySelector('[data-mine-title]') ?? null;
+
+/**
+ * An untick that isn't the toast's Undo is a Reopen (CONTRACT 29, Tick, Mark complete, Reopen and
+ * Undo): once the server has it, the row takes the answer's work status (TaskCheck's `saved`
+ * resolves the status route's answer) and "Reopened." shows; a row still held keeps its old place
+ * for its 600 ms. A failed save leaves it as it was (TaskCheck's error toast and box).
+ */
+function reopenOnAnswer(ctx, base, saved, focusTo) {
+  const id = Number(base.id);
+  Promise.resolve(saved).then((answer) => {
+    if (answer === false) return;
+    const held = now(ctx).holds.get(id);
+    const place = held?.phase === 'held' ? held.before : base;
+    now(ctx).befores.delete(id);
+    const row = openRow(base, answer?.workStatus ?? null);
+    startHold(
+      ctx,
+      { ...makeHold({ kind: 'reopen', row, before: place }), chipFrom: base },
+      focusTo,
+    );
+    now(ctx).toast?.({ title: 'Reopened.' });
+  });
+}
+
+/**
+ * TaskCheck's onChange: a tick holds the row done; an untick that is the toast's Undo (`undo`)
+ * puts it back as it was; any other untick is a Reopen.
+ */
+function tickRow(ctx, row, next, saved, { el, undo = false } = {}) {
+  const base = plain(row);
+  const id = Number(base.id);
+  if (!next && undo && moveBack(ctx, id)) return;
+  const focusTo = placeAfterTick(el ?? null);
+  if (!next && !undo) {
+    reopenOnAnswer(ctx, base, saved, focusTo);
     return;
   }
-  flipSync(root, change, { selector: MOVING });
+  const hold = next
+    ? makeHold({ kind: 'done', row: doneRow(base, who(ctx)), before: base })
+    : makeHold({ kind: 'reopen', row: openRow(base), before: base });
+  startHold(ctx, hold, focusTo);
+  Promise.resolve(saved).then((ok) => ok === false && saveFailed(ctx, id));
 }
 
-const without = (map, id) => {
-  const next = new Map(map);
-  next.delete(id);
-  return next;
-};
-const withId = (set, id, keep = true) => {
-  const next = new Set(set);
-  if (keep) next.add(id);
-  else next.delete(id);
-  return next;
-};
+/** After Mark complete's or Reopen's answer: the hold, and focus on the row's title meanwhile. */
+function afterAnswer(ctx, hold, focusTo) {
+  flushSync(() => startHold(ctx, hold, focusTo));
+  focusOn(titleOf(ctx, hold.id));
+}
 
-/** The state with one task held: ticked, its leave still to play. */
-export const holdTick = (state, task) => ({
-  ...state,
-  held: new Map(state.held).set(task.id, task),
-  open: withId(state.open, task.id, false),
-});
-
-/**
- * The state once a row has left: no longer held, and hidden while the page still lists it (the
- * refresh that says done may not have come yet); a task the page already left out needs nothing.
- */
-export function leftTick(state, id) {
-  const listed = state.listed.some((task) => task.id === id);
+function makeActions(ctx) {
   return {
-    ...state,
-    held: without(state.held, id),
-    gone: listed ? withId(state.gone, id) : state.gone,
-  };
-}
-
-/** The state with a task back in the list (unticked, or its save failed). */
-export const backTick = (state, id) => ({
-  ...state,
-  held: without(state.held, id),
-  gone: withId(state.gone, id, false),
-});
-
-/**
- * The state with a task opened again from outside its row: no longer ticked and no longer hidden. A
- * held row the page has already left out stays in its place, unticked, until the next refresh.
- */
-export function reopenedTick(state, id) {
-  if (!state.held.has(id) && !state.gone.has(id)) return state;
-  const listed = state.listed.some((task) => task.id === id);
-  if (listed || !state.held.has(id)) return backTick(state, id);
-  return { ...state, open: withId(state.open, id) };
-}
-
-/**
- * The state once the page lists `tasks`: a left task the page no longer lists stops hiding, and a
- * task opened again (reopenedTick) is the page's again.
- */
-export function listedTick(state, tasks) {
-  const ids = new Set(tasks.map((task) => task.id));
-  const stale = [...state.gone].some((id) => !ids.has(id));
-  const { open, held } = state;
-  return {
-    ...state,
-    listed: tasks,
-    gone: stale ? new Set([...state.gone].filter((id) => ids.has(id))) : state.gone,
-    held: open.size ? new Map([...held].filter(([id]) => !open.has(id))) : held,
-    open: open.size ? new Set() : open,
-  };
-}
-
-/**
- * TaskCheck's onChange for every row (`tick`): the tick holds the row and starts its leave;
- * unticking within the wait, or a failed save, brings it back. `reopen(taskId)`: the task was
- * opened again from outside its row.
- * @param {{ leaves: Map<number, () => void>, update: Function }} parts update: the state's setter
- */
-function makeTick({ leaves, update }) {
-  function leave(task, row) {
-    leaves.delete(task.id);
-    const refocus = focusAfterLeave(row);
-    leaveWithFlip(row, () => update((state) => leftTick(state, task.id)));
-    row?.removeAttribute('data-ticking');
-    refocus();
-    setTimeout(
-      () => update((state) => ({ ...state, gone: withId(state.gone, task.id, false) })),
-      FORGET_MS,
-    );
-  }
-  function back(task, row, list) {
-    leaves.get(task.id)?.();
-    leaves.delete(task.id);
-    row?.removeAttribute('data-ticking');
-    flushSync(() => update((state) => backTick(state, task.id)));
-    if (!row?.isConnected) riseIn(list?.querySelector(`[data-flip="mine:${task.id}"]`) ?? null);
-  }
-  function tick(task, next, saved, { el } = {}) {
-    const row = rowOf(el);
-    const list = row?.closest?.('[data-mine-list]') ?? null;
-    if (!next) return back(task, row, list); // unticked within the wait: no leave
-    leaves.get(task.id)?.();
-    row?.setAttribute('data-ticking', '');
-    update((state) => holdTick(state, task));
-    leaves.set(task.id, tickLeave(row, { onLeave: () => leave(task, row) }));
-    Promise.resolve(saved).then((ok) => ok === false && back(task, row, list));
-  }
-  function reopen(taskId) {
-    leaves.get(taskId)?.();
-    leaves.delete(taskId);
-    for (const row of document.querySelectorAll(`[data-flip="mine:${taskId}"]`)) {
-      row.removeAttribute('data-ticking');
-    }
-    update((state) => reopenedTick(state, taskId));
-  }
-  return { tick, reopen };
-}
-
-/** The page's waits and fades end with it; a task opened again elsewhere stops its leave. */
-function useTickEvents({ leaves, reopen }) {
-  useEffect(
-    () => () => {
-      for (const cancel of leaves.values()) cancel();
-      leaves.clear();
+    tick: (row, next, saved, options) => tickRow(ctx, row, next, saved, options),
+    marked: (row, { focusTo } = {}) => {
+      const base = plain(row);
+      afterAnswer(
+        ctx,
+        makeHold({ kind: 'done', row: doneRow(base, who(ctx)), before: base }),
+        focusTo,
+      );
     },
-    [leaves],
-  );
-  useEffect(() => {
-    const onReopened = (event) => reopen(Number(event.detail?.taskId));
-    window.addEventListener(TASK_REOPENED, onReopened);
-    return () => window.removeEventListener(TASK_REOPENED, onReopened);
-  }, [reopen]);
+    reopened: (row, workStatus, { focusTo } = {}) => {
+      const base = plain(row);
+      afterAnswer(
+        ctx,
+        makeHold({ kind: 'reopen', row: openRow(base, workStatus), before: base }),
+        focusTo,
+      );
+    },
+    heard: (taskId, options) => moveBack(ctx, Number(taskId), options),
+    // a change in the task window: the counts of the next refresh crossfade
+    expectCounts: () => ctx.setFresh(true),
+  };
 }
 
 /**
- * @param {object[]} tasks the page's tasks (listMine's, with `canManage`), in its order
- * @returns {{ tasks: object[], tick: (task: object, next: boolean, saved: Promise<boolean>,
- *   options?: { el?: Element | null }) => void }} tasks: as the ticks show them (a held row has
- *   `ticking: true`); tick: TaskCheck's onChange for that row
+ * @param {{ rows: object[], counts?: Record<string, number> | null, tab?: string | null,
+ *   today: string, viewerId: number | null,
+ *   rootRef: import('react').RefObject<HTMLElement | null> }} args rows: the server's, in
+ *   listMine's order; tab: the list's tab (null on a home card, which lists open rows only);
+ *   scope: the data's view, project and period (a new one drops the holds)
+ * @returns {{ rows: object[], counts: Record<string, number> | null, stamp: number,
+ *   tick: Function, marked: Function, reopened: Function }} rows: as drawn (a held row keeps its
+ *   place); counts: the tabs' with the holds; stamp: changes with every own change, and with the
+ *   refresh after a change in the task window (the counts crossfade)
  */
-export function useMineTick(tasks) {
-  const [state, update] = useState(() => ({
-    held: new Map(),
-    gone: new Set(),
-    open: new Set(),
-    listed: tasks,
-  }));
-  const [leaves] = useState(() => new Map());
-  // A refresh: a left task the page no longer lists needn't stay hidden (an Undo shows it again).
-  if (state.listed !== tasks) update((current) => listedTick(current, tasks));
-  const { held, gone, open } = state;
-  const shown = useMemo(() => withTicks(tasks, { held, gone, open }), [tasks, held, gone, open]);
-  const { tick, reopen } = useMemo(() => makeTick({ leaves, update }), [leaves]);
-  useTickEvents({ leaves, reopen });
-  return { tasks: shown, tick };
+export function useMineTick({
+  rows,
+  counts = null,
+  tab = null,
+  today,
+  viewerId,
+  rootRef,
+  scope = '',
+}) {
+  const [holds, setHolds] = useState(() => new Map());
+  const [stamp, setStamp] = useState(0);
+  const [fresh, setFresh] = useState(false); // a window change waits for its refresh
+  const [seen, setSeen] = useState({ rows, scope });
+  if (seen.scope !== scope) {
+    setSeen({ rows, scope });
+    if (holds.size) setHolds(new Map()); // another view, project or period: its own rows only
+    if (fresh) setFresh(false);
+  } else if (seen.rows !== rows) {
+    setSeen({ rows, scope });
+    const settled = settleHolds(holds, rows);
+    if (settled !== holds) setHolds(settled);
+    if (fresh) {
+      setFresh(false);
+      setStamp((n) => n + 1);
+    }
+  }
+  const toast = useToast();
+  const live = useLive({ holds, rows, tab, today, viewerId, rootRef, toast });
+  const actions = useMemo(() => {
+    const put = (change) => {
+      setHolds(change);
+      setStamp((n) => n + 1);
+    };
+    return makeActions({ live, put, setHolds, setFresh });
+  }, [live]);
+  useHeard(live, actions);
+  const shown = useMemo(() => shownRows(rows, holds), [rows, holds]);
+  const shownCounts = useMemo(
+    () => (counts ? countsWith(counts, holds, rows) : null),
+    [counts, holds, rows],
+  );
+  return { rows: shown, counts: shownCounts, stamp, ...actions };
 }

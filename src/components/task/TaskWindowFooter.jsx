@@ -5,8 +5,11 @@
 // project" and the to-do card's own "Add to to-do" ("In to-do" when a line links the task). A
 // member on the project page: "Add to to-do" through the to-do API, while today's to-do takes
 // lines. My tasks (`mine`): "Open project" and, when the viewer manages that task's project, Mark
-// done or Reopen (the page's TaskUndoProvider). Another PM: no footer. Busy buttons keep the focus (BusyButton), and the control that takes a pressed one's
-// place (Reopen for Mark done, "In to-do" for Add to to-do) gets it, so focus stays in the window.
+// done or Reopen (the page's TaskUndoProvider). Another PM: no footer. Busy buttons keep the focus
+// (BusyButton), and the control that takes a pressed one's place (Reopen for Mark done, "In to-do"
+// for Add to to-do) gets it, so focus stays in the window. Since 1.14 (CONTRACT 29) Mark done reads
+// "Mark complete" on a Reported done task (toast "Marked complete."), and the green tag of a done
+// task reads "Completed".
 import { useEffect, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { Check, Pencil, Plus, Trash2 } from 'lucide-react';
@@ -15,7 +18,7 @@ import Tag from '@/components/Tag';
 import { useToast } from '@/components/ToastProvider';
 import { api } from '@/lib/apiClient';
 import BusyButton from '@/app/(app)/projects/[id]/BusyButton';
-import { sayReopened } from '@/app/(app)/projects/[id]/taskEvents';
+import { sayReopened, sayStatusChanged } from '@/app/(app)/projects/[id]/taskEvents';
 import { useTaskUndo } from '@/app/(app)/projects/[id]/TaskUndoProvider';
 import { useTaskEditor } from '@/app/(app)/projects/[id]/_board/TaskEditorProvider';
 import { footerFor, projectTaskHref } from './taskWindowView';
@@ -103,21 +106,27 @@ function TodoButton({ task, todo }) {
 
 /**
  * Mark done (with Undo in the page's toast) and Reopen, which tells the page's tick holds as that
- * Undo does: a card ticked a moment ago is open again at once, not after its hold ends.
+ * Undo does: a card ticked a moment ago is open again at once, not after its hold ends. Mark
+ * complete (a Reported done task) is the same request with its own toast.
  */
 function useStatus(task) {
   const router = useRouter();
   const toast = useToast();
   const offerUndo = useTaskUndo();
   const [busy, startTransition] = useTransition();
+  const reported = task.workStatus?.status === 'done';
 
   function change(status) {
     startTransition(async () => {
       try {
         await api.post(`/api/project-tasks/${task.id}/status`, { status });
         forgetTaskDetails(task.id);
-        if (status === 'done') offerUndo?.({ taskId: task.id });
-        else {
+        if (status === 'done') {
+          sayStatusChanged(task.id); // My tasks crossfades the counts of the refresh
+          offerUndo?.(
+            reported ? { taskId: task.id, title: 'Marked complete.' } : { taskId: task.id },
+          );
+        } else {
           sayReopened(task.id);
           toast({ title: 'Reopened.' });
         }
@@ -127,15 +136,15 @@ function useStatus(task) {
       }
     });
   }
-  return [busy, change];
+  return [busy, change, reported];
 }
 
 /**
- * Mark done, or the green Done tag (not in My tasks) and Reopen; the one drawn after a press takes
- * the focus.
+ * Mark done ("Mark complete" on a Reported done task), or the green Completed tag (not in My
+ * tasks) and Reopen; the one drawn after a press takes the focus.
  */
 function StatusButtons({ task, done, doneTag = true }) {
-  const [busy, change] = useStatus(task);
+  const [busy, change, reported] = useStatus(task);
   const swapRef = useFocusOnSwap(done);
   if (!done) {
     return (
@@ -146,7 +155,7 @@ function StatusButtons({ task, done, doneTag = true }) {
         icon={checkIcon}
         onClick={() => change('done')}
       >
-        Mark done
+        {reported ? 'Mark complete' : 'Mark done'}
       </BusyButton>
     );
   }
@@ -154,8 +163,8 @@ function StatusButtons({ task, done, doneTag = true }) {
     <>
       {doneTag ? (
         <Tag tone="green" size="md" className={styles.doneTag}>
-          {checkIcon}
-          Done
+          <Check size={14} strokeWidth={2.4} aria-hidden="true" />
+          Completed
         </Tag>
       ) : null}
       <BusyButton ref={swapRef} variant="secondary" busy={busy} onClick={() => change('open')}>

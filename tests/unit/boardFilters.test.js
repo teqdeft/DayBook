@@ -1,9 +1,10 @@
 // The board's filters (CONTRACT 28, Board toolbar, filters, faces, Mine and search; boardFilters.js):
 // the search ("#9", "9", "pay", "404" in a title, case and accents), Critical, With files, Overdue
-// (the company's today), Blocked, Show done (no fading and no line on its own; it counts in the
-// badge), Mine, one face, Anyone, and their combination; the counts (open tasks only); the line
-// under the toolbar; the faces in order (the PM first, then A to Z, at most 5 then "+n", Anyone
-// apart); open cards faded on the Board, done cards never; rows hidden in the Table; `?show=`.
+// (the company's today), Blocked (the work status, CONTRACT 29), Show done (no fading and no line
+// on its own; it counts in the badge), Mine, one face, Anyone, and their combination; the counts
+// (open tasks only); the line under the toolbar; the faces in order (the PM first, then A to Z, at
+// most 5 then "+n", Anyone apart); open cards faded on the Board, done cards never; rows hidden in
+// the Table; `?show=`.
 import { describe, expect, it } from 'vitest';
 import {
   ANYONE,
@@ -36,7 +37,7 @@ const task = (id, more = {}) => ({
   phase: 'development',
   dueDate: null,
   assignee: null,
-  statusChip: null,
+  workStatus: null,
   files: { count: 0, chips: [] },
   fileCount: 0,
   ...more,
@@ -50,13 +51,13 @@ const TASKS = [
     priority: 'p1',
     assignee: SIMRAN,
     ...withFiles(3),
-    statusChip: { status: 'in_progress', workDate: '2026-11-23' },
+    workStatus: { status: 'in_progress', source: 'report', on: '2026-11-23', byId: 11 },
   }),
   task(41, { title: 'Fix the 404 page', assignee: RIYA, dueDate: TODAY }),
   task(88, {
     title: 'Café menu',
     priority: 'p1',
-    statusChip: { status: 'blocked', workDate: '2026-11-19' },
+    workStatus: { status: 'blocked', source: 'hand', on: '2026-11-19', byId: 7, byName: 'Riya' },
   }),
   task(12, {
     title: 'Old done one',
@@ -100,6 +101,12 @@ describe('the menu items, Mine and the faces', () => {
     expect(matching(on({ files: true }))).toEqual([8, 12]);
     expect(matching(on({ overdue: true }))).toEqual([9]);
     expect(matching(on({ blocked: true }))).toEqual([88]);
+    // Blocked is the work status alone (CONTRACT 29): a done task never counts, whatever it read.
+    const doneBlocked = task(5, { status: 'done', workStatus: { status: 'blocked', on: TODAY } });
+    expect(matches(doneBlocked, on({ blocked: true, showDone: true }), 7, TODAY)).toBe(false);
+    expect(matches(task(6, { statusChip: { status: 'blocked' } }), on({ blocked: true }))).toBe(
+      false,
+    );
   });
 
   it("keeps the viewer's own tasks with Mine, one person's with a face, Anyone's", () => {

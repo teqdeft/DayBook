@@ -188,7 +188,8 @@ export function filesPart({ mode, task, canAttach = false, isHidden, isLinkHidde
  * The footer: `manage` (Delete, Edit, Mark done or Done and Reopen) for the project's PM and Admins
  * on a project page with the task editor; `today` (Open project, and the to-do button); `member`
  * (the to-do button while today's to-do takes lines); `mine` (Open project, and Mark done or
- * Reopen when the viewer manages that task's project); nothing for another PM.
+ * Reopen when the viewer manages that task's project and it isn't Completed); nothing for another
+ * PM.
  * @param {{ mode: string, task: object, hasEditor?: boolean, hasTodo?: boolean,
  *   todoOpen?: boolean }} args hasTodo: Today's to-do card is there (the person has
  *   `report.self`); todoOpen: on the member's project page, the person has `report.self` and
@@ -204,8 +205,11 @@ export function footerFor({ mode, task, hasEditor = false, hasTodo = false, todo
     const manages = Boolean(task?.canManage) && hasEditor;
     return { kind: manages ? 'manage' : 'none', done, todo: false, status: manages };
   }
-  if (shown === 'mine')
-    return { kind: 'mine', done, todo: false, status: Boolean(task?.canManage) };
+  if (shown === 'mine') {
+    // A Completed project's task: only "Open project" (CONTRACT 29).
+    const status = Boolean(task?.canManage) && task?.project?.status !== 'completed';
+    return { kind: 'mine', done, todo: false, status };
+  }
   if (shown === 'today') return { kind: 'today', done, todo: hasTodo && !done, status: false };
   if (shown === 'member') {
     return { kind: 'member', done, todo: Boolean(todoOpen) && !done, status: false };

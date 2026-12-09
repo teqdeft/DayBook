@@ -6,7 +6,9 @@
 // code, as `scratch/fnlen` did in review: every line from a function's first to its last. From
 // 1.13 (CONTRACT 28) the folders are measured with everything under them (`_board/table/**`
 // too), plus the motion library and the My tasks page, and the files pieces that 1.13 added or
-// split (the picker, the linked chip, the Files tab's state, the files stylesheets).
+// split (the picker, the linked chip, the Files tab's state, the files stylesheets). From 1.14
+// (CONTRACT 29, Size caps) the code it grew outside those folders: Today's Priority tasks card
+// (its Status column took `baseColumns` to 57 lines) and the box behind every tick.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { Linter } from 'eslint';
@@ -147,6 +149,20 @@ describe("the project page's skeleton styles", () => {
     const hours = withoutComments(text(`${PAGE}/loadingHours.module.css`));
     expect(hours).toContain('.tableRow > :nth-child(n + 4):not(:last-child)');
     expect(hours).not.toMatch(/\.cell\b/);
+  });
+});
+
+describe("the 1.14 code outside the folders: Today's Priority tasks card and the tick's box", () => {
+  const code = [
+    `${TODAY}/PriorityCard.jsx`,
+    `${TODAY}/priorityRows.js`,
+    `${PAGE}/TaskCheck.jsx`,
+    `${PAGE}/TaskUndoProvider.jsx`,
+  ];
+
+  it('keeps every function to 50 lines and every file to 300', () => {
+    expect(code.filter((file) => text(file) === '')).toEqual([]);
+    expect(code.flatMap(sizeProblems)).toEqual([]);
   });
 });
 

@@ -4,7 +4,9 @@
 // the task window. CONTRACT 28: linked project files count too (an Everyone file, and a
 // managers-only file after the share confirm), each on its own and Anyone tasks only, never on
 // someone else's task; an unlinked file stops counting at once. Before migration 019 the page
-// still loads and every count reads as 0 (`countsForTasks` gives {}).
+// still loads and every count reads as 0 (`countsForTasks` gives {}). CONTRACT 29: the files and
+// the work status are read together (priorityRows.js); a row without a report line reads Pending,
+// with or without the files tables (todayWorkStatus.test.js has the rest).
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { db } from '@/lib/db';
 import { setNowForTests } from '@/lib/time';
@@ -69,6 +71,11 @@ describe("Today's priority rows", () => {
     });
     expect(priority.today).toBe('2026-11-23');
     expect(priority.rows.find((row) => row.id === empty.id)).toMatchObject({ fileCount: 0 });
+    expect(priority.rows.map((row) => row.workStatus?.status)).toEqual([
+      'pending',
+      'pending',
+      'pending',
+    ]);
   });
 
   it("count another member's view of the same Anyone task, never someone else's task", async () => {
@@ -114,6 +121,7 @@ describe("Today's priority rows", () => {
       'SEO meta tags': 0,
       'Product image zoom': 0,
     });
+    expect(priority.rows.every((row) => row.workStatus?.status === 'pending')).toBe(true);
     await db.migrate.latest();
   });
 });

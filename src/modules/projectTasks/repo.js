@@ -42,17 +42,16 @@ const PERSON_COLUMNS = [
   'u.tracksAttendance',
 ];
 
-// Whether the assignee is still on the project's team: a member, its PM, or an Admin (who may
-// take a task on any project without being a member, CONTRACT 28). A removed member keeps their
-// tasks and reads 0 ("Not on the project"); a deactivated Admin still reads 1 (the card says
-// "Deactivated" from the status).
+// Whether the assignee is still on the project's team: a member, its PM (the pm_id with the role
+// PM, CONTRACT 29), or an Admin (who may take a task on any project without being a member,
+// CONTRACT 28). A removed member, or a pm_id holder now employee or HR who isn't a member, reads 0
+// ("Not on the project"); a deactivated Admin still reads 1 ("Deactivated" from the status).
 const ASSIGNEE_IS_MEMBER =
   'CASE WHEN pt.assignee_id IS NULL THEN 1 WHEN EXISTS (SELECT 1 FROM project_members m ' +
   'WHERE m.project_id = pt.project_id AND m.user_id = pt.assignee_id) THEN 1 ' +
-  'WHEN EXISTS (SELECT 1 FROM projects pm WHERE pm.id = pt.project_id ' +
-  'AND pm.pm_id = pt.assignee_id) THEN 1 ' +
-  "WHEN EXISTS (SELECT 1 FROM users au WHERE au.id = pt.assignee_id AND au.role = 'admin') " +
-  'THEN 1 ELSE 0 END AS assignee_is_member';
+  "WHEN EXISTS (SELECT 1 FROM users au WHERE au.id = pt.assignee_id AND (au.role = 'admin' OR " +
+  "(au.role = 'pm' AND EXISTS (SELECT 1 FROM projects pm WHERE pm.id = pt.project_id " +
+  'AND pm.pm_id = au.id)))) THEN 1 ELSE 0 END AS assignee_is_member';
 
 // P1, P2, P3 (the enum's order), then oldest first.
 export const ORDER = [
@@ -81,17 +80,22 @@ export function withPlanColumns(query) {
 /**
  * Open tasks on active projects for Today (CONTRACT 28, Today): on a project the user is a member
  * of, the ones for them or for anyone; and the ones they took on a project they manage without
- * being a member (its PM, or an Admin; the role is read here, so an id is enough).
+ * being a member (an Admin, or its PM: the pm_id with the role PM, CONTRACT 29, so a holder now
+ * employee or HR counts only as a member). The role is read here, so an id is enough.
  */
 function openForUser(trx, userId) {
   const memberRow = trx('projectMembers as m')
     .select(trx.raw('1'))
     .whereRaw('m.project_id = pt.project_id')
     .where('m.userId', userId);
-  const isAdmin = trx('users as me')
+  const manages = trx('users as me')
     .select(trx.raw('1'))
     .where('me.id', userId)
-    .where('me.role', 'admin');
+    .where((role) =>
+      role
+        .where('me.role', 'admin')
+        .orWhere((pm) => pm.where('me.role', 'pm').whereRaw('p.pm_id = me.id')),
+    );
   return trx('projectTasks as pt')
     .join('projects as p', 'p.id', 'pt.projectId')
     .where('pt.status', 'open')
@@ -103,11 +107,7 @@ function openForUser(trx, userId) {
             .whereExists(memberRow)
             .where((who) => who.whereNull('pt.assigneeId').orWhere('pt.assigneeId', userId)),
         )
-        .orWhere((taken) =>
-          taken
-            .where('pt.assigneeId', userId)
-            .where((manages) => manages.where('p.pmId', userId).orWhereExists(isAdmin)),
-        ),
+        .orWhere((taken) => taken.where('pt.assigneeId', userId).whereExists(manages)),
     );
 }
 

@@ -1,14 +1,51 @@
-/* The My tasks home card (CONTRACT 28, My tasks: sidebar, page and home cards), as the prototype's
-   /team and /overview draw it: the heading with the muted "8 open", the sub line, one list under a
-   1 px line with the group headings ("Overdue" in red), and the foot with "2 more" and the link.
-   The rows are MyTaskRow.module.css. */
+/* The My tasks home card (CONTRACT 29, Home cards), as the prototype's /team and /overview draw
+   it: the heading with the muted "8 open", the sub line and, at the right, "Reported done (2)"
+   (under the title on a phone), one list under a 1 px line with the group headings ("Overdue" in
+   red), and the foot with "2 more" and the link. The rows are MyTaskRow.module.css. */
 
 .card {
   overflow: hidden;
 }
 
 .head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 16px;
   padding: 18px 20px 14px;
+}
+
+.heading {
+  min-width: 0;
+}
+
+/* "Reported done (2)": a small text link with a marigold dot */
+.reported {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  border-radius: 4px;
+  color: var(--primary-text);
+  font-size: var(--text-small);
+  font-weight: 500;
+  line-height: 18px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.reported:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--marigold);
 }
 
 .title {
@@ -106,6 +143,14 @@
 
   .foot {
     padding: 12px 16px;
+  }
+
+  .heading {
+    flex: 1 1 100%;
+  }
+
+  .reported {
+    min-height: 44px;
   }
 
   /* A 44 px target for the link */

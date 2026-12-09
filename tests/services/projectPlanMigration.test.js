@@ -282,8 +282,10 @@ describe('the migration', () => {
     expect(await db.schema.hasColumn('project_tasks', 'due_date')).toBe(true);
     expect(await db.schema.hasColumn('project_documents', 'visibility')).toBe(true);
     expect(await hasTable('project_files')).toBe(true);
+    // 015's own key (021 adds two more keys ending in done_at, CONTRACT 29).
     const [rows] = await db.raw(
-      "SHOW INDEX FROM project_tasks WHERE Column_name = 'done_at' AND Seq_in_index = 3",
+      'SHOW INDEX FROM project_tasks WHERE Key_name = ? AND Column_name = ? AND Seq_in_index = 3',
+      ['project_tasks_project_id_status_done_at_index', 'done_at'],
     );
     expect(rows).toHaveLength(1);
   });

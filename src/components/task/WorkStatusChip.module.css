@@ -1,0 +1,14 @@
+/* The Completed chip: the check sits close to its word (my-tasks-prototype .st-done). `span` keeps
+   these above the Tag's own size class, whichever loads first. */
+span.completed {
+  gap: 4px;
+  padding-left: 6px;
+}
+
+/* Pending as muted text in rows and the Table (my-tasks-prototype .st-pend). */
+.pending {
+  font-size: var(--text-small);
+  line-height: 18px;
+  color: var(--muted);
+  white-space: nowrap;
+}

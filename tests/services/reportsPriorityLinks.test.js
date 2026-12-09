@@ -35,11 +35,14 @@ vi.mock('@/modules/attendance', async () => ({
   attendance: (await import('./reportsTestKit.js')).fakeAttendance,
 }));
 // The projectTasks service's findByIds (what reports checks links with), answered from the
-// database inside the caller's transaction.
+// database inside the caller's transaction; the reported-done hook of a submit (CONTRACT 29) does
+// nothing here (reportedDone.test.js has its cases).
 vi.mock('@/modules/projectTasks', async () => {
   const { db: database } = await import('@/lib/db');
   return {
     projectTasks: {
+      watchReportedDone: async () => ({ ids: [] }),
+      sendReportedDone: async () => 0,
       async findByIds(ids, { trx = database, lock = false } = {}) {
         const query = trx('projectTasks').whereIn('id', ids);
         const rows = await (lock ? query.forShare() : query);

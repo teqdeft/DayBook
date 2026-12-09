@@ -138,7 +138,7 @@ th[aria-sort] .sort {
   text-underline-offset: 3px;
 }
 
-/* the newest report line under an open task's title */
+/* the work status and its day under an open task's title (CONTRACT 29), in its tone */
 .line {
   display: block;
   font-size: var(--text-small);
@@ -153,8 +153,8 @@ th[aria-sort] .sort {
   color: var(--red-text);
 }
 
-.green {
-  color: var(--green-text);
+.marigold {
+  color: var(--marigold-text);
 }
 
 /* ---------- group rows ---------- */
