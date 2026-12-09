@@ -132,13 +132,19 @@ function sameFields(row, fields) {
 
 /**
  * Writes one task line: updates a stored line the save keeps (only when something changed; its
- * carried_from_task_id never changes), otherwise inserts it, linked to the open task it was added
- * from when that link passed resolveCarried (CONTRACT 24).
+ * carried_from_task_id never changes, and its updated_at only with its status or link, CONTRACT
+ * 29), otherwise inserts it, linked to the open task it was added from when that link passed
+ * resolveCarried (CONTRACT 24).
  * @returns {Promise<number>} the line's id
  */
 async function writeTask({ task, fields, report, taskById, keptTasks, carried, at }, trx) {
   if (task.id && taskById.has(task.id) && !keptTasks.has(task.id)) {
-    if (!sameFields(taskById.get(task.id), fields)) await repo.updateTask(task.id, fields, trx);
+    const stored = taskById.get(task.id);
+    if (sameFields(stored, fields)) return task.id;
+    // The line time (CONTRACT 29): updated_at moves only when the status or the link changes.
+    const same = stored.status === fields.status && stored.projectTaskId === fields.projectTaskId;
+    const changes = same ? { ...fields, updatedAt: trx.raw('`updated_at`') } : fields;
+    await repo.updateTask(task.id, changes, trx);
     return task.id;
   }
   return repo.insertTask(

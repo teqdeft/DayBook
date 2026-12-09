@@ -3,7 +3,9 @@
 // Reopen project instead of Add task, and the columns have no "+", no "+ Add task" and the
 // completed sentence. Reopen project asks first; then "Project reopened." and Add task is there
 // with the focus; Undo makes the project Completed again. Vishal Saini, a member, sees the note
-// without the Reopen part, and no Reopen project.
+// without the Reopen part, and no Reopen project. CONTRACT 29 (1.14): the band shows the
+// deadline with no "Add deadline" or "Change deadline" while the project is Completed; Reopen
+// project brings the button back and Undo takes it away again.
 //
 // Undo puts the project back as the demo has it. Every /api/ai/** request is answered in the
 // browser (support/projectPlan.js).
@@ -32,6 +34,8 @@ async function openAs(signInAs, person) {
 }
 
 const tools = (page) => page.getByRole('group', { name: 'Task tools' });
+/** The band's "Add deadline" or "Change deadline" (CONTRACT 28; none on a Completed project). */
+const deadlineButton = (page) => page.getByRole('button', { name: /^(Add|Change) deadline$/ });
 const statusPatched = (page, status) =>
   page.waitForResponse(
     (response) =>
@@ -53,6 +57,8 @@ test('the PM: the note, no way to add, then Reopen project and Undo', async ({ s
       .getByRole('region', { name: 'Development', exact: true })
       .getByText('No tasks here. This project is completed.'),
   ).toBeVisible();
+  await expect(page.getByText('No deadline', { exact: true }).first()).toBeVisible();
+  await expect(deadlineButton(page)).toHaveCount(0);
 
   const reopen = tools(page).getByRole('button', { name: 'Reopen project' });
   await reopen.click();
@@ -72,12 +78,14 @@ test('the PM: the note, no way to add, then Reopen project and Undo', async ({ s
   await expect(add).toBeFocused();
   await expect(page.getByText(NOTE)).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Add task to Development' })).toBeVisible();
+  await expect(deadlineButton(page)).toBeVisible();
 
   const completed = statusPatched(page, 'completed');
   await toast.getByRole('button', { name: 'Undo' }).click();
   expect((await completed).status()).toBe(200);
   await expect(page.getByText(NOTE + REOPEN_HINT, { exact: true })).toBeVisible();
   await expect(tools(page).getByRole('button', { name: 'Reopen project' })).toBeFocused();
+  await expect(deadlineButton(page)).toHaveCount(0);
 
   await open(page, `/projects/${projectId}`);
   await expect(page.getByRole('heading', { level: 1 })).toContainText('Completed');

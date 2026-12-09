@@ -2,7 +2,7 @@
 // line's `timerNote` (report_tasks.timer_note, migration 014) is saved by autosave and submit,
 // returned by the report view, kept while the page sends it back, changed or cleared when it sends
 // something else, and copied to a line carried from a suggestion (CONTRACT 24). Slack and the
-// revision snapshot don't carry it.
+// revision snapshot don't carry it. Rewording a line keeps its updated_at (CONTRACT 29).
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db, parseJson } from '@/lib/db';
 import { setNowForTests } from '@/lib/time';
@@ -137,6 +137,8 @@ describe('a task line keeps the timer note it was filled from', () => {
       ['Standup', null],
     ]);
     expect(reworded.entries[0].tasks[0].id).toBe(before.id);
+    // New words with the same status and link keep the line's time (CONTRACT 29, line time).
+    expect((await storedTasks(saved.id))[0].updatedAt).toEqual(before.updatedAt);
 
     // The same rows again: sameFields sees the stored note, so nothing is updated.
     setNowForTests('2026-09-29T06:00:00Z');

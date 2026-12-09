@@ -98,11 +98,6 @@ button.face:focus-visible .chevron {
   color: var(--ink);
 }
 
-.todo {
-  font-size: var(--text-small);
-  color: var(--muted);
-}
-
 .clip,
 .time {
   display: inline-flex;

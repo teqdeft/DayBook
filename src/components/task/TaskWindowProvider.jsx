@@ -5,8 +5,11 @@
 // animates), and closing that window takes the parameter away with router.replace (no history
 // entry). There it also holds the file X's Undo toast ("File removed.", "Removed from this task.
 // It stays in Files."), so a closed window never cuts it short. Today's Priority card mounts it in
-// `today` mode, with its to-do card's "Add to to-do"; My tasks in `mine` mode. A closed window
-// stays drawn while its exit plays.
+// `today` mode, with its to-do card's "Add to to-do"; My tasks in `mine` mode, where `deepLink`
+// (CONTRACT 29) opens the task `?task=` names the same way (the reported-done notice's link) and
+// closing it drops the parameter with history.replaceState, keeping every other key; focus then
+// goes to that task's title when it is listed (`data-task-title`), else to the selected tab. A
+// closed window stays drawn while its exit plays.
 import { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useFileRemoval } from '@/components/files/useFileRemoval';
@@ -110,15 +113,78 @@ function ProjectWindows({ windowProps, children }) {
   );
 }
 
-/** Anywhere else (Today): rows and buttons only. */
-function PlainWindows({ windowProps, children }) {
+/** Drawn now (not under a `display: none` table or list). */
+const isShown = (el) => Boolean(el?.isConnected) && el.getClientRects().length > 0;
+
+/**
+ * Where focus goes when a window opened by `?task=` closes (CONTRACT 29, Look and accessibility):
+ * the task's title when it is listed (`data-task-title="<id>"`), else the selected tab.
+ */
+export function linkedReturn(taskId) {
+  const titles = document.querySelectorAll(`[data-task-title="${Number(taskId)}"]`);
+  const tabs = document.querySelectorAll('[role="tab"][aria-selected="true"]');
+  return [...titles].find(isShown) ?? [...tabs].find(isShown) ?? null;
+}
+
+/**
+ * The task `?task=` names on a page without a project (`deepLink`), until its window is closed by
+ * hand; `dismiss` drops the parameter with history.replaceState (no server round trip), keeping
+ * every other key as the address has it then.
+ */
+function useLinkedTask() {
+  const pathname = usePathname();
+  const params = useSearchParams();
+  const asked = taskIdOf(params?.get('task'));
+  const [dismissed, setDismissed] = useState(null);
+  if (dismissed !== null && asked !== dismissed) setDismissed(null);
+  const fromLink = asked && asked !== dismissed ? asked : null;
+  const dismiss = useCallback(() => {
+    if (!fromLink) return;
+    setDismissed(fromLink);
+    const now = new URLSearchParams(window.location.search);
+    window.history.replaceState(null, '', withoutTask(pathname, now));
+  }, [fromLink, pathname]);
+  return [fromLink, dismiss];
+}
+
+const noDismiss = () => {};
+
+/**
+ * Anywhere else (Today, My tasks): rows and buttons, and with `fromLink` the task `?task=` names
+ * (LinkedWindows); `dismiss` drops it when that window closes.
+ */
+function PlainWindows({ windowProps, fromLink = null, dismiss = noDismiss, children }) {
   const [opened, open, setOpened] = useOpened();
-  const close = useCallback(() => setOpened(null), [setOpened]);
+  const shown =
+    opened ??
+    (fromLink
+      ? {
+          taskId: fromLink,
+          origin: null,
+          returnFocus: () => linkedReturn(fromLink),
+          key: `link:${fromLink}`,
+          instant: true,
+        }
+      : null);
+  const close = useCallback(() => {
+    if (opened) setOpened(null);
+    else dismiss();
+  }, [opened, setOpened, dismiss]);
   const value = useMemo(() => ({ open, close }), [open, close]);
   return (
-    <Provider value={value} shown={opened} close={close} windowProps={windowProps}>
+    <Provider value={value} shown={shown} close={close} windowProps={windowProps}>
       {children}
     </Provider>
+  );
+}
+
+/** `deepLink` (My tasks): PlainWindows with the task `?task=` names (only these read the URL). */
+function LinkedWindows({ windowProps, children }) {
+  const [fromLink, dismiss] = useLinkedTask();
+  return (
+    <PlainWindows windowProps={windowProps} fromLink={fromLink} dismiss={dismiss}>
+      {children}
+    </PlainWindows>
   );
 }
 
@@ -126,14 +192,15 @@ function PlainWindows({ windowProps, children }) {
  * @param {{ mode: 'manage' | 'team' | 'member' | 'today' | 'mine', projectId?: number,
  *   currentPhase?: string | null, today?: string,
  *   todo?: { has: (taskId: number) => boolean, add: (task: object) => void } | null,
- *   todoOpen?: boolean, viewerId?: number | null,
+ *   todoOpen?: boolean, viewerId?: number | null, deepLink?: boolean,
  *   children: import('react').ReactNode }} props viewerId: the signed-in person, for "(you)"
  *   and Assign to me (managers fall back to the task editor's); projectId: the page's
  *   project (a task of another project shows the window's error state; reads `?task=`);
  *   currentPhase: the project's phase, for the header's "Current" tag; today: the company's date
  *   for the due tag and the report line (the browser's date when left out); todo: Today's to-do
  *   card, for "Add to to-do" and "In to-do" in `today` mode; todoOpen: in `member` mode, "Add to
- *   to-do" shows only while today's to-do takes lines (`head.todoOpen`)
+ *   to-do" shows only while today's to-do takes lines (`head.todoOpen`); deepLink: without a
+ *   project, open the task `?task=` names (instantly) and drop the parameter on close (My tasks)
  */
 export function TaskWindowProvider({
   mode,
@@ -143,6 +210,7 @@ export function TaskWindowProvider({
   todo,
   todoOpen = false,
   viewerId = null,
+  deepLink = false,
   children,
 }) {
   const windowProps = {
@@ -155,6 +223,7 @@ export function TaskWindowProvider({
     viewerId: viewerId ?? null,
   };
   if (projectId) return <ProjectWindows windowProps={windowProps}>{children}</ProjectWindows>;
+  if (deepLink) return <LinkedWindows windowProps={windowProps}>{children}</LinkedWindows>;
   return <PlainWindows windowProps={windowProps}>{children}</PlainWindows>;
 }
 

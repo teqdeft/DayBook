@@ -1,10 +1,13 @@
 // What the Table view of the Board tab shows (CONTRACT 28, Table and bulk bar): its columns for
 // each viewer, the rows grouped by phase as the board's columns are (or listed flat while a header
-// sorts them), every sort and its reverse, the words of the Status column and of the line under a
-// title, and the empty row. The rows are the board's own tasks (`board.columns`), so a filter, the
-// persons on their way and a ticked task still leaving show the same here as on the Board. Pure
-// and safe in the browser: dates are 'YYYY-MM-DD' in the company time zone.
-import { formatDayShort } from '@/lib/time';
+// sorts them), every sort and its reverse, the words of the line under a title, and the empty row.
+// The rows are the board's own tasks (`board.columns`), so a filter, the persons on their way and
+// a ticked task still leaving show the same here as on the Board. Since 1.14 the Status column and
+// the line under a title are the task's work status (CONTRACT 29: "Pending", "In progress",
+// "Blocked", "Reported done", "Completed"): the column draws WorkStatusChip (TableParts, StackList),
+// its sort is `rankOf`. Pure and safe in the browser: dates are 'YYYY-MM-DD' in the company time
+// zone.
+import { rankOf, statusLine } from '@/components/task/workStatusLook';
 import { phaseIndex, phaseLabel } from '@/modules/projectPlan/phases';
 import { NO_PHASE, NO_PHASE_LABEL } from '../../phasesView';
 import { columnOf } from '../bandView';
@@ -37,16 +40,10 @@ export const filesOf = (task) => Math.max(0, Number(task?.files?.count ?? task?.
 const minutesOf = (task) => Math.max(0, Number(task?.minutes) || 0);
 
 /**
- * Where a task stands in the Status column's order: Blocked, In progress, To do, a Done line,
- * then done tasks.
+ * Where a task stands in the Status column's order (CONTRACT 29): Blocked, In progress, Pending,
+ * Reported done, then Completed.
  */
-export function statusRank(task) {
-  if (task.status === 'done') return 4;
-  const line = task.statusChip?.status;
-  if (line === 'blocked') return 0;
-  if (line === 'in_progress') return 1;
-  return line === 'done' ? 3 : 2;
-}
+export const statusRank = (task) => rankOf(task);
 
 /**
  * Every sort: `first` is the first click's direction (`aria-sort`), `compare` that order, and
@@ -206,35 +203,15 @@ export function emptyText({ rows, filtering, access, total }) {
   return access === 'member' ? 'Nothing for you on this project yet.' : 'No tasks yet.';
 }
 
-const LINE_WORDS = {
-  in_progress: { text: 'In progress', tone: 'primary' },
-  blocked: { text: 'Blocked', tone: 'red' },
-  done: { text: 'Done', tone: 'green' },
-};
-
 /**
- * The Status column: "Done" for a done task, the status chip of the newest report line the viewer
- * may see, else the muted "To do".
- * @returns {{ text: string, tone: 'primary' | 'red' | 'green' | null, date: string | null }}
+ * The 13 px line under an open task's title: its work status and day, "Blocked · Thu, 19 Nov"
+ * (red), "In progress · Mon, 23 Nov" (primary), "Reported done · Fri, 20 Nov" (marigold); null
+ * on a done task, for Pending, or without a day the viewer may see.
+ * @returns {{ text: string, tone: 'primary' | 'red' | 'marigold' } | null}
  */
-export function statusText(task) {
-  if (task.status === 'done') return { text: 'Done', tone: 'green', date: null };
-  const words = LINE_WORDS[task.statusChip?.status];
-  if (!words) return { text: 'To do', tone: null, date: null };
-  const date = task.statusChip.workDate ? formatDayShort(task.statusChip.workDate) : null;
-  return { ...words, date };
-}
-
-/**
- * The 13 px line under an open task's title: "Blocked · Thu, 19 Nov" (red), "In progress · Mon,
- * 23 Nov" (primary), "Done · Fri, 20 Nov" (green); null on a done task or without a line.
- * @returns {{ text: string, tone: 'primary' | 'red' | 'green' } | null}
- */
-export function rowLine(task) {
-  const chip = task.statusChip;
-  if (task.status === 'done' || !chip?.workDate) return null;
-  const words = LINE_WORDS[chip.status] ?? LINE_WORDS.in_progress;
-  return { text: `${words.text} · ${formatDayShort(chip.workDate)}`, tone: words.tone };
+export function rowLine(task, today) {
+  const line = statusLine(task, today);
+  return line ? { text: line.text, tone: line.tone } : null;
 }
 
 /** The Phase column's words: the phase's name, or "No phase yet". */

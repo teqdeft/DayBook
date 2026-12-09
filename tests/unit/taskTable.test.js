@@ -2,8 +2,8 @@
 // react-dom/server: "Tasks of acme-store"; the columns per viewer (select boxes and ticks only for
 // the project's PM and Admins, Time only in the PM view, Phase only while sorted); `aria-sort` only
 // on the sorted header, with its chevron; done rows' boxes disabled; the group rows ("Current",
-// "5 open", "+ Add task" with the hidden " to Testing", none on a done phase); "To do" and the
-// report line; the person as a button for managers, a face for another PM, "For you" / "Anyone"
+// "5 open", "+ Add task" with the hidden " to Testing", none on a done phase); the Status column's
+// work status (CONTRACT 29: muted "Pending", "Completed", the chips) and its line under the title; the person as a button for managers, a face for another PM, "For you" / "Anyone"
 // for a member; the data attributes the motion reads; the empty row; the phone's stacked list; the
 // bulk bar region and its buttons; "Group by phase again" under the toolbar while sorted. The
 // browser path is tests/e2e/board-table.spec.js (F) and the review's screenshots in a copy.
@@ -57,7 +57,7 @@ const task = (id, title, extra = {}) => ({
   phase: 'development',
   dueDate: '2026-11-27',
   assignee: null,
-  statusChip: null,
+  workStatus: null,
   files: { count: 0, chips: [] },
   minutes: 0,
   ...extra,
@@ -65,13 +65,13 @@ const task = (id, title, extra = {}) => ({
 const CHECKOUT = task(8, 'Checkout fix before client demo', {
   priority: 'p1',
   assignee: SIMRAN,
-  statusChip: { status: 'in_progress', workDate: '2026-11-23' },
+  workStatus: { status: 'in_progress', source: 'report', on: '2026-11-23', byId: 5 },
   files: { count: 4, chips: [] },
   minutes: 340,
 });
 const PAYMENT = task(9, 'Payment settings page', {
   assignee: KAVYA,
-  statusChip: { status: 'blocked', workDate: '2026-11-19' },
+  workStatus: { status: 'blocked', source: 'hand', on: '2026-11-19', byId: 3, byName: 'Riya' },
 });
 const ZOOM = task(10, 'Product image zoom', { status: 'done' });
 const ORDERS = task(41, 'Check the order emails', { phase: 'testing' });
@@ -193,7 +193,7 @@ describe('the Table for the project’s PM and Admins', () => {
     expect(html('manage', { status: 'completed' })).not.toContain('Add task');
   });
 
-  it('writes the person as a button, the report line, the status and "To do"', () => {
+  it('writes the person as a button, the work status line, the status and "Pending"', () => {
     const table = tablePart(html('manage'));
     expect(table).toContain('aria-label="Assigned to Simran Kaur. Change person"');
     expect(table).toContain('aria-label="Assigned to anyone on the project. Change person"');
@@ -202,7 +202,8 @@ describe('the Table for the project’s PM and Admins', () => {
     expect(table).toContain('In progress · Mon, 23 Nov');
     expect(table).toContain('Blocked · Thu, 19 Nov');
     expect(table).toMatch(/title="Thu, 19 Nov"[^>]*>Blocked<span class="visually-hidden">, Thu/);
-    expect(table).toContain('>To do<');
+    expect(table).toMatch(/class="_pending_[^"]*">Pending</);
+    expect(table).not.toContain('To do');
     expect(table).toContain('<span class="visually-hidden">4 files</span>');
     expect(table).toContain('5h 40m');
   });
@@ -247,7 +248,30 @@ describe('the phone’s stacked list', () => {
     expect(stack).toContain('#8');
     expect(stack).toContain('Assigned to Simran Kaur. Change person');
     expect(stack).not.toContain('Done: ');
-    expect(stack).not.toContain('In progress · Mon');
+    // CONTRACT 29 (the prototype's phone cards): the chip, muted Pending, and the line.
+    expect(stack).toContain('In progress · Mon, 23 Nov');
+    expect(stack).toMatch(/class="_pending_[^"]*">Pending</);
+  });
+
+  it('says "Completed" (green, with its check) for a done row and draws no line under it', () => {
+    const filters = { matches: () => true, any: false, showDone: true, state: {}, clear() {} };
+    const done = { ...PAYMENT, status: 'done' };
+    const columns = [column('development', 'Development', { open: [CHECKOUT], done: [done] })];
+    const table = tablePart(html('manage', { filters, columns }));
+    expect(table).toMatch(/lucide-check[^"]*"[^>]*>(?:(?!<\/svg>).)*<\/svg>Completed</);
+    expect(table).not.toContain('Blocked · Thu, 19 Nov');
+    expect(table).not.toMatch(/>Blocked</);
+  });
+
+  it('draws Reported done in marigold under the title, with its day in the chip', () => {
+    const reported = {
+      ...ORDERS,
+      workStatus: { status: 'done', source: 'report', on: '2026-11-20' },
+    };
+    const columns = [column('testing', 'Testing', { current: true, open: [reported] })];
+    const table = tablePart(html('manage', { columns }));
+    expect(table).toMatch(/class="_line_[^"]* _marigold_[^"]*">Reported done · Fri, 20 Nov</);
+    expect(table).toMatch(/title="Fri, 20 Nov"[^>]*>Reported done</);
   });
 
   it('has no boxes for a member', () => {

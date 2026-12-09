@@ -108,6 +108,8 @@ function Loaded({ task: loaded, ids, props, today, onClose }) {
             task={task}
             facts={facts}
             today={today}
+            mode={props.mode}
+            viewerId={viewerId}
             faceRef={act.faceRef}
             onPeople={act.people}
             onTake={act.take}

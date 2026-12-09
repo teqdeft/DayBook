@@ -1,7 +1,8 @@
 // What a task on the Board reads (CONTRACT 22, 27 and 28): the order of the open and done tasks, the
-// owner's away label, the latest report line and a task as the board's cards and the Table read it
-// (toBoardTask). The columns themselves are _board/boardView.js's. Pure and safe in the browser:
-// today comes in as an argument, and every date is 'YYYY-MM-DD' in the company time zone.
+// owner's away label, a report line in words and a task as the board's cards and the Table read it
+// (toBoardTask, with its work status since 1.14: CONTRACT 29). The columns themselves are
+// _board/boardView.js's. Pure and safe in the browser: today comes in as an argument, and every
+// date is 'YYYY-MM-DD' in the company time zone.
 import { formatDayShort, formatRelativeDay } from '@/lib/time';
 
 /** The key and name of the last column, for tasks without a phase (from before phases). */
@@ -11,7 +12,6 @@ export const NO_PHASE_LABEL = 'No phase yet';
 const PRIORITY_RANK = { p1: 1, p2: 2, p3: 3 };
 const NO_DATE = '9999-99-99';
 const REPORT_LABELS = { done: 'Done', in_progress: 'In progress', blocked: 'Blocked' };
-const CHIP_STATUSES = new Set(Object.keys(REPORT_LABELS));
 
 const byTitle = (a, b) => String(a.title).localeCompare(String(b.title));
 const byDue = (a, b) => (a.dueDate ?? NO_DATE).localeCompare(b.dueDate ?? NO_DATE);
@@ -71,11 +71,19 @@ function personOf(assignee, viewerId) {
   };
 }
 
-/** The status chip: the newest report line the viewer may see ('in_progress' when unknown). */
-function chipOf(line) {
-  if (!line?.workDate) return null;
-  const status = CHIP_STATUSES.has(line.status) ? line.status : 'in_progress';
-  return { status, workDate: line.workDate };
+/**
+ * The status chip's work status (CONTRACT 29): workStatusFor's view of an open task, null on a
+ * done task or without one (the chip then reads Pending).
+ */
+function workStatusOf(task, workStatus) {
+  if (task.status === 'done' || !workStatus?.status) return null;
+  return {
+    status: workStatus.status,
+    source: workStatus.source ?? 'none',
+    on: workStatus.on ?? null,
+    byId: workStatus.byId ?? null,
+    byName: workStatus.byName ?? null,
+  };
 }
 
 const count = (value) => Math.max(0, Math.trunc(Number(value)) || 0);
@@ -84,23 +92,24 @@ const count = (value) => Math.max(0, Math.trunc(Number(value)) || 0);
  * A task as the board shows it: plain values and ready-made labels (listForProject's row in, with
  * what BoardTab read per task for this viewer).
  * @param {object} task listForProject's row
- * @param {string} today the company's date
+ * @param {string} _today the company's date (kept for the callers; nothing reads it since 1.14)
  * @param {{ viewerId?: number | null, files?: { count: number, chips: object[] },
- *   line?: { status: string, workDate: string, userName?: string } | null, minutes?: number,
- *   updateCount?: number, privateLinkCount?: number }} [extras] files: chipsForTasks' entry (the
- *   files on it this viewer may see, own and linked); line: latestLinesFor's (the newest report
- *   line the viewer may see); minutes: minutesByTask's (everyone's, or only the viewer's without
- *   team.view); updateCount: updateCountsFor's; privateLinkCount: privateLinkCounts' (managers)
+ *   workStatus?: object | null, minutes?: number, updateCount?: number,
+ *   privateLinkCount?: number }} [extras] files: chipsForTasks' entry (the files on it this viewer
+ *   may see, own and linked); workStatus: workStatusFor's WorkStatusView (open tasks, cut for the
+ *   viewer); minutes: minutesByTask's (everyone's, or only the viewer's without team.view);
+ *   updateCount: updateCountsFor's; privateLinkCount: privateLinkCounts' (managers)
  * @returns {{ id, title, details, priority, status, phase, dueDate,
  *   assignee: { id, name, avatarUrl, initials, role, status, away, isViewer } | null,
- *   statusChip: { status: 'in_progress' | 'blocked' | 'done', workDate: string } | null,
- *   latest: string | null, files: { count: number, chips: object[] }, fileCount: number,
- *   minutes: number, updateCount: number, privateLinkCount: number,
- *   createdBy: { id, name } | null }} latest: 'Neha, yesterday: In progress' (the status chip's
- *   line in words); fileCount: files.count
+ *   workStatus: { status: 'pending' | 'in_progress' | 'blocked' | 'done',
+ *     source: 'none' | 'hand' | 'report', on: string | null, byId: number | null,
+ *     byName: string | null } | null, files: { count: number, chips: object[] },
+ *   fileCount: number, minutes: number, updateCount: number, privateLinkCount: number,
+ *   createdBy: { id, name } | null }} workStatus: null on a done task (its chip says Completed) or
+ *   without one (Pending); fileCount: files.count
  */
-export function toBoardTask(task, today, extras = {}) {
-  const { viewerId = null, files, line = null } = extras;
+export function toBoardTask(task, _today, extras = {}) {
+  const { viewerId = null, files } = extras;
   const fileCount = count(files?.count);
   return {
     id: task.id,
@@ -111,8 +120,7 @@ export function toBoardTask(task, today, extras = {}) {
     phase: task.phase ?? null,
     dueDate: task.dueDate ?? null,
     assignee: personOf(task.assignee, viewerId),
-    statusChip: chipOf(line),
-    latest: line ? latestReportLabel(line, today) : null,
+    workStatus: workStatusOf(task, extras.workStatus),
     files: { count: fileCount, chips: Array.isArray(files?.chips) ? files.chips : [] },
     fileCount,
     minutes: count(extras.minutes),

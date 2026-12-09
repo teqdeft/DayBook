@@ -6,9 +6,9 @@
 // imports it too, an exception to CONTRACT 2 like @/modules/reports/todoText.
 
 /**
- * Every type Daybook creates, with its level: 45 types, 19 important, 26 normal. The table in
+ * Every type Daybook creates, with its level: 46 types, 19 important, 27 normal. The table in
  * CONTRACT 26 is the contract (CONTRACT 27 adds project_task.files_added, CONTRACT 28
- * project_task.reassigned).
+ * project_task.reassigned, CONTRACT 29 project_task.reported_done).
  */
 export const ALERT_TYPES = Object.freeze({
   // Important (19)
@@ -31,7 +31,7 @@ export const ALERT_TYPES = Object.freeze({
   'timer.reminder': 'important',
   'timer.stopped_midnight': 'important',
   'system.test': 'important',
-  // Normal (26)
+  // Normal (27)
   'attendance_correction.approved': 'normal',
   'attendance_correction.rejected': 'normal',
   'attendance.self_checkout_past': 'normal',
@@ -53,6 +53,7 @@ export const ALERT_TYPES = Object.freeze({
   'project_task.changed': 'normal',
   'project_task.files_added': 'normal',
   'project_task.reassigned': 'normal',
+  'project_task.reported_done': 'normal',
   'report_edit.sent': 'normal',
   'report_edit.approved': 'normal',
   'report_edit.declined': 'normal',

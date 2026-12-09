@@ -179,7 +179,7 @@ export default function TaskCard({ task, board }) {
       onDragStart={(event) => event.preventDefault()}
       {...fileDrop?.handlers}
     >
-      <CardTop task={task} />
+      <CardTop task={task} today={board.today} />
       <CardMain task={task} board={board} manage={manage} onTick={onTick} />
       {manage ? (
         <CardActions

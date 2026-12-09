@@ -5,7 +5,6 @@
 import { db } from '@/lib/db';
 import { AppError } from '@/lib/errors';
 import { logger } from '@/lib/logger';
-import { nowDate } from '@/lib/time';
 import { projectTasks } from '@/modules/projectTasks';
 import { timers } from '@/modules/timers';
 import * as repo from './repo';
@@ -53,7 +52,12 @@ async function rememberNote({ reportId, lineId, note }) {
         const { tasks } = await lockStoredRows(locked, trx);
         const task = tasks.find((row) => Number(row.id) === Number(lineId));
         if (task && task.timerNote !== note) {
-          await repo.updateTask(task.id, { timerNote: note, updatedAt: nowDate() }, trx);
+          // The line keeps its updated_at: a timer note isn't a new status (CONTRACT 29).
+          await repo.updateTask(
+            task.id,
+            { timerNote: note, updatedAt: trx.raw('`updated_at`') },
+            trx,
+          );
         }
       }),
     );

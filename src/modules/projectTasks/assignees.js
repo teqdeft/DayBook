@@ -1,8 +1,9 @@
 // Who a task can be for (CONTRACT 28, The assignee rule): the check every write runs (create, edit,
 // Assign to me, the Table's bulk save) and the people the browser offers. Anyone on the project
-// (null), an active member (any role, tracked or not), the project's PM while active, an active
-// Admin setting themself on any project (without becoming a member), or the task's current person
-// unchanged. writes.js re-exports assertAssignee (writes.assertAssignee in the contract). The open
+// (null), an active member (any role, tracked or not), the project's PM while active and while their
+// role is PM or Admin (CONTRACT 29: a pm_id holder with another role passes only as a member), an
+// active Admin setting themself on any project (without becoming a member), or the task's current
+// person unchanged. writes.js re-exports assertAssignee (writes.assertAssignee in the contract). The open
 // count per person is its own query here (the contract's repo.countOpenByAssignee; repo.js is at
 // its size cap).
 import { db } from '@/lib/db';
@@ -16,6 +17,13 @@ export const ASSIGNEE_MESSAGE = 'Pick someone who is on this project, or anyone 
 
 const sameId = (a, b) => a !== null && a !== undefined && Number(a) === Number(b);
 
+/** The roles that make the pm_id holder "the project's PM" for giving tasks (CONTRACT 29). */
+const MANAGER_ROLES = ['pm', 'admin'];
+
+/** The project's PM row when it counts as the PM: active, with role PM or Admin. */
+const countingManager = (manager) =>
+  manager?.status === 'active' && MANAGER_ROLES.includes(manager.role) ? manager : null;
+
 /**
  * @param {number | null} assigneeId the person to give the task to; null = anyone on the project
  * @param {{ members: object[], manager: object | null }} team teamOf's members and PM (`others`
@@ -25,15 +33,17 @@ const sameId = (a, b) => a !== null && a !== undefined && Number(a) === Number(b
  *   the save (none on create)
  * @throws VALIDATION_FAILED `fields.assigneeId` "Pick someone who is on this project, or anyone on
  *   the project." for anyone else: a deactivated member, someone taken off, an Admin or another PM
- *   who isn't on the project (when not the actor themself)
+ *   who isn't on the project (when not the actor themself), a pm_id holder whose role is employee
+ *   or HR and who isn't a member
  */
 export function assertAssignee(assigneeId, { members, manager }, { actor, before } = {}) {
   if (assigneeId === null || assigneeId === undefined) return;
   if (before && sameId(before.assigneeId, assigneeId)) return; // kept as it was
   const actorActive = !actor?.status || actor.status === 'active';
   if (actor && actor.role === 'admin' && actorActive && sameId(actor.id, assigneeId)) return;
-  const person = sameId(manager?.id, assigneeId)
-    ? manager
+  const pm = countingManager(manager);
+  const person = sameId(pm?.id, assigneeId)
+    ? pm
     : members.find((row) => sameId(row.id, assigneeId));
   if (!person || person.status !== 'active') {
     throw validationError({ assigneeId: ASSIGNEE_MESSAGE }, ASSIGNEE_MESSAGE);
@@ -94,9 +104,9 @@ export async function listAssigneeOptions({ viewer, projectId }) {
   const active = (person) => person?.status === 'active';
   const options = [];
   if (active(me)) options.push(toOption(me, 'me', openHere));
-  if (active(manager) && !sameId(manager.id, me?.id)) {
-    options.push(toOption(manager, 'pm', openHere));
-  }
+  // A holder whose role is no longer PM or Admin shows only as a member, if they are one.
+  const pm = countingManager(manager);
+  if (pm && !sameId(pm.id, me?.id)) options.push(toOption(pm, 'pm', openHere));
   const listed = new Set(options.map((option) => option.id));
   const rest = members
     .filter((member) => active(member) && !listed.has(member.id))

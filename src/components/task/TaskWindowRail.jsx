@@ -5,12 +5,14 @@
 // avatar and name ("(you)" after the viewer's own, the away label). Due, Priority ("critical"
 // after P1), Phase (with "Move to phase…" in manage mode on an open task), Time spent ("5h 40m
 // from timers"; "Your time" for a viewer who only gets their own minutes; "None yet"), Added by.
+// Since 1.14 Status follows Assigned to (TaskWindowStatus, CONTRACT 29).
 // The people window, Assign to me and Move to phase… are the page's task actions
 // (useTaskActions); the rail only asks for them.
 import { ChevronDown, UserPlus, Users } from 'lucide-react';
 import Avatar from '@/components/Avatar';
 import PriorityTag from '@/components/PriorityTag';
 import DueTag from '@/app/(app)/projects/[id]/DueTag';
+import TaskWindowStatus from './TaskWindowStatus';
 import { NO_TIME } from './taskWindowView';
 import styles from './TaskWindowRail.module.css';
 
@@ -131,15 +133,18 @@ function Time({ facts }) {
 }
 
 /**
- * @param {{ task: object, facts: object, today: string, faceRef: object,
+ * @param {{ task: object, facts: object, today: string, mode: string,
+ *   viewerId?: number | null, faceRef: object,
  *   onPeople: (anchor: HTMLElement) => void, onTake: (button: HTMLElement) => void,
- *   onMove: (button: HTMLElement) => void }} props facts: railFacts(); the handlers are the
- *   page's task actions, used only in manage mode
+ *   onMove: (button: HTMLElement) => void }} props facts: railFacts(); mode and viewerId: the
+ *   window's, for Status; the handlers are the page's task actions, used only in manage mode
  */
-export default function TaskWindowRail({ task, facts, today, faceRef, onPeople, onTake, onMove }) {
+export default function TaskWindowRail(props) {
+  const { task, facts, today, faceRef, onPeople, onTake, onMove } = props;
   return (
     <dl className={styles.rail}>
       <Assigned facts={facts} faceRef={faceRef} onPeople={onPeople} onTake={onTake} />
+      <TaskWindowStatus task={task} mode={props.mode} viewerId={props.viewerId} today={today} />
       <div>
         <dt>Due</dt>
         <dd>

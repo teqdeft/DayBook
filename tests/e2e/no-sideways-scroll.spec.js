@@ -2,7 +2,9 @@
 // 390 to 2560 px, light and dark, in Chrome with real scrollbars (the `scrollbars` project in
 // playwright.config.js). Checked on the board (the PM, an Admin, a member and another PM; a
 // Completed project; a long title), the Table, the task window, the Files tab, /my-tasks, /team,
-// /overview, /today and /projects. On the board every column header is inside the board's box or
+// /overview, /today and /projects. CONTRACT 29 (1.14) adds My tasks' Completed tab and Given by
+// me (the PM) and the CEO's /my-tasks; on a phone their status tabs scroll inside themselves, never
+// the page. On the board every column header is inside the board's box or
 // reachable by the board's own scroll, and with `data-fill` the board's bottom is inside the window
 // once the board is scrolled to; during and after a drag at 1280 and 1440 px too.
 //
@@ -66,12 +68,16 @@ const PAGES = {
     ['the Files tab', `/projects/${ids.store}?tab=files`],
     ['a Completed project', `/projects/${ids.landing}?view=board`],
     ['/my-tasks', '/my-tasks'],
+    ['/my-tasks, Completed', '/my-tasks?tab=completed'],
+    ['/my-tasks, Given by me', '/my-tasks?view=given'],
+    ['/my-tasks, Given by me, Completed', '/my-tasks?view=given&tab=completed'],
     ['/team', '/team'],
     ['/projects', '/projects'],
   ],
   ceo: () => [
     ['the board (Admin)', `/projects/${ids.store}?view=board`],
     ['/overview', '/overview'],
+    ['/my-tasks (Admin)', '/my-tasks'],
   ],
   vishal: () => [
     ['the board (member)', `/projects/${ids.store}?view=board`],
@@ -119,6 +125,23 @@ async function expectBoardFits(page, where) {
   }
 }
 
+/**
+ * On a phone, My tasks' status tabs are wider than their row and scroll inside it, with the
+ * selected tab in view (CONTRACT 29).
+ */
+async function expectTabsScroll(page, where) {
+  const tabs = await page.getByRole('tablist', { name: 'Task status' }).evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    const selected = element.querySelector('[aria-selected="true"]').getBoundingClientRect();
+    return {
+      scrolls: element.scrollWidth > element.clientWidth,
+      inView: selected.left >= box.left - 1 && selected.right <= box.right + 1,
+    };
+  });
+  expect(tabs.scrolls, `${where}: the tabs scroll inside their row`).toBe(true);
+  expect(tabs.inView, `${where}: the selected tab is in view`).toBe(true);
+}
+
 /** Checks a page in light and in dark. */
 async function checkBoth(page, where, { board = false } = {}) {
   for (const colorScheme of ['light', 'dark']) {
@@ -161,6 +184,7 @@ for (const width of WIDTHS) {
           }
           const board = width > 640 && where.startsWith('the board');
           await checkBoth(page, `${where} at ${width} px`, { board });
+          if (width <= 640 && path.startsWith('/my-tasks')) await expectTabsScroll(page, where);
         });
       }
       expect(problemsOf(page), 'console and page errors').toEqual([]);

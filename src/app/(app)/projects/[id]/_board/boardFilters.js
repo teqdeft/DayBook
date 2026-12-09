@@ -44,6 +44,8 @@ const fold = (text) =>
     .normalize('NFC')
     .toLowerCase();
 const filesOf = (task) => Number(task.files?.count ?? task.fileCount) || 0;
+/** Blocked (CONTRACT 29): an open task whose work status is `blocked`. */
+const isBlocked = (task) => isOpen(task) && task.workStatus?.status === 'blocked';
 
 /**
  * Whether a task's title or number matches what was typed: a title that contains the text
@@ -84,7 +86,7 @@ export function matches(task, filters, viewerId, today) {
   if (filters.critical && task.priority !== 'p1') return false;
   if (filters.files && filesOf(task) === 0) return false;
   if (filters.overdue && !isOverdue(task, today)) return false;
-  if (filters.blocked && task.statusChip?.status !== 'blocked') return false;
+  if (filters.blocked && !isBlocked(task)) return false;
   if (filters.mine && Number(task.assignee?.id) !== Number(viewerId)) return false;
   return faceMatches(task, filters.face);
 }
@@ -116,7 +118,7 @@ export function filterCounts(tasks, viewerId, today) {
     critical: howMany((task) => task.priority === 'p1'),
     files: howMany((task) => filesOf(task) > 0),
     overdue: howMany((task) => isOverdue(task, today)),
-    blocked: howMany((task) => task.statusChip?.status === 'blocked'),
+    blocked: howMany(isBlocked),
     mine: howMany((task) => Number(task.assignee?.id) === Number(viewerId)),
   };
 }

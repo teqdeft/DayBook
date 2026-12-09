@@ -1,0 +1,39 @@
+/* A count's crossfade (CountSwap.jsx), as the prototype's `.c-out` and `.c-in`: both numbers in one
+   grid cell, the old fading out, then the new fading in. Opacity only; reduce motion keeps the
+   fade (--dur-fade stays). */
+.swap {
+  display: inline-grid;
+  justify-items: start;
+}
+
+.swap > * {
+  grid-area: 1 / 1;
+}
+
+.out {
+  animation: count-out var(--dur-fade) var(--ease-out) forwards;
+}
+
+.in {
+  animation: count-in var(--dur-fade) var(--ease-out) var(--dur-fade) backwards;
+}
+
+@keyframes count-out {
+  from {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes count-in {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}

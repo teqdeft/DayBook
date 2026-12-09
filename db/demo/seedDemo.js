@@ -5,7 +5,8 @@
 // holiday, leave, breaks, missing check-outs and marks (hrTools.js, hrTimers.js), acme-store's
 // real files (CONTRACT 27, projectFiles.js) and, for 1.13 (CONTRACT 28), the brand guide linked to
 // the checkout task, timer time on three acme-store tasks (taskTimers.js) and tasks two Admins took
-// on internal-tool (projectPlans.js).
+// on internal-tool (projectPlans.js), and for 1.14 (CONTRACT 29) tasks for every My tasks tab and
+// period, with work statuses set by hand once migration 021 is in (myTasks.js).
 //
 //   npm run seed:demo                 evening state (the dashboards, 6:52 PM on the canvas)
 //   npm run seed:demo -- --midday     Vishal still checked in with a draft report (01 and 02)
@@ -42,6 +43,7 @@ import { buildTaskTimers } from './taskTimers.js';
 import { PEOPLE } from './people.js';
 import { addStoreFiles } from './projectFiles.js';
 import { buildProjectPlanRows } from './projectPlanRows.js';
+import { addMyTasks, insertHandStatuses } from './myTasks.js';
 import { COMPLETED_PROJECTS, PROJECTS } from './projects.js';
 import {
   buildPriorityNotifications,
@@ -167,7 +169,11 @@ async function insertDemo(trx, { settings, anchor, days, midday, slackChannel })
     priorityTasks.map(({ row }) => row),
   );
   const projectTasks = [...priorityTasks.map(({ row }) => row), ...planRows.tasks];
+  // 1.14: tasks for every My tasks tab and period, and the work statuses set by hand on them.
+  const mineCtx = { ...settings, today: workDate(tz), when, users, projects, rows };
+  const hands = addMyTasks(projectTasks, mineCtx);
   await insertMany(trx, 'projectTasks', projectTasks);
+  const handStatuses = await insertHandStatuses(trx, hands);
   await insertProjectPlans(trx, planRows);
   await insertMany(trx, 'attendance', rows.attendance);
   await insertMany(trx, 'dailyReports', rows.reports);
@@ -203,6 +209,7 @@ async function insertDemo(trx, { settings, anchor, days, midday, slackChannel })
     activitySegments: activitySegments.length,
     projectTasks: projectTasks.length,
     linkedReportLines: linkedLines,
+    handStatuses,
     projectPlans: planRows.plans.length,
     projectDocuments: planRows.documents.length,
     holidays: hrRows.holidays.length,

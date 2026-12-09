@@ -101,6 +101,7 @@
   "/api/project-tasks/[id]/links/[fileId]/route": "app/api/project-tasks/[id]/links/[fileId]/route.js",
   "/api/project-tasks/[id]/route": "app/api/project-tasks/[id]/route.js",
   "/api/project-tasks/[id]/status/route": "app/api/project-tasks/[id]/status/route.js",
+  "/api/project-tasks/[id]/work-status/route": "app/api/project-tasks/[id]/work-status/route.js",
   "/api/projects/[id]/deadline/route": "app/api/projects/[id]/deadline/route.js",
   "/api/projects/[id]/documents/route": "app/api/projects/[id]/documents/route.js",
   "/api/projects/[id]/files/route": "app/api/projects/[id]/files/route.js",

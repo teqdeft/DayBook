@@ -1,6 +1,7 @@
 // The task card and its menu (CONTRACT 28, Cards and the card menu; Data attributes; Every message,
 // Card and Card menu), rendered with react-dom/server: the rows for a manager, another PM and a
-// member; the number, P tag and status chip; the actions only for managers (Assign to me hidden on
+// member; the number, P tag and status chip (the work status, CONTRACT 29: none for Pending or on a
+// done card); the actions only for managers (Assign to me hidden on
 // the viewer's own and done tasks, the grip only on open tasks); 2 file chips with pictures first
 // and "+1"; time and updates only above 0; face labels, away labels, "For you" / "Anyone"; the DOM
 // order tick, title, actions; the data attributes the motion reads; the card menu's items; the Move
@@ -61,7 +62,7 @@ const TASK = {
   phase: 'development',
   dueDate: '2026-11-27',
   assignee: SIMRAN,
-  statusChip: { status: 'in_progress', workDate: '2026-11-23' },
+  workStatus: { status: 'in_progress', source: 'report', on: '2026-11-23', byId: 5, byName: null },
   files: { count: 3, chips: [chip(70, 'checkout-flow.pdf'), PICTURE] },
   minutes: 340,
   updateCount: 2,
@@ -97,6 +98,20 @@ describe('a manager’s card', () => {
     expect(card).toContain('Priority 1, highest');
     expect(card).toMatch(/title="Mon, 23 Nov"[^>]*>In progress<span class="visually-hidden">, /);
     expect(card).toContain('Mon, 23 Nov</span>');
+  });
+
+  it('shows Blocked and Reported done in their tones, and no chip for Pending (CONTRACT 29)', () => {
+    const blocked = html({ ...TASK, workStatus: { status: 'blocked', on: '2026-11-19' } });
+    expect(blocked).toMatch(/title="Thu, 19 Nov"[^>]*>Blocked</);
+    const reported = html({ ...TASK, workStatus: { status: 'done', on: null } });
+    expect(reported).toContain('>Reported done</span>');
+    expect(reported).not.toMatch(/title="[^"]*"[^>]*>Reported done/);
+    for (const workStatus of [null, { status: 'pending', source: 'hand', on: '2026-11-20' }]) {
+      const pending = html({ ...TASK, workStatus });
+      expect(pending).not.toContain('Pending');
+      expect(pending).not.toContain('In progress');
+    }
+    expect(html({ ...TASK, status: 'done' })).not.toContain('Completed');
   });
 
   it('draws the tick, the title, then Assign to me, the grip and "⋯", in that order', () => {

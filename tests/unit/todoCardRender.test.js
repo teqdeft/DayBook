@@ -2,7 +2,8 @@
 // Play only where a timer can start, the header's count and buttons, every state of the Slack
 // button, the card after submit, the suggestion box and the reminder line, the paste dialog's
 // preview, the Priority tasks card's To-do column (and, CONTRACT 27, its paperclips, its title
-// buttons that open the task window and the to-do the window uses; CONTRACT 28, its Due column)
+// buttons that open the task window and the to-do the window uses; CONTRACT 28, its Due column;
+// CONTRACT 29, its Status column and the cards from 1,024 to 1,279 px)
 // and the report strip's copy.
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -435,7 +436,7 @@ describe('the Priority tasks card with due dates (CONTRACT 28)', () => {
       row(9, 'Shipping options at checkout', '2026-12-01'),
     ]);
     const heads = [...html.matchAll(/<th scope="col"[^>]*>([^<]*)</g)].map((match) => match[1]);
-    expect(heads).toEqual(['Priority', 'Task', 'Project', 'For', 'Due']);
+    expect(heads).toEqual(['Priority', 'Task', 'Project', 'For', 'Status', 'Due']);
     expect(cells(html, 'Due')).toEqual(['2 days late', 'Due today', 'Due 1 Dec']);
   });
 
@@ -454,6 +455,75 @@ describe('the Priority tasks card with due dates (CONTRACT 28)', () => {
     );
     const heads = [...html.matchAll(/<th scope="col"[^>]*>([^<]*)</g)].map((match) => match[1]);
     expect(heads.slice(-2)).toEqual(['Due', 'To-do']);
+  });
+});
+
+describe('the Priority tasks card with the work status (CONTRACT 29)', () => {
+  const row = (id, title, workStatus) => ({
+    id,
+    priority: 'p2',
+    title,
+    projectId: 12,
+    project: ACME,
+    forYou: true,
+    dueDate: null,
+    ...(workStatus === undefined ? {} : { workStatus }),
+  });
+  const render = (rows, today = '2026-12-08') => {
+    ctx.current = null;
+    return renderToStaticMarkup(
+      createElement(PriorityCard, { priority: { initial: 6, today, rows } }),
+    );
+  };
+  const statusCells = (html) =>
+    [...html.matchAll(/data-label="Status"[^>]*><div[^>]*>(.*?)<\/div><\/td>/g)].map(
+      (match) => match[1],
+    );
+
+  it('adds a 130 px Status column after For, before Due, with the chip of each task', () => {
+    const on = (status, day) => ({ status, source: 'report', on: day, byId: 4, byName: null });
+    const html = render([
+      row(7, 'Fix the booking form', on('in_progress', '2026-12-07')),
+      row(8, 'Payment settings page', on('blocked', '2026-12-04')),
+      row(9, 'Shipping options', on('done', '2026-12-08')),
+      row(10, 'Product image zoom', { status: 'pending', source: 'none', on: null }),
+    ]);
+    const cols = [...html.matchAll(/<col( style="width:(\d+)px")?\/>/g)].map((m) => m[2] ?? '');
+    expect(cols).toEqual(['90', '', '170', '180', '130', '120']);
+    const cells = statusCells(html).map(text);
+    expect(cells).toEqual([
+      'In progress , Mon, 7 Dec',
+      'Blocked , Fri, 4 Dec',
+      'Reported done , Tue, 8 Dec',
+      'Pending',
+    ]);
+    expect(statusCells(html)[0]).toMatch(/title="Mon, 7 Dec"/);
+    expect(statusCells(html)[3]).toMatch(/<span class="_pending_[^"]*">Pending<\/span>/);
+  });
+
+  it('reads Pending on a row without a work status, or with the word alone', () => {
+    const html = render([
+      row(7, 'Fix the booking form'),
+      row(8, 'Anyone task', null),
+      row(9, 'Word only', { status: 'blocked', source: 'report', on: null }),
+    ]);
+    expect(statusCells(html).map(text)).toEqual(['Pending', 'Pending', 'Blocked']);
+    expect(statusCells(html)[2]).not.toContain('title=');
+  });
+
+  it('shows a day in another year with its year', () => {
+    const old = { status: 'blocked', source: 'hand', on: '2025-12-05', byId: 4 };
+    expect(statusCells(render([row(7, 'Old one', old)], '2026-01-04')).map(text)).toEqual([
+      'Blocked , Fri, 5 Dec 2025',
+    ]);
+  });
+
+  it('becomes a card per row from 1,024 to 1,279 px, the Task cell labelled there', () => {
+    const html = render([row(7, 'Fix the booking form')]);
+    expect(html).toMatch(/<table class="[^"]*stackWide/);
+    // The Task cell isn't DataTable's hideOnMobile (that would hide it in the cards too).
+    expect(html).toMatch(/<td data-label="Task" class="[^"]*taskCell[^"]*"/);
+    expect(html).not.toMatch(/<td data-label="Task" class="[^"]*hideOnMobile/);
   });
 });
 

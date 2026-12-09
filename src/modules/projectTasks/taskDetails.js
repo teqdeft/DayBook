@@ -3,26 +3,47 @@
 // member of the project only their own and Anyone tasks; anyone else gets the same 404, so an id
 // says nothing. Files (own and linked) come from projectFiles, filtered by its own rule
 // (canSeeLinkedOnTask), never by the task rights. Updates and minutes follow the per-viewer rule:
-// without team.view, only the viewer's own lines and timer minutes.
+// without team.view, only the viewer's own lines and timer minutes. CONTRACT 29 adds the work
+// status (cut for the viewer), whether 021 has run, whether the viewer may set it, and who
+// completed a done task.
 import { AppError } from '@/lib/errors';
 import { can } from '@/lib/permissions';
+import { workDate } from '@/lib/time';
 import { projectFiles } from '@/modules/projectFiles';
 import { projects } from '@/modules/projects';
 import { timers } from '@/modules/timers';
 import * as repo from './repo';
-import { toId, toTask } from './shared';
+import { mayOpenTask, toId, toTask } from './shared';
 import { updatesFor } from './updates';
+import { companyTimeZone, effectiveMap } from './workStatus';
+import { canSetWorkStatus, viewOfWorkStatus } from './workStatusRule';
 
 function notAvailable() {
   return new AppError('NOT_FOUND', { message: "We couldn't find that task." });
 }
 
-/** True when the viewer may open the task: team.view, or an active member on their own or Anyone task. */
-async function mayOpen(viewer, task) {
-  if (!viewer || (viewer.status && viewer.status !== 'active')) return false;
-  if (can(viewer, 'team.view')) return true;
-  if (task.assigneeId !== null && Number(task.assigneeId) !== Number(viewer.id)) return false;
-  return projects.isMember({ projectId: task.projectId, userId: viewer.id });
+/**
+ * The work status part (CONTRACT 29): `workStatus` (null on a done task), `workStatusReady`
+ * (false before migration 021), `canSetWorkStatus` (who and the task's state) and `done` (the
+ * company date of done_at and who completed it; null on an open task).
+ */
+async function workStatusPart(viewer, task, project) {
+  const [{ ready, map }, timeZone, isMember] = await Promise.all([
+    effectiveMap([task.id]),
+    companyTimeZone(),
+    repo.isMember(project.id, viewer.id),
+  ]);
+  const effective = task.status === 'open' ? map.get(task.id) : null;
+  const done =
+    task.status === 'done' && task.doneAt
+      ? { on: workDate(timeZone, task.doneAt), byId: task.doneBy, byName: task.doneByName }
+      : null;
+  return {
+    workStatus: effective ? viewOfWorkStatus(viewer, effective, { timeZone }) : null,
+    workStatusReady: ready,
+    canSetWorkStatus: canSetWorkStatus({ viewer, task, project, isMember }),
+    done,
+  };
 }
 
 /** The files part: the files the viewer may see, or none when files aren't theirs at all. */
@@ -54,7 +75,7 @@ async function extrasFor(viewer, task, canManage) {
 }
 
 /** The contract's TaskDetails from a task, its project, its files and the viewer's extras. */
-function toDetails(task, project, { files, canSeeFiles }, canManage, extras) {
+function toDetails(task, project, { files, canSeeFiles }, canManage, extras, work) {
   const { assignee } = task;
   return {
     id: task.id,
@@ -96,6 +117,7 @@ function toDetails(task, project, { files, canSeeFiles }, canManage, extras) {
     fileCount: files.length,
     canManage,
     canSeeFiles,
+    ...work,
   };
 }
 
@@ -107,26 +129,30 @@ function toDetails(task, project, { files, canSeeFiles }, canManage, extras) {
  *   status, isMember } | null, createdBy: { id, name } | null, createdAt, doneAt,
  *   latestReport: Update | null, updates: Update[], updateCount: number, minutes: number,
  *   privateLinkCount: number, files: object[], fileCount: number, canManage: boolean,
- *   canSeeFiles: boolean }>} TaskDetails (CONTRACT 27, 28): `updates` the newest 10 report lines
- *   the viewer may see (`Update = { userId, userName, initials, avatarUrl, workDate, status,
- *   title }`), `latestReport` the first of them; `updateCount` all of them; `minutes` from
+ *   canSeeFiles: boolean, workStatus: object | null, workStatusReady: boolean,
+ *   canSetWorkStatus: boolean, done: { on: string, byId: number | null,
+ *   byName: string | null } | null }>} TaskDetails (CONTRACT 27, 28, 29): `updates` the newest 10
+ *   report lines the viewer may see (`Update = { userId, userName, initials, avatarUrl, workDate,
+ *   status, title }`), `latestReport` the first of them; `updateCount` all of them; `minutes` from
  *   finished timers (everyone's with team.view, else the viewer's own; 0 = none);
  *   `privateLinkCount` links to "Only PM and Admins" files (managers, else 0); files: own then
  *   linked ProjectFile rows the viewer may see ([] with canSeeFiles false for another PM who
- *   isn't on the project)
+ *   isn't on the project); `workStatus` the WorkStatusView (CONTRACT 29, cut for the viewer;
+ *   null on a done task); `done.on` the company date of done_at
  * @throws NOT_FOUND "We couldn't find that task." (unknown, or not the viewer's to open)
  */
 export async function getForViewer({ viewer, id }) {
   const taskId = toId(id);
   const row = taskId ? await repo.findWithPlan(taskId) : null;
   const task = toTask(row);
-  if (!task || !(await mayOpen(viewer, task))) throw notAvailable();
+  if (!task || !(await mayOpenTask(viewer, task))) throw notAvailable();
   const project = await projects.findById(task.projectId);
   if (!project) throw notAvailable();
   const canManage = can(viewer, 'project.manage') && projects.canManage(viewer, project);
-  const [files, extras] = await Promise.all([
+  const [files, extras, work] = await Promise.all([
     filesFor(viewer, project, task),
     extrasFor(viewer, task, canManage),
+    workStatusPart(viewer, task, project),
   ]);
-  return toDetails(task, project, files, canManage, extras);
+  return toDetails(task, project, files, canManage, extras, work);
 }

@@ -2,7 +2,8 @@
 // (null), an active member (any role, tracked or not), the project's PM while active, an active
 // Admin setting themself on any project, and the task's current person unchanged, and nothing
 // else; teamOf's `others` holds the active Admins among alsoIds who are neither members nor the
-// PM; recipients reaches such an Admin, while Anyone still reaches active members only.
+// PM; recipients reaches such an Admin, while Anyone still reaches active members only. CONTRACT
+// 29: the pm_id holder counts as the project's PM only while their role is PM or Admin.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const repo = vi.hoisted(() => ({
@@ -114,6 +115,33 @@ describe('assertAssignee', () => {
     refused(() =>
       assertAssignee(gone.id, team, { actor: riya, before: { assigneeId: vishal.id } }),
     );
+  });
+
+  it('refuses a pm_id holder whose role is employee or HR and who is not a member', () => {
+    for (const role of ['employee', 'hr']) {
+      const holder = { ...riya, role };
+      refused(() => assertAssignee(riya.id, { ...team, manager: holder }, { actor: meera }));
+    }
+  });
+
+  it('accepts such a holder as a member, and unchanged on an old task', () => {
+    const holder = { ...riya, role: 'employee' };
+    // teamOf leaves `manager` null when the holder is a member: they pass as one.
+    const asMember = { ...team, members: [...team.members, holder], manager: null };
+    expect(() => assertAssignee(riya.id, asMember, { actor: meera })).not.toThrow();
+    const notMember = { ...team, manager: holder };
+    expect(() =>
+      assertAssignee(riya.id, notMember, { actor: meera, before: { assigneeId: riya.id } }),
+    ).not.toThrow();
+  });
+
+  it('accepts a holder whose role is PM or Admin', () => {
+    for (const role of ['pm', 'admin']) {
+      const holder = { ...riya, role };
+      expect(() =>
+        assertAssignee(riya.id, { ...team, manager: holder }, { actor: meera }),
+      ).not.toThrow();
+    }
   });
 
   it('works without a context (1.12 callers)', () => {

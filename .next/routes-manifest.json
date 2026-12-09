@@ -276,6 +276,14 @@
       "namedRegex": "^/api/project\\-tasks/(?<nxtPid>[^/]+?)/status(?:/)?$"
     },
     {
+      "page": "/api/project-tasks/[id]/work-status",
+      "regex": "^/api/project\\-tasks/([^/]+?)/work\\-status(?:/)?$",
+      "routeKeys": {
+        "nxtPid": "nxtPid"
+      },
+      "namedRegex": "^/api/project\\-tasks/(?<nxtPid>[^/]+?)/work\\-status(?:/)?$"
+    },
+    {
       "page": "/api/projects/[id]",
       "regex": "^/api/projects/([^/]+?)(?:/)?$",
       "routeKeys": {

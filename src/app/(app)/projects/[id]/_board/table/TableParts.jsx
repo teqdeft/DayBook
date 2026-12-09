@@ -1,16 +1,17 @@
 'use client';
 // Small pieces the Table's rows and the phone's stacked list share (CONTRACT 28, Table and bulk
 // bar): the select box (18 px in a 44 px target, "Select Payment settings page"), the task number
-// "#9", the Status column's chip ("In progress", "Blocked", "Done", or the muted "To do"), the
+// "#9", the Status column's chip (the work status since 1.14, CONTRACT 29: "In progress",
+// "Blocked", "Reported done", "Completed", or the muted "Pending"), the
 // paperclip with the file count (nothing at 0), and the person: for the project's PM and Admins a
 // button with the full name that opens the people window ("Assigned to Simran Kaur. Change
 // person"), for another PM the face and name, for a member "For you" or "Anyone".
 import { ChevronDown, Paperclip } from 'lucide-react';
 import Avatar from '@/components/Avatar';
-import Tag from '@/components/Tag';
+import WorkStatusChip from '@/components/task/WorkStatusChip';
 import { plural } from '@/lib/text';
 import { AnyoneCircle, faceLabel } from '../CardFace';
-import { filesOf, statusText } from './tableView';
+import { filesOf } from './tableView';
 import styles from './TableParts.module.css';
 
 /** "Select Payment settings page": a done row's box can't be ticked. */
@@ -34,16 +35,14 @@ export function TaskNumber({ id }) {
   return <span className={styles.number}>#{id}</span>;
 }
 
-/** The Status column: a chip (with the line's date in its title), else the muted "To do". */
-export function StatusChip({ task }) {
-  const status = statusText(task);
-  if (!status.tone) return <span className={styles.todo}>{status.text}</span>;
-  return (
-    <Tag tone={status.tone} padX={8} title={status.date ?? undefined}>
-      {status.text}
-      {status.date ? <span className="visually-hidden">, {status.date}</span> : null}
-    </Tag>
-  );
+/**
+ * The Status column: the work status chip (the day it was said in its title), "Completed" on a
+ * done task, else the muted "Pending".
+ * @param {{ task: object, today?: string }} props today: the company's date (the year of a day
+ *   in another year)
+ */
+export function StatusChip({ task, today }) {
+  return <WorkStatusChip task={task} pending="text" today={today} />;
 }
 
 /** The paperclip and the number of files the viewer may see on it; nothing at 0. */

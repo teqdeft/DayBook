@@ -1,10 +1,11 @@
 'use client';
 // The band on top of the Board (CONTRACT 27 and 28, The band; Phase move sequence): progress, the
-// deadline (with "Change" for the project's PM and Admins) and the next phase's button ("Move to
-// Testing", with "Go back to Design" under its "⋯"; neither on a Completed project); a member sees
-// their hours this month there instead. Under the numbers the six phases as equal parts: done ones
-// green, the current one filled to its done share, a skipped one empty, each drawing its fill
-// (scaleX) and its green layer, with one ring over the current part. Each part is a button that
+// deadline (with "Change" for the project's PM and Admins, never on a Completed project: CONTRACT
+// 29, read only there) and the next phase's button ("Move to Testing", with "Go back to Design"
+// under its "⋯"; neither on a Completed project); a member sees their hours this month there
+// instead. Under the numbers the six phases as equal parts: done ones green, the current one
+// filled to its done share, a skipped one empty, each drawing its fill (scaleX) and its green
+// layer, with one ring over the current part. Each part is a button that
 // shows its column. The data attributes are what the phase move (phaseMotion.js) and the viewer's
 // own ticks, moves and deletes (bandMotion.js) play on. The forecast line goes under it (PM view,
 // not on a Completed project).
@@ -231,7 +232,12 @@ export default function ProgressBand({ bandRef, ...props }) {
     <Card as="section" aria-label="Progress and phases" className={styles.band} ref={bandRef}>
       <div className={styles.stats}>
         <Progress counts={counts} />
-        <Deadline projectId={projectId} deadline={plan.deadline} today={today} manage={manage} />
+        <Deadline
+          projectId={projectId}
+          deadline={plan.deadline}
+          today={today}
+          manage={manage && props.status !== 'completed'}
+        />
         {manage && props.status !== 'completed' ? (
           <PhaseActions
             projectId={projectId}

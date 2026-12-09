@@ -153,6 +153,20 @@ export async function readableProject(viewer, projectId) {
   return project;
 }
 
+/**
+ * True when the viewer may open the task (the task window's rule, also the Status control's 404):
+ * team.view, or an active member on their own or an Anyone task.
+ * @param {object} viewer
+ * @param {{ projectId: number, assigneeId: number | null }} task
+ * @returns {Promise<boolean>}
+ */
+export async function mayOpenTask(viewer, task) {
+  if (!viewer || !task || (viewer.status && viewer.status !== 'active')) return false;
+  if (can(viewer, 'team.view')) return true;
+  if (task.assigneeId !== null && Number(task.assigneeId) !== Number(viewer.id)) return false;
+  return projects.isMember({ projectId: task.projectId, userId: viewer.id });
+}
+
 // ---------- the writes' checks (the project's PM or Admin) ----------
 
 /** The project, when the user may manage it. @throws NOT_FOUND, FORBIDDEN */
@@ -215,8 +229,11 @@ export async function personOf(team, id, trx) {
   return { id: row.id, name: row.name, role: row.role, status: row.status };
 }
 
-/** One project_task audit line, in the write's transaction. */
-export async function logTask({ user, action, task, before, after, ip }, trx) {
+/**
+ * One project_task audit line, in the write's transaction. `afterExtra` joins `after` (Reopen's
+ * `workStatus` when it sets one, CONTRACT 29).
+ */
+export async function logTask({ user, action, task, before, after, afterExtra, ip }, trx) {
   await audit.log(
     {
       actorId: user.id,
@@ -224,7 +241,7 @@ export async function logTask({ user, action, task, before, after, ip }, trx) {
       entityType: 'project_task',
       entityId: task.id,
       before: before ? snapshot(before) : null,
-      after: after ? { projectId: task.projectId, ...snapshot(after) } : null,
+      after: after ? { projectId: task.projectId, ...snapshot(after), ...afterExtra } : null,
       ip,
     },
     trx,

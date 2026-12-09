@@ -1,7 +1,8 @@
 // Priority task reads (CONTRACT 13): who may read a project's tasks, the order (P1, P2, P3, then
 // oldest), Today's list, My projects counts, the report picker and the latest linked report line;
 // CONTRACT 28: updates per viewer (counts, the newest line, the task window's Updates) and the
-// Today rule (a tracked Admin's taken tasks, a removed member, phase and due date).
+// Today rule (a tracked Admin's taken tasks, a removed member, phase and due date); CONTRACT 29:
+// the task window's work status per viewer, with the privacy cut, who may set it and who completed.
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { db } from '@/lib/db';
 import { setNowForTests } from '@/lib/time';
@@ -439,5 +440,58 @@ describe('the Today rule (CONTRACT 28)', () => {
       expect(row).toHaveProperty('phase', null);
       expect(row).toHaveProperty('dueDate', null);
     }
+  });
+});
+
+describe('the work status in the task window (CONTRACT 29)', () => {
+  const details = (viewer, id) => projectTasks.getForViewer({ viewer, id });
+  const bobsLine = { status: 'blocked', source: 'report', on: '2026-09-29' };
+
+  it("shows a report line's day and person to managers and its author, only the word to others", async () => {
+    for (const viewer of [pm, pm2, admin, bob]) {
+      const task = await details(viewer, tasks.p1Old.id);
+      expect(task.workStatus).toEqual({ ...bobsLine, byId: bob.id, byName: 'Bob Dev' });
+      expect(task).toMatchObject({ workStatusReady: true, done: null });
+    }
+    const forAlice = await details(alice, tasks.p1Old.id);
+    expect(forAlice.workStatus).toEqual({ ...bobsLine, on: null, byId: null, byName: null });
+  });
+
+  it("lets the task's person and the project's managers set it, never members on Anyone", async () => {
+    const may = async (viewer, id) => (await details(viewer, id)).canSetWorkStatus;
+    expect(await may(pm, tasks.p1Old.id)).toBe(true);
+    expect(await may(admin, tasks.p1Old.id)).toBe(true);
+    expect(await may(pm2, tasks.p1Old.id)).toBe(false);
+    expect(await may(alice, tasks.p1Old.id)).toBe(false);
+    expect(await may(bob, tasks.p1Old.id)).toBe(false);
+    expect(await may(alice, tasks.p1New.id)).toBe(true);
+    expect((await details(alice, tasks.p1New.id)).workStatus).toEqual({
+      status: 'pending',
+      source: 'none',
+      on: null,
+      byId: null,
+      byName: null,
+    });
+  });
+
+  it('shows a hand status to everyone who sees the task', async () => {
+    setNowForTests('2026-10-01T05:00:00Z');
+    await projectTasks.setWorkStatus({ user: pm, id: tasks.p1Old.id, status: 'in_progress' });
+    const hand = { status: 'in_progress', source: 'hand', on: '2026-10-01', byId: pm.id };
+    for (const viewer of [alice, bob, pm2]) {
+      expect((await details(viewer, tasks.p1Old.id)).workStatus).toEqual({
+        ...hand,
+        byName: 'Paul Manager',
+      });
+    }
+  });
+
+  it('gives a completed task who completed it and when, and no work status', async () => {
+    const task = await details(pm, tasks.p2Done.id);
+    expect(task).toMatchObject({
+      workStatus: null,
+      canSetWorkStatus: false,
+      done: { on: '2026-09-30', byId: pm.id, byName: 'Paul Manager' },
+    });
   });
 });

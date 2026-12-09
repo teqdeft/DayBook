@@ -3,8 +3,9 @@
 // both ways; Files and Time start "descending"; ties keep the board order); the groups as the
 // board's columns (a folded done phase only with "Show done tasks", groups with no rows left out
 // while filtering, No phase yet only with rows; open rows first, then done ones when shown); "+
-// Add task" only for managers on an open project, never on a done phase or No phase yet; the
-// Status column's words ("To do", "Done", the chips) and the line under a title; the empty row;
+// Add task" only for managers on an open project, never on a done phase or No phase yet; the line
+// under a title (CONTRACT 29: red, primary, marigold, never on a done task or Pending; the Status
+// column's chip words are in workStatusLook.test.js); the empty row;
 // a header's click sorting in its first direction (useTableSort, around the board's sort).
 import { describe, expect, it, vi } from 'vitest';
 
@@ -20,7 +21,6 @@ const {
   rowLine,
   sortRows,
   statusRank,
-  statusText,
   tableRows,
 } = await import('@/app/(app)/projects/[id]/_board/table/tableView.js');
 
@@ -37,7 +37,7 @@ const task = (id, extra = {}) => ({
   phase: 'development',
   dueDate: null,
   assignee: null,
-  statusChip: null,
+  workStatus: null,
   files: { count: 0, chips: [] },
   minutes: 0,
   ...extra,
@@ -145,18 +145,19 @@ describe('sortRows', () => {
     expect(ids(sortRows(list, { key: 'phase', dir: 'descending' }, order))).toEqual([4, 1, 3, 2]);
   });
 
-  it('sorts Status as Blocked, In progress, To do, a Done line, then done tasks', () => {
-    const line = (status) => ({ status, workDate: '2026-11-23' });
+  it('sorts Status as Blocked, In progress, Pending, Reported done, then Completed', () => {
+    const work = (status) => ({ status, source: 'report', on: '2026-11-23' });
     const list = [
       task(1, { status: 'done' }),
-      task(2, { statusChip: line('done') }),
+      task(2, { workStatus: work('done') }),
       task(3),
-      task(4, { statusChip: line('in_progress') }),
-      task(5, { statusChip: line('blocked') }),
+      task(4, { workStatus: work('in_progress') }),
+      task(5, { workStatus: work('blocked') }),
+      task(6, { workStatus: { status: 'pending', source: 'hand', on: '2026-11-23' } }),
     ];
-    expect(list.map(statusRank)).toEqual([4, 3, 2, 1, 0]);
-    expect(ids(sortRows(list, { key: 'status', dir: 'ascending' }))).toEqual([5, 4, 3, 2, 1]);
-    expect(ids(sortRows(list, { key: 'status', dir: 'descending' }))).toEqual([1, 2, 3, 4, 5]);
+    expect(list.map(statusRank)).toEqual([4, 3, 2, 1, 0, 2]);
+    expect(ids(sortRows(list, { key: 'status', dir: 'ascending' }))).toEqual([5, 4, 3, 6, 2, 1]);
+    expect(ids(sortRows(list, { key: 'status', dir: 'descending' }))).toEqual([1, 2, 3, 6, 4, 5]);
   });
 
   it('starts Files and Time "descending", most first, and reverses to fewest', () => {
@@ -276,34 +277,24 @@ describe('the group’s "+ Add task"', () => {
 });
 
 describe('the words of a row', () => {
-  const line = (status) => ({ status, workDate: '2026-11-23' });
+  const work = (status, on = '2026-11-23') => ({ status, source: 'report', on });
 
-  it('says "To do" without a line, "Done" for a done task, else the chip and its date', () => {
-    expect(statusText(task(1))).toEqual({ text: 'To do', tone: null, date: null });
-    expect(statusText(task(1, { status: 'done', statusChip: line('blocked') }))).toEqual({
-      text: 'Done',
-      tone: 'green',
-      date: null,
-    });
-    expect(statusText(task(1, { statusChip: line('blocked') }))).toEqual({
-      text: 'Blocked',
-      tone: 'red',
-      date: 'Mon, 23 Nov',
-    });
-    expect(statusText(task(1, { statusChip: line('in_progress') })).text).toBe('In progress');
-  });
-
-  it('writes the report line under an open task’s title, never under a done one', () => {
-    expect(rowLine(task(1, { statusChip: line('blocked') }))).toEqual({
+  it('writes the work status line under an open task’s title, never under a done one', () => {
+    expect(rowLine(task(1, { workStatus: work('blocked') }))).toEqual({
       text: 'Blocked · Mon, 23 Nov',
       tone: 'red',
     });
-    expect(rowLine(task(1, { statusChip: line('in_progress') }))).toEqual({
+    expect(rowLine(task(1, { workStatus: work('in_progress') }))).toEqual({
       text: 'In progress · Mon, 23 Nov',
       tone: 'primary',
     });
-    expect(rowLine(task(1, { statusChip: line('done') }))?.tone).toBe('green');
-    expect(rowLine(task(1, { status: 'done', statusChip: line('done') }))).toBeNull();
+    expect(rowLine(task(1, { workStatus: work('done') }))).toEqual({
+      text: 'Reported done · Mon, 23 Nov',
+      tone: 'marigold',
+    });
+    expect(rowLine(task(1, { status: 'done', workStatus: work('done') }))).toBeNull();
+    expect(rowLine(task(1, { workStatus: work('pending') }))).toBeNull();
+    expect(rowLine(task(1, { workStatus: work('blocked', null) }))).toBeNull();
     expect(rowLine(task(1))).toBeNull();
   });
 

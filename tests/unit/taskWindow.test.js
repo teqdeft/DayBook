@@ -5,10 +5,13 @@
 // for a viewer without `team.view`, "critical" after P1, Added by), Updates ("Showing the newest
 // 10.", the empty sentence) and Latest report (the first update), the footer of each mode (`mine`
 // gets Open project and, with `canManage`, Mark done or Reopen, never Edit or Delete; `today` and
-// `member` never change tasks), Files (linked rows with " · From Files: Design", the two X labels,
-// the Add files menu only in manage mode on a project page), the error state and where focus goes
-// back on close. The window itself (portal, focus, Escape, exit) opens in the browser;
-// taskWindowFocus.test.js has its busy buttons, taskWindowLook.test.js its look.
+// `member` never change tasks; CONTRACT 29: "Mark complete" on a task that reads Reported done, the
+// green "Completed" tag on a done one, no Mark done in My tasks on a Completed project), the Status
+// item right after Assigned to (taskWindowStatus.test.js has its modes), Files (linked rows with
+// " · From Files: Design", the two X labels, the Add files menu only in manage mode on a project
+// page), the error state and where focus goes back on close. The window itself (portal, focus,
+// Escape, exit) opens in the browser; taskWindowFocus.test.js has its busy buttons,
+// taskWindowLook.test.js its look.
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -261,6 +264,15 @@ describe('the right rail', () => {
     );
   });
 
+  it('puts Status right after Assigned to, in every mode (CONTRACT 29)', () => {
+    for (const mode of ['manage', 'team', 'member', 'today', 'mine']) {
+      const shown = text(rail(details(), { mode, viewerId: 7 }));
+      expect(shown).toMatch(/^Assigned to .*?Status Pending Due /);
+    }
+    const done = text(rail(details({ status: 'done', done: null }), { mode: 'team' }));
+    expect(done).toMatch(/Status Completed Due /);
+  });
+
   it('leaves Added by out when the task does not say who added it', () => {
     const html = rail(details({ createdBy: null }), { mode: 'team' });
     expect(text(html)).not.toContain('Added by');
@@ -334,9 +346,23 @@ describe('the footer of each mode', () => {
     expect(shown).toBe('Delete Edit Mark done');
   });
 
-  it('gives the manager the Done tag and Reopen on a done task', () => {
-    const shown = text(footer({ task: details({ status: 'done' }), mode: 'manage' }));
-    expect(shown).toBe('Delete Edit Done Reopen');
+  it('gives the manager the green Completed tag, with its check, and Reopen on a done task', () => {
+    const html = footer({ task: details({ status: 'done' }), mode: 'manage' });
+    expect(text(html)).toBe('Delete Edit Completed Reopen');
+    expect(html).toMatch(/<svg[^>]*stroke-width="2.4"[^>]*lucide-check/);
+    expect(html).toMatch(/class="[^"]*green[^"]*"/);
+  });
+
+  it('says "Mark complete" on a task that reads Reported done (CONTRACT 29)', () => {
+    const reported = { status: 'done', source: 'report', on: TODAY, byId: 11, byName: null };
+    const shown = text(footer({ task: details({ workStatus: reported }), mode: 'manage' }));
+    expect(shown).toBe('Delete Edit Mark complete');
+    const mine = footer({ task: details({ workStatus: reported }), mode: 'mine' });
+    expect(text(mine)).toBe('Open project Mark complete');
+    const working = { ...reported, status: 'in_progress' };
+    expect(text(footer({ task: details({ workStatus: working }), mode: 'manage' }))).toBe(
+      'Delete Edit Mark done',
+    );
   });
 
   it('never changes tasks from Today or for a member, whatever canManage says', () => {
@@ -398,6 +424,10 @@ describe('the footer of each mode', () => {
       todo: false,
       status: true,
     });
+    // A Completed project's tasks keep only Open project (CONTRACT 29).
+    const closed = details({ project: { ...details().project, status: 'completed' } });
+    expect(text(footer({ task: closed, mode: 'mine' }))).toBe('Open project');
+    expect(view.footerFor({ mode: 'mine', task: closed }).status).toBe(false);
   });
 
   it('has no footer for another PM, nor for manage mode without the task editor', () => {

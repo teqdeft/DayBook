@@ -1,6 +1,7 @@
 // Shared pieces for the end-to-end specs: sign in as a demo person (each in their own browser
 // context, through the development sign-in route), open a page and wait until React has hydrated
-// it, collect console and page errors, and format dates the way the app shows them.
+// it, collect console and page errors, format dates the way the app shows them, and (CONTRACT 29)
+// set a task's work status through the API as a given person.
 import { test as base, expect } from '@playwright/test';
 
 export { expect };
@@ -170,5 +171,27 @@ export const test = base.extend({
       return page;
     });
     for (const context of contexts) await context.close();
+  },
+  /**
+   * `setWorkStatus(email, taskId, status)` sets a task's work status as that person through the
+   * API (CONTRACT 29, `POST /api/project-tasks/[id]/work-status`): signs in in a context of its
+   * own, posts `{ status }` and closes the context. Answers the route's status and JSON.
+   * @returns {(email: string, taskId: number, status: 'pending' | 'in_progress' | 'blocked' |
+   *   'done') => Promise<{ status: number, body: object }>}
+   */
+  setWorkStatus: async ({ browser, baseURL }, provide) => {
+    await provide(async (email, taskId, status) => {
+      const context = await browser.newContext({ baseURL });
+      try {
+        await signIn(context, email, baseURL);
+        const response = await context.request.post(`/api/project-tasks/${taskId}/work-status`, {
+          data: { status },
+          headers: { Origin: new URL(baseURL).origin },
+        });
+        return { status: response.status(), body: await response.json() };
+      } finally {
+        await context.close();
+      }
+    });
   },
 });

@@ -1,6 +1,6 @@
-/* Today's "Priority tasks" card (CONTRACT 13, 24, 27 and 28; not on the canvas): the My tasks
-   card's table, full width, with the title buttons, the paperclips, the Due column and the To-do
-   column. */
+/* Today's "Priority tasks" card (CONTRACT 13, 24, 27, 28 and 29; not on the canvas): the My tasks
+   card's table, full width, with the title buttons, the paperclips, the Status column (the work
+   status chip; DataTable's cards from 1,024 to 1,279 px), the Due column and the To-do column. */
 
 /* The artboard's table header is 1 px taller than the shared divider header. */
 .priority .tasksHead {
@@ -178,6 +178,12 @@
 
   .phoneTitle {
     display: inline-flex;
+  }
+
+  /* The Task cell: its title is beside the tag here (from 1,024 to 1,279 px it is a labelled cell
+     of the row's card, so it isn't DataTable's hideOnMobile). */
+  .priorityRows td.taskCell {
+    display: none;
   }
 }
 

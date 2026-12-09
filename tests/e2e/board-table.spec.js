@@ -5,13 +5,14 @@
 // Give to… Vishal Saini says "2 tasks are now for Vishal Saini." and Undo gives both back; with a
 // private file linked to one of them meanwhile, the window asks the share confirm with the tasks
 // read again. Move to phase… moves both to Testing ("Moved 2 tasks to Testing.") and Undo moves
-// them back. A member's Table has no select boxes. At 390 px the Table is a stacked list.
+// them back. The Status column shows Simran's In progress and Blocked (CONTRACT 29). A member's
+// Table has no select boxes. At 390 px the Table is a stacked list.
 //
 // The contract's example gives the tasks to Sneha Patil; she isn't on acme-store in the demo, so
 // Vishal Saini, a member, takes her place. Everything is put back with Undo. Every /api/ai/**
 // request is answered in the browser (support/projectPlan.js).
 import { closeDemoData, projectIdByName, taskByTitle, userIdByEmail } from './support/demoData.js';
-import { PEOPLE, expect, open, problemsOf, test, toasts } from './support/fixtures.js';
+import { PEOPLE, cellUnder, expect, open, problemsOf, test, toasts } from './support/fixtures.js';
 import { stubAi, write } from './support/projectPlan.js';
 
 test.describe.configure({ mode: 'serial' });
@@ -86,6 +87,17 @@ test('Board | Table: the address, a reload and the first paint keep the Table', 
     'aria-pressed',
     'true',
   );
+
+  // CONTRACT 29: the Status column has the work status Simran set on her two tasks.
+  for (const [title, word] of [
+    [PICKED[0], 'In progress'],
+    [PICKED[1], 'Blocked'],
+  ]) {
+    const row = table(page)
+      .getByRole('row')
+      .filter({ has: page.getByRole('button', { name: title, exact: true }) });
+    await expect(row.getByRole('cell').filter({ hasText: new RegExp(`^${word}`) })).toHaveCount(1);
+  }
 
   await open(page, `/projects/${projectId}`);
   await expect(table(page)).toBeVisible();

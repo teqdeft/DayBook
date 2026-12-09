@@ -1,0 +1,27 @@
+/* The view switch (CONTRACT 29, My tasks page), as the prototype's `.mt-switch`: two buttons at
+   least 84 px wide with 12 px sides (as the toolbar's Group by); on a phone the whole row under
+   the title, two 44 px halves. */
+.switch > * {
+  min-width: 84px;
+  padding: 0 12px;
+}
+
+@media (max-width: 640px) {
+  .switch {
+    flex: 1 1 100%;
+    height: 44px;
+  }
+
+  .switch > * {
+    position: relative;
+    flex: 1 1 0;
+    height: 38px;
+  }
+
+  /* a 44 px target: each half's hit area reaches the track's edges */
+  .switch > *::before {
+    content: '';
+    position: absolute;
+    inset: -3px 0;
+  }
+}

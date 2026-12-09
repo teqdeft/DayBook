@@ -7,7 +7,10 @@
 // when the task has files this person may see; the title is a button, and a click on it or
 // anywhere on the row except the To-do cell opens the task window (mode `today`, with "Open
 // project" and the to-do button). CONTRACT 28: a Due column after "For" (the due tag; nothing for
-// no date), and the rows include the tasks a tracked Admin took ("For you").
+// no date), and the rows include the tasks a tracked Admin took ("For you"). CONTRACT 29: a Status
+// column after "For" (the work status chip, "Pending" as muted text), and from 1,024 to 1,279 px
+// each row is a card (`stackBelow={1280}`): the Priority tag across the top, the others in four
+// columns with their labels above.
 import { useId, useState } from 'react';
 import { Check, ChevronDown, Paperclip, Plus } from 'lucide-react';
 import Card, { CardHeader } from '@/components/Card';
@@ -15,6 +18,7 @@ import DataTable from '@/components/DataTable';
 import PriorityTag from '@/components/PriorityTag';
 import ProjectLabel from '@/components/ProjectLabel';
 import { TaskWindowProvider, useTaskWindow } from '@/components/task/TaskWindowProvider';
+import WorkStatusChip from '@/components/task/WorkStatusChip';
 import { plural } from '@/lib/text';
 import DueTag from '@/app/(app)/projects/[id]/DueTag';
 import { useTodo } from './TodoProvider';
@@ -63,7 +67,42 @@ function DueCell({ row, today }) {
   );
 }
 
-/** The columns every row has: Priority, Task, Project, For and Due (the 1.13 prototype's widths) */
+/** The For column: "For you", or the muted "Anyone on the project". */
+const FOR_COLUMN = {
+  key: 'for',
+  header: 'For',
+  width: 180,
+  render: (row) => (
+    <span className={row.forYou ? styles.forYou : styles.muted}>
+      {row.forYou ? 'For you' : 'Anyone on the project'}
+    </span>
+  ),
+};
+
+/**
+ * The Status column (CONTRACT 29, Today), 130 px: the work status chip; a row without a work
+ * status (unread, or before migration 021's chips) reads Pending, as muted text.
+ */
+function statusColumn(today) {
+  return {
+    key: 'status',
+    header: 'Status',
+    width: 130,
+    render: (row) => (
+      <WorkStatusChip
+        task={{ status: 'open', workStatus: row.workStatus ?? null }}
+        pending="text"
+        today={today}
+      />
+    ),
+  };
+}
+
+/**
+ * The columns every row has: Priority, Task, Project, For, Status and Due (the 1.13 prototype's
+ * widths; Status 130 px, CONTRACT 29). The Task cell hides only below 1,024 px (the title is
+ * beside the tag there); from 1,024 to 1,279 px it is one of the card's labelled cells.
+ */
 function baseColumns(today) {
   return [
     {
@@ -81,7 +120,7 @@ function baseColumns(today) {
     {
       key: 'title',
       header: 'Task',
-      hideOnMobile: true,
+      className: styles.taskCell,
       render: (row) => <TitleButton row={row} />,
     },
     {
@@ -90,16 +129,8 @@ function baseColumns(today) {
       width: 170,
       render: (row) => <ProjectLabel project={row.project} />,
     },
-    {
-      key: 'for',
-      header: 'For',
-      width: 180,
-      render: (row) => (
-        <span className={row.forYou ? styles.forYou : styles.muted}>
-          {row.forYou ? 'For you' : 'Anyone on the project'}
-        </span>
-      ),
-    },
+    FOR_COLUMN,
+    statusColumn(today),
     {
       key: 'due',
       header: 'Due',
@@ -186,14 +217,20 @@ function openFromRow(event) {
  * The person's open priority tasks, P1 first (Today shows the card only when there are some).
  * The project's PM sets them; linking a report line to one is in the daily report.
  * @param {{ priority: { rows: Array<{ id, priority, title, projectId, project: { name, color },
- *   forYou: boolean, fileCount?: number, dueDate?: string | null }>, initial: number,
- *   today?: string } }} props initial: how many show before "Show more"; today: the company's
- *   date, for the due tags and the task window
+ *   forYou: boolean, fileCount?: number, dueDate?: string | null, workStatus?: object | null }>,
+ *   initial: number, today?: string, viewerId?: number | null } }} props initial: how many show
+ *   before "Show more"; today: the company's date, for the due tags, the status chips and the
+ *   task window; viewerId: the person, for the window's "Set by you"
  */
 export default function PriorityCard({ priority }) {
   const todo = useTodo();
   return (
-    <TaskWindowProvider mode="today" today={priority.today ?? undefined} todo={todoForWindow(todo)}>
+    <TaskWindowProvider
+      mode="today"
+      today={priority.today ?? undefined}
+      viewerId={priority.viewerId ?? null}
+      todo={todoForWindow(todo)}
+    >
       <PriorityTable priority={priority} todo={todo} />
     </TaskWindowProvider>
   );
@@ -219,6 +256,7 @@ function PriorityTable({ priority, todo }) {
           columns={columnsFor(todo, priority.today)}
           rows={shown}
           dense
+          stackBelow={1280}
           caption="Priority tasks"
         />
       </div>

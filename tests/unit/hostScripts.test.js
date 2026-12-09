@@ -2,7 +2,7 @@
 // and threads and refuses Node's WebAssembly memory reservation, so each one starts Node itself with
 // the trap handler off and a small V8 pool. A bare `knex migrate:latest` printed only "Aborted" on
 // the live server. The README's cPanel steps run migrations, seeds, doctor and reset the same way,
-// without npm, one command per code block (CONTRACT 28, README).
+// without npm, one command per code block (CONTRACT 28 and 29, README).
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
@@ -29,10 +29,14 @@ const stepsFor = (version) =>
     .slice(cpanel.indexOf(`For ${version} (`))
     .split(/\n(?:For 1\.|To go back to|\*\*Checking\*\*)/)[0];
 
-/** The cPanel text from `start` to the next "**Checking**" paragraph. */
-const sliceToChecking = (start) => {
+/**
+ * A "To go back to" part of the cPanel text: from `start` to the first of the next "To go back
+ * to", the next release's "For 1.xx (…)" line or **Checking** (CONTRACT 29: the 1.14 steps sit
+ * between the 1.12 rollback and **Checking**).
+ */
+const backSlice = (start) => {
   const from = cpanel.indexOf(start);
-  return cpanel.slice(from, cpanel.indexOf('\n**Checking**', from));
+  return cpanel.slice(from).split(/\n(?:To go back to|For 1\.|\*\*Checking\*\*)/)[0];
 };
 
 /** The commands of each ```bash block in `text`, in order. */
@@ -124,7 +128,7 @@ describe('the scripts the host runs', () => {
 
   it('keep the 1.13 database update file when going back to 1.12, before the push', () => {
     // 1.12 never reads task_file_links, but Knex refuses a folder without a migration it has run.
-    const back = sliceToChecking('To go back to 1.12, step by step:');
+    const back = backSlice('To go back to 1.12, step by step:');
     expect(blocksOf(back).map((block) => block.trim())).toEqual([
       'git revert --no-commit <the 1.13 commit>',
       'git checkout <the 1.13 commit> -- db/migrations/020_task_file_links.js',
@@ -134,6 +138,37 @@ describe('the scripts the host runs', () => {
     ]);
     expect(back.indexOf('020_task_file_links.js')).toBeLessThan(back.indexOf('git push'));
     expect(existsSync(new URL('db/migrations/020_task_file_links.js', ROOT))).toBe(true);
+  });
+
+  it('give the 1.14 steps the pull, the migrate line, the unlock line and the doctor line', () => {
+    // CONTRACT 29: one migration (021), no new npm dependency and no new setting.
+    expect(cpanel).toContain('For 1.14 (My tasks with status), step by step:');
+    const steps = stepsFor('1.14');
+    expect(blocksOf(steps).map((block) => block.trim())).toEqual([
+      'git pull origin deploy',
+      lean('migrate:latest'),
+      lean('migrate:unlock'),
+      lean('migrate:latest'),
+      DOCTOR,
+    ]);
+    expect(steps).toContain('Lock wait timeout exceeded');
+    expect(steps).toContain('021_task_work_status.js');
+    expect(steps).toContain('"Migration check"');
+  });
+
+  it('keep the 1.14 database update file when going back to 1.13, before the push', () => {
+    // 1.13 never reads the work status columns, but Knex refuses a folder without a migration it
+    // has run.
+    const back = backSlice('To go back to 1.13, step by step:');
+    expect(blocksOf(back).map((block) => block.trim())).toEqual([
+      'git revert --no-commit <the 1.14 commit>',
+      'git checkout <the 1.14 commit> -- db/migrations/021_task_work_status.js',
+      'git commit -m "Back to 1.13"',
+      'git push',
+      'git pull origin deploy',
+    ]);
+    expect(back.indexOf('021_task_work_status.js')).toBeLessThan(back.indexOf('git push'));
+    expect(existsSync(new URL('db/migrations/021_task_work_status.js', ROOT))).toBe(true);
   });
 
   it('run no host command through npm run, and npm ci only to install', () => {
@@ -165,6 +200,9 @@ describe('the scripts the host runs', () => {
     expect(notes).not.toContain('npm run');
     expect(notes).toContain(
       'one database update (migration 020 adds one table, `task_file_links`)',
+    );
+    expect(notes.replace(/\s+/g, ' ')).toContain(
+      'one database update (migration 021 adds three columns and two indexes to `project_tasks`)',
     );
   });
 });

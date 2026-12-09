@@ -1,11 +1,12 @@
 'use client';
 // One task in the Table (CONTRACT 28, Table and bulk bar), 54 px: for the project's PM and Admins
 // the select box and the tick (the check draws and the row leaves as a card does), then "#", the
-// title (a button that opens the task window, with the newest report line under an open task's
-// title), the phase while the rows are sorted, the person, P tag, due date, status, files and time,
-// as the viewer's columns say. A click anywhere else on the row opens the task too. The row carries
-// what the motion reads: `data-flip="row:<id>"`, and its person and phase (`data-person`,
-// `data-phase`), so a bulk action's flash waits until the refresh draws the change.
+// title (a button that opens the task window, with its work status and day under an open task's
+// title, CONTRACT 29), the phase while the rows are sorted, the person, P tag, due date, status,
+// files and time, as the viewer's columns say. A click anywhere else on the row opens the task
+// too. The row carries what the motion reads: `data-flip="row:<id>"`, and its person and phase
+// (`data-person`, `data-phase`), so a bulk action's flash waits until the refresh draws the
+// change.
 import PriorityTag from '@/components/PriorityTag';
 import { formatDuration } from '@/lib/time';
 import DueTag from '../../DueTag';
@@ -31,9 +32,12 @@ export const rowMarks = (task) => ({
   'data-phase': columnOf(task),
 });
 
-/** The title button and, in the table, the report line under an open task's title. */
-export function RowTitle({ task, onOpen, withLine = true }) {
-  const line = withLine ? rowLine(task) : null;
+/**
+ * The title button and the work status line under an open task's title ("Blocked · Thu, 19
+ * Nov"); today: the company's date (the year of a day in another year).
+ */
+export function RowTitle({ task, onOpen, today, withLine = true }) {
+  const line = withLine ? rowLine(task, today) : null;
   return (
     <>
       <button
@@ -68,7 +72,7 @@ function cellOf(key, { task, board, selected, onToggle, onOpen, onPeople }) {
     case 'num':
       return <TaskNumber id={task.id} />;
     case 'task':
-      return <RowTitle task={task} onOpen={onOpen} />;
+      return <RowTitle task={task} onOpen={onOpen} today={board.today} />;
     case 'phase':
       return phaseText(task);
     case 'person':
@@ -78,7 +82,7 @@ function cellOf(key, { task, board, selected, onToggle, onOpen, onPeople }) {
     case 'due':
       return <DueTag dueDate={task.dueDate} today={board.today} done={done} />;
     case 'status':
-      return <StatusChip task={task} />;
+      return <StatusChip task={task} today={board.today} />;
     case 'files':
       return <FilesCount task={task} />;
     default:

@@ -1,10 +1,12 @@
 // The Board tab against the real modules (CONTRACT 27 and 28, Board tab): the manager's board with
 // tasks in phases, a task from before phases and done ones, and each card's per-viewer data (the
-// files and chips the viewer may see, everyone's minutes from timers, the report lines and the
-// newest one, the links to "Only PM and Admins" files) and the viewer's id; another PM who isn't on
+// files and chips the viewer may see, everyone's minutes from timers, the report lines, the work
+// status (CONTRACT 29, workStatusFor: the latest counted line or a status set by hand, null on a
+// done task), the links to "Only PM and Admins" files) and the viewer's id; another PM who isn't on
 // the project gets no file data in the props or the markup; a member gets only their tasks and
 // Anyone tasks, only their own minutes and lines, no private link counts, a band that counts every
-// task, and no other person's name; the remembered view and rail (cookies, `?view=` first); the
+// task, and no other person's name (an Anyone task's chip from another member's line is the word
+// only); the remembered view and rail (cookies, `?view=` first); the
 // board before migration 020 (links read as none); and the writes
 // the board makes: a quick add (Anyone, P2, the column's phase), a move to another phase and its
 // Undo back to No phase yet, an edit that sends only what changed keeps the details, a delete sent
@@ -215,22 +217,36 @@ describe("the manager's board", () => {
     expect(checkout.privateLinkCount).toBe(0);
   });
 
-  it("gives everyone's minutes and lines, the newest line as the status chip", async () => {
+  it("gives everyone's minutes and lines, and the work status of each open task", async () => {
     const element = await board(pm);
+    const line = (status, on, user) => ({
+      status,
+      source: 'report',
+      on,
+      byId: user.id,
+      byName: user.name,
+    });
     expect(cardOf(element, ids.checkout)).toMatchObject({
       minutes: 340,
       updateCount: 1,
-      statusChip: { status: 'in_progress', workDate: '2026-11-20' },
+      workStatus: line('in_progress', '2026-11-20', simran),
     });
     expect(cardOf(element, ids.zoom)).toMatchObject({
       minutes: 120,
       updateCount: 2,
-      statusChip: { status: 'done', workDate: '2026-11-20' },
+      workStatus: line('done', '2026-11-20', simran),
     });
-    expect(cardOf(element, ids.login).statusChip).toEqual({
-      status: 'blocked',
-      workDate: '2026-11-19',
+    expect(cardOf(element, ids.login).workStatus).toEqual(line('blocked', '2026-11-19', vishal));
+    expect(cardOf(element, ids.legacy).workStatus).toMatchObject({
+      status: 'pending',
+      source: 'none',
     });
+    expect(cardOf(element, ids.wireframes).workStatus).toBeNull();
+    expect(cardOf(element, ids.checkout)).not.toHaveProperty('statusChip');
+    const html = renderToStaticMarkup(element);
+    expect(html).toMatch(/title="Fri, 20 Nov"[^>]*>Reported done</);
+    expect(html).toMatch(/title="Thu, 19 Nov"[^>]*>Blocked</);
+    expect(noTags(html)).not.toContain('Pending');
   });
 });
 
@@ -269,11 +285,21 @@ describe("a member's board", () => {
 
   it('gets only their own minutes and lines, even on an Anyone task someone else reported on', async () => {
     const element = await board(vishal);
+    // The chip of an Anyone task from Simran's line: the word only (CONTRACT 29, the privacy cut).
     expect(cardOf(element, ids.zoom)).toMatchObject({
       minutes: 30,
       updateCount: 1,
-      statusChip: { status: 'in_progress', workDate: '2026-11-19' },
+      workStatus: { status: 'done', source: 'report', on: null, byId: null, byName: null },
     });
+    expect(cardOf(element, ids.login).workStatus).toMatchObject({
+      status: 'blocked',
+      on: '2026-11-19',
+      byId: vishal.id,
+    });
+    const html = renderToStaticMarkup(element);
+    expect(html).toMatch(/>Reported done</);
+    expect(html).not.toMatch(/title="Fri, 20 Nov"[^>]*>Reported done</);
+    expect(html).not.toContain('Simran Kaur');
     expect(cardOf(element, ids.login).assignee.isViewer).toBe(true);
     expect(element.props.tasks.every((task) => task.privateLinkCount === 0)).toBe(true);
   });
@@ -397,5 +423,24 @@ describe('what the board writes', () => {
     for (const attempt of tries) {
       await expect(attempt()).rejects.toMatchObject({ code: 'FORBIDDEN' });
     }
+  });
+});
+
+describe('a status set by hand (CONTRACT 29)', () => {
+  it('wins over an older line on the card, with who set it and the day', async () => {
+    await projectTasks.setWorkStatus({ user: pm, id: ids.checkout, status: 'blocked', ip: IP });
+    const element = await board(pm);
+    expect(cardOf(element, ids.checkout).workStatus).toEqual({
+      status: 'blocked',
+      source: 'hand',
+      on: TODAY,
+      byId: pm.id,
+      byName: 'Riya Kapoor',
+    });
+    expect(renderToStaticMarkup(element)).toMatch(/title="Mon, 23 Nov"[^>]*>Blocked</);
+    // The Blocked filter counts it (two open tasks read Blocked now).
+    expect(
+      element.props.tasks.filter((task) => task.workStatus?.status === 'blocked'),
+    ).toHaveLength(2);
   });
 });

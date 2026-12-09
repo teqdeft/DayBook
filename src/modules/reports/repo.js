@@ -374,9 +374,14 @@ export function findEntryForProject(reportId, projectId, trx = db) {
 }
 
 export function moveTasks(fromEntryId, toEntryId, sortOffset, trx) {
+  // The lines keep their updated_at (the line time, CONTRACT 29).
   return trx('reportTasks')
     .where({ entryId: fromEntryId })
-    .update({ entryId: toEntryId, sortOrder: trx.raw('sort_order + ?', [sortOffset]) });
+    .update({
+      entryId: toEntryId,
+      sortOrder: trx.raw('sort_order + ?', [sortOffset]),
+      updatedAt: trx.raw('`updated_at`'),
+    });
 }
 
 export async function maxTaskSortOrder(entryId, trx = db) {

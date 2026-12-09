@@ -1,6 +1,7 @@
-// Important notifications (CONTRACT 26, 27, 28): ALERT_TYPES is exactly the table of 45 types (19
-// important, 26 normal), every prefix has a group, and a source scan fails for any notification type the code
-// creates that isn't classified (literals and templates on lines with `type:` or `TYPE =`).
+// Important notifications (CONTRACT 26, 27, 28, 29): ALERT_TYPES is exactly the table of 46 types
+// (19 important, 27 normal), every prefix has a group, and a source scan fails for any notification
+// type the code creates that isn't classified (literals and templates on lines with `type:` or
+// `TYPE =`).
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -60,6 +61,7 @@ const TABLE = [
   ['project_task.changed', false, 'task'],
   ['project_task.files_added', false, 'task'],
   ['project_task.reassigned', false, 'task'],
+  ['project_task.reported_done', false, 'task'],
   ['report_edit.sent', false, 'report'],
   ['report_edit.approved', false, 'report'],
   ['report_edit.declined', false, 'report'],
@@ -138,14 +140,18 @@ function scanSources() {
 }
 
 describe('ALERT_TYPES', () => {
-  it('is exactly the 45 types of the table, 19 of them important and 26 normal', () => {
+  it('is exactly the 46 types of the table, 19 of them important and 27 normal', () => {
     expect(Object.isFrozen(ALERT_TYPES)).toBe(true);
     expect(Object.keys(ALERT_TYPES).sort()).toEqual(TABLE.map(([type]) => type).sort());
-    expect(Object.keys(ALERT_TYPES)).toHaveLength(45);
+    expect(Object.keys(ALERT_TYPES)).toHaveLength(46);
     expect(ALERT_TYPES['project_task.files_added']).toBe('normal');
     // CONTRACT 28: the earlier person's notice, normal, in the task group.
     expect(ALERT_TYPES['project_task.reassigned']).toBe('normal');
     expect(alertGroup('project_task.reassigned')).toBe('task');
+    // CONTRACT 29: someone says a task is done (the reported-done notice), normal, in the task group.
+    expect(ALERT_TYPES['project_task.reported_done']).toBe('normal');
+    expect(alertGroup('project_task.reported_done')).toBe('task');
+    expect(isImportant('project_task.reported_done')).toBe(false);
     for (const [type, important] of TABLE) {
       expect(ALERT_TYPES[type], type).toBe(important ? 'important' : 'normal');
       expect(alertLevel(type), type).toBe(important ? 'important' : 'normal');
@@ -153,7 +159,7 @@ describe('ALERT_TYPES', () => {
       expect(isClassified(type), type).toBe(true);
     }
     expect(TABLE.filter(([, important]) => important)).toHaveLength(19);
-    expect(TABLE.filter(([, important]) => !important)).toHaveLength(26);
+    expect(TABLE.filter(([, important]) => !important)).toHaveLength(27);
   });
 
   it('gives every type a group from its prefix', () => {

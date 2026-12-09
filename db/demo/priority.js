@@ -1,9 +1,9 @@
 // Priority tasks (CONTRACT 13) for the demo projects: what each PM marked P1, P2 or P3, for one
 // person or for anyone on the project, a couple already done. Report task lines with a matching
 // title on the same project (by the person the task is for, on or after the day it was added) are
-// linked to it, the way people pick a priority task in their daily report (a task for anyone can be
-// picked by anyone logging hours on the project); Vishal's "Working on backend" lines are his work
-// on the leave form API.
+// linked to it, the way people pick a priority task in their daily report (a task for anyone by a
+// member of the project: only their lines count for its work status, CONTRACT 29); Vishal's
+// "Working on backend" lines are his work on the leave form API.
 //
 // `created` and `done` are [working-day offset, local clock] (0 = anchor day). Vishal's My
 // projects cards (04) all show a count on the first row and none on the second, so the cards in a
@@ -172,8 +172,10 @@ export function checkPriorityTasks({ projects, people }) {
 /**
  * project_tasks rows (ids 1..n, in list order) plus what linking needs.
  * @param {{ when: (offset: number, clock: string) => Date, dateOf: (offset: number) => string,
- *   users: Map<string, { id: number }>, projects: Map<string, { id: number, pm: string }> }} ctx
- * @returns {Array<{ row: object, task: object }>}
+ *   users: Map<string, { id: number }>, projects: Map<string, { id: number, pm: string,
+ *   members: string[] }> }} ctx
+ * @returns {Array<{ row: object, task: object, from: string, until: string | null,
+ *   memberIds: Set<number> }>} memberIds: who may link a line to a task for anyone
  */
 export function buildPriorityTasks(ctx) {
   return PRIORITY_TASKS.map((task, i) => {
@@ -200,15 +202,17 @@ export function buildPriorityTasks(ctx) {
       },
       from: ctx.dateOf(task.created[0]),
       until: task.done ? ctx.dateOf(task.done[0]) : null,
+      memberIds: new Set(project.members.map((key) => ctx.users.get(key)?.id)),
     };
   });
 }
 
 /**
  * Sets report_tasks.project_task_id on the report lines that worked on a priority task: same
- * project, a title from `links`, written by the person it is for (anyone's for a task for anyone,
- * as the report's task picker offers it), dated from the day it was added until the day it was
- * done.
+ * project, a title from `links`, written by the person it is for (by a member of the project for a
+ * task for anyone: CONTRACT 29 counts no one else's line for its work status, and the history has
+ * people logging hours on projects they aren't on), dated from the day it was added until the day
+ * it was done.
  * @param {{ reports: object[], entries: object[], tasks: object[] }} rows from buildRows
  * @param {ReturnType<typeof buildPriorityTasks>} priorityTasks
  * @returns {number} how many lines were linked
@@ -221,10 +225,12 @@ export function linkReportLines(rows, priorityTasks) {
     const entry = entries.get(line.entryId);
     const report = reports.get(entry.reportId);
     const match = priorityTasks.find(
-      ({ task, row, from, until }) =>
+      ({ task, row, from, until, memberIds }) =>
         row.projectId === entry.projectId &&
         task.links.includes(line.title) &&
-        (row.assigneeId === null || row.assigneeId === report.userId) &&
+        (row.assigneeId === null
+          ? memberIds.has(report.userId)
+          : row.assigneeId === report.userId) &&
         report.workDate >= from &&
         (until === null || report.workDate <= until),
     );

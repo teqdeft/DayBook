@@ -1,0 +1,105 @@
+/* The stacked list of /my-tasks (CONTRACT 29, My tasks page), under 1,000 px of panel width: group
+   headings over white cards of rows, each row on three lines (tick, title and number; project,
+   phase, due, priority and chip; the person, or the action). MyTasks.module.css shows or hides the
+   whole list by the panel's width. */
+
+.stackHead {
+  display: flex;
+  align-items: baseline;
+  gap: 2px;
+  padding: 16px 4px 8px;
+  font-family: var(--font-heading-stack);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 22px;
+}
+
+.stackGroup:first-child .stackHead {
+  padding-top: 0;
+}
+
+.stackCard {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+
+.stackRow {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 64px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--track);
+  background: var(--surface);
+  cursor: pointer;
+  transition: background-color var(--dur-press) var(--ease-press);
+}
+
+.stackRow:first-child {
+  border-top: 0;
+}
+
+.stackRow:hover {
+  background: var(--surface-muted);
+}
+
+.stackRow[data-gliding] {
+  position: relative;
+  z-index: 1;
+}
+
+.line1 {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+/* a 44 px target at every width: more specific than TaskTick's `label.tick` (36 px from 641 px
+   up, the board's cards), which the same label carries */
+.line1 label.stackTick {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  margin: -12px -8px -12px -12px;
+}
+
+/* a 44 px target on a 21 px line */
+.line1 .stackTitle {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding-top: 1px;
+  font-size: 15px;
+}
+
+.line1 .stackTitle::before {
+  content: '';
+  position: absolute;
+  inset: -12px 0;
+}
+
+.stackNumber {
+  flex: none;
+  padding-top: 2px;
+}
+
+.line2 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  font-size: var(--text-small);
+  line-height: 18px;
+  color: var(--ink-2);
+}
+
+.line2 .stackPhase {
+  color: var(--muted);
+}
+
+.hasTick .line2,
+.hasTick .line3 {
+  padding-left: 34px;
+}

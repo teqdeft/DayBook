@@ -163,5 +163,8 @@ export async function closedIdsAmong(ids, trx = db) {
  * @param {{ carryClosedAt: Date | null, carryClosedReason: 'done' | 'dropped' | null }} changes
  */
 export function setClosed(id, changes, trx = db) {
-  return trx('reportTasks').where({ id }).update(changes);
+  // The line keeps its updated_at: closing a carried line isn't a new status (CONTRACT 29).
+  return trx('reportTasks')
+    .where({ id })
+    .update({ ...changes, updatedAt: trx.raw('`updated_at`') });
 }

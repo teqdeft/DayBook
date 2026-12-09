@@ -18,7 +18,7 @@ const countsByPhase = vi.fn();
 const chipsForTasks = vi.fn();
 const privateLinkCounts = vi.fn();
 const minutesByTask = vi.fn();
-const latestLinesFor = vi.fn();
+const workStatusFor = vi.fn();
 let viewer = null;
 let search = new URLSearchParams();
 let cookieJar = {};
@@ -39,7 +39,7 @@ vi.mock('@/modules/projectTasks', () => ({
     listForProject: (...args) => listForProject(...args),
     countsByPhase: (...args) => countsByPhase(...args),
     updateCountsFor: async () => ({ 2: 2 }),
-    latestLinesFor: (...args) => latestLinesFor(...args),
+    workStatusFor: (...args) => workStatusFor(...args),
   },
 }));
 vi.mock('@/modules/projectFiles', () => ({
@@ -118,7 +118,11 @@ const ALL = [
   task(6, { title: 'Wireframes', phase: 'requirement_gathering', status: 'done' }),
   task(7, { title: 'Acme testing round', phase: 'testing', priority: 'p1' }),
 ];
-const LINES = { 3: { status: 'blocked', workDate: '2026-11-20', userId: 9, userName: 'Vishal' } };
+// workStatusFor's views (CONTRACT 29): open tasks only, cut for the viewer.
+const STATUSES = {
+  3: { status: 'blocked', source: 'report', on: '2026-11-20', byId: 9, byName: 'Vishal Saini' },
+  2: { status: 'done', source: 'report', on: '2026-11-23', byId: 11, byName: 'Simran Kaur' },
+};
 const chip = (id, name) => ({ id, name, ext: 'pdf', kind: 'pdf', isPicture: false });
 const CHIPS = { 2: { count: 2, chips: [chip(31, 'brief.pdf'), chip(32, 'flow.pdf')] } };
 
@@ -162,7 +166,7 @@ beforeEach(() => {
   chipsForTasks.mockReset().mockResolvedValue(CHIPS);
   privateLinkCounts.mockReset().mockResolvedValue({ 2: 1 });
   minutesByTask.mockReset().mockResolvedValue({ 2: 340 });
-  latestLinesFor.mockReset().mockResolvedValue(LINES);
+  workStatusFor.mockReset().mockResolvedValue(STATUSES);
 });
 
 describe("the manager's board", () => {
@@ -173,6 +177,23 @@ describe("the manager's board", () => {
     expect(minutesByTask).toHaveBeenCalledWith({ taskIds: [1, 2, 3, 4, 5, 6, 7], userId: null });
     expect(privateLinkCounts).toHaveBeenCalledWith([1, 2, 3, 4, 5, 6, 7]);
     expect(countsByPhase).not.toHaveBeenCalled();
+    // The work status of the open tasks only (a done task's chip says Completed).
+    expect(workStatusFor).toHaveBeenCalledWith({ viewer: PM, taskIds: [1, 2, 3, 4, 5, 7] });
+  });
+
+  it('draws the work status chips on open cards, none for Pending (CONTRACT 29)', async () => {
+    const html = await render(head('manage'));
+    expect(html).toMatch(/title="Fri, 20 Nov"[^>]*>Blocked</);
+    expect(html).toMatch(/title="Mon, 23 Nov"[^>]*>Reported done</);
+    expect(noTags(html)).not.toMatch(/Pending|To do/);
+  });
+
+  it('still draws the board when the work statuses cannot be read (before 021)', async () => {
+    workStatusFor.mockRejectedValueOnce(new Error('no table'));
+    const html = await render(head('manage'));
+    expect(html).toContain('Checkout fix before client demo');
+    expect(html).not.toMatch(/>Blocked</);
+    expect(html).not.toMatch(/>Reported done</);
   });
 
   it('has the toolbar: the split Add task, Board | Table, search, Filter, Mine and the faces', async () => {
@@ -301,6 +322,18 @@ describe('a Completed project', () => {
     expect(text).toContain('Launch 0 open No tasks here. This project is completed.');
     // ticks and menus still work
     expect(html).toContain('aria-label="More for Testing"');
+  });
+
+  it('shows its deadline read only, with no Change or Add deadline (CONTRACT 29)', async () => {
+    const text = noTags(await render(head('manage', completed)));
+    expect(text).toContain('16 Dec 2026 23 days left');
+    expect(text).not.toContain('Change deadline');
+    expect(text).not.toContain('Add deadline');
+    const noDeadline = { plan: { ...plan, deadline: null } };
+    expect(noTags(await render(head('manage', noDeadline)))).toContain('Add deadline');
+    const none = noTags(await render(head('manage', { ...completed, ...noDeadline })));
+    expect(none).toContain('Deadline');
+    expect(none).not.toContain('Add deadline');
   });
 
   it('gives another PM and a member the sentence only', async () => {
