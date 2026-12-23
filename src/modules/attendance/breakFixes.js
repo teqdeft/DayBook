@@ -21,17 +21,11 @@ import { timers } from '@/modules/timers';
 import { users } from '@/modules/users';
 import * as breakRepo from './breakRepo';
 import { breakListDescription, clockWords, toBreakView } from './breakView';
+import { getDay } from './calendarReads';
 import { assertNotSelf, requireReason } from './hr';
 import { guard018Write } from './migration018';
 import * as repo from './repo';
-import {
-  breakMinutesWithin,
-  clockOn,
-  isOpenRow,
-  nowToSecond,
-  showsAttendanceOf,
-  todayFor,
-} from './rules';
+import { clockOn, dayTime, isOpenRow, nowToSecond, showsAttendanceOf, todayFor } from './rules';
 import { tellPerson } from './tellPerson';
 
 /** At most this many breaks in one list (Limits). */
@@ -62,7 +56,7 @@ async function changers(items) {
  * @returns {Promise<object>} see listBreaksForRow
  */
 async function breakList({ viewer, row, person }) {
-  const [current, read] = await Promise.all([
+  const [current, read, day] = await Promise.all([
     settings.getAll(),
     breakRepo.readWithBreakColumns((columns) =>
       breakRepo.listByUserDate(columns, {
@@ -71,15 +65,16 @@ async function breakList({ viewer, row, person }) {
         limit: MAX_BREAKS,
       }),
     ),
+    getDay({ person, date: row.workDate }), // its leave hours don't use the allowance (CONTRACT 32)
   ]);
   const items = read.rows.filter((item) => Number(item.attendanceId) === Number(row.id));
   const names = await changers(items);
   const at = now();
   const tz = current.timezone;
   const isToday = row.workDate === todayFor(current);
-  const breakMinutes = breakMinutesWithin(items, row, at, tz);
+  const { breakMinutes, allowanceBreakMinutes } = dayTime({ row, breaks: items, day, at, tz });
   const allowance = Number(current.breakAllowanceMinutes) || 0;
-  const overAllowanceMinutes = allowance > 0 ? Math.max(0, breakMinutes - allowance) : 0;
+  const overAllowanceMinutes = allowance > 0 ? Math.max(0, allowanceBreakMinutes - allowance) : 0;
   const open = items.find((item) => !item.endedAt);
   const since = isToday && isOpenRow(row) && open ? open.startedAt : null;
   const ownRow = Number(viewer.id) === Number(row.userId);

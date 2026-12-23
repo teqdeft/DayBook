@@ -66,6 +66,11 @@ export function findByIds(ids, trx = db) {
     ]);
 }
 
+/** One person's created_at (What's new, CONTRACT 31): one column of one row, or undefined. */
+export function findCreatedAt(id, trx = db) {
+  return trx('users').where({ id }).first(['createdAt']);
+}
+
 export function findIdByEmail(email, trx = db) {
   return trx('users').where({ email }).first(['id']);
 }

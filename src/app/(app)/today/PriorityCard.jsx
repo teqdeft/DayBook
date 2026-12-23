@@ -1,16 +1,16 @@
 'use client';
 // Today's "Priority tasks" card (CONTRACT section 13, not on the canvas): the person's open
-// priority tasks, P1 first, in a table. The first few show; "Show N more" opens the rest in place,
-// so every task can be seen from Today. CONTRACT 24: each row's Plus adds the task to today's
-// to-do (its title, linked to it, in its project's group); a task a to-do line already links
-// shows a muted check and "In to-do" instead. CONTRACT 27: a paperclip and count after the title
-// when the task has files this person may see; the title is a button, and a click on it or
-// anywhere on the row except the To-do cell opens the task window (mode `today`, with "Open
-// project" and the to-do button). CONTRACT 28: a Due column after "For" (the due tag; nothing for
-// no date), and the rows include the tasks a tracked Admin took ("For you"). CONTRACT 29: a Status
-// column after "For" (the work status chip, "Pending" as muted text), and from 1,024 to 1,279 px
-// each row is a card (`stackBelow={1280}`): the Priority tag across the top, the others in four
-// columns with their labels above.
+// priority tasks, overdue first, then due today, then P1 first (CONTRACT 30), in a table. The first
+// few show; "Show N more" opens the rest in place, so every task can be seen from Today.
+// CONTRACT 24: each row's Plus adds the task to today's to-do (its title, linked to it, in its
+// project's group); a task a to-do line already links shows a muted check and "In to-do" instead.
+// CONTRACT 27: a paperclip and count after the title when the task has files this person may see;
+// the title is a button, and a click on it or anywhere on the row except the To-do cell opens the
+// task window (mode `today`, with "Open project" and the to-do button). CONTRACT 28: a Due column
+// after "For" (the due tag; nothing for no date), and the rows include the tasks a tracked Admin
+// took ("For you"). CONTRACT 29: a Status column after "For" (the work status chip, "Pending" as
+// muted text), and from 1,024 to 1,279 px each row is a card (`stackBelow={1280}`): the Priority
+// tag across the top, the others in four columns with their labels above.
 import { useId, useState } from 'react';
 import { Check, ChevronDown, Paperclip, Plus } from 'lucide-react';
 import Card, { CardHeader } from '@/components/Card';
@@ -214,8 +214,8 @@ function openFromRow(event) {
 }
 
 /**
- * The person's open priority tasks, P1 first (Today shows the card only when there are some).
- * The project's PM sets them; linking a report line to one is in the daily report.
+ * The person's open priority tasks, overdue first, then due today, then P1 first; shown only when
+ * there are some. The project's PM sets them; linking a report line to one is in the daily report.
  * @param {{ priority: { rows: Array<{ id, priority, title, projectId, project: { name, color },
  *   forYou: boolean, fileCount?: number, dueDate?: string | null, workStatus?: object | null }>,
  *   initial: number, today?: string, viewerId?: number | null } }} props initial: how many show
@@ -243,7 +243,15 @@ function PriorityTable({ priority, todo }) {
   const hidden = Math.max(rows.length - initial, 0);
   const shown = expanded || hidden === 0 ? rows : rows.slice(0, initial);
   return (
-    <Card padding="none" as="section" aria-label="Priority tasks" className={styles.priority}>
+    <Card
+      padding="none"
+      as="section"
+      /* The due bell's anchor (CONTRACT 30): a fragment jump focuses it, Tab never does. */
+      id="priority-tasks"
+      tabIndex={-1}
+      aria-label="Priority tasks"
+      className={styles.priority}
+    >
       <CardHeader
         title="Priority tasks"
         actions="From your project managers"
@@ -261,22 +269,29 @@ function PriorityTable({ priority, todo }) {
         />
       </div>
       {hidden > 0 ? (
-        <button
-          type="button"
-          className={styles.priorityMore}
-          aria-expanded={expanded}
-          aria-controls={tableId}
-          onClick={() => setExpanded(!expanded)}
-        >
-          {expanded ? 'Show fewer' : `Show ${hidden} more priority ${plural(hidden, 'task')}`}
-          <ChevronDown
-            size={16}
-            strokeWidth={1.8}
-            aria-hidden="true"
-            className={`${styles.moreChevron} ${expanded ? styles.moreChevronOpen : ''}`}
-          />
-        </button>
+        <MoreButton hidden={hidden} expanded={expanded} controls={tableId} onToggle={setExpanded} />
       ) : null}
     </Card>
+  );
+}
+
+/** "Show N more priority tasks" / "Show fewer" under the table. */
+function MoreButton({ hidden, expanded, controls, onToggle }) {
+  return (
+    <button
+      type="button"
+      className={styles.priorityMore}
+      aria-expanded={expanded}
+      aria-controls={controls}
+      onClick={() => onToggle(!expanded)}
+    >
+      {expanded ? 'Show fewer' : `Show ${hidden} more priority ${plural(hidden, 'task')}`}
+      <ChevronDown
+        size={16}
+        strokeWidth={1.8}
+        aria-hidden="true"
+        className={`${styles.moreChevron} ${expanded ? styles.moreChevronOpen : ''}`}
+      />
+    </button>
   );
 }

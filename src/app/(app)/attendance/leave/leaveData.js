@@ -9,23 +9,23 @@ import {
   dayjs,
   formatDayMonthShort,
   formatMonth,
-  trimNumber,
   workDate as localDate,
 } from '@/lib/time';
 import { attendance } from '@/modules/attendance';
+import { formatAmount } from '@/modules/attendance/leaveHours';
 import { settings } from '@/modules/settings';
 
 export const PAGE_SIZE = 50;
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 
-/** "5 people, 7.5 working days", "1 person, 0.5 day", "No leave". */
-function subtitleOf(summary) {
-  if (!summary.people) return 'No leave';
+/**
+ * "5 people, 7 days, 4h 30m of leave", "1 person, 2h of leave", "No leave" (the summary's amount,
+ * CONTRACT 32 H35).
+ */
+export function subtitleOf(summary) {
+  if (!summary?.people) return 'No leave';
   const people = `${summary.people} ${plural(summary.people, 'person', 'people')}`;
-  const days = summary.workingDays;
-  const one = days === 1 || days === 0.5;
-  const count = `${trimNumber(days)} ${one ? 'day' : 'working days'}`;
-  return `${people}, ${count}`;
+  return `${people}, ${formatAmount(summary.amount)} of leave`;
 }
 
 /** The month shown: the asked one inside the window, else the month screens' default. */

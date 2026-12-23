@@ -5,6 +5,7 @@
 // and `window.__daybookLive`. A 401, 403 or another person's answer stops it for good (until a new
 // page load, or a page back from the back-forward cache).
 import { useEffect, useRef } from 'react';
+import { noteBuild } from '@/components/update/updateStore';
 import { now } from '@/lib/time';
 import { getChimePlayer } from './chime';
 import { alertedIds } from './chimeGate';
@@ -110,6 +111,7 @@ export function useLiveEngine({ userId, store, callbacks }) {
         onBatch: (batch) => callbacks.current.onBatch(batch),
         onItemsRead: (ids) => callbacks.current.onItemsRead(ids),
         onBellOpen: (open) => callbacks.current.onBellOpen(open),
+        onBuild: noteBuild,
         onStop: () => {
           listeners.abort();
           player.listen(false);

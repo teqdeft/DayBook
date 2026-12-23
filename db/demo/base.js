@@ -16,7 +16,9 @@ export async function insertPeople(trx, ctx) {
   );
   const ceo = await trx('users').where({ email: ctx.ceoEmail }).first();
   if (!ceo) throw new Error(`The seeded admin ${ctx.ceoEmail} is missing.`);
-  await trx('users').where({ id: ceo.id }).update({ joinedOn: CEO.joinedOn });
+  await trx('users')
+    .where({ id: ceo.id })
+    .update({ joinedOn: CEO.joinedOn, createdAt: at(CEO.joinedOn, '10:00', ctx.tz) });
 
   const users = new Map([['ceo', { ...ceo, key: 'ceo' }]]);
   const everyone = [...PEOPLE, ...DEACTIVATED];

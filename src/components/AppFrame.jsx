@@ -1,9 +1,11 @@
 // Server only: loads what the shell needs (company name, nav badges, the timer state for the
 // sidebar's timer chip, the person's preferences, their newest notification id for the live bell)
-// and renders the sidebar and main area around a page. Used by src/app/(app)/layout.js and by the
-// not-found page for signed-in people.
+// and renders the sidebar and main area around a page, with the update engine and the What's new
+// window (CONTRACT 31). Used by src/app/(app)/layout.js and by the not-found page for signed-in
+// people.
 import { cache } from 'react';
 import { homePathFor, navigationFor } from '@/config/navigation';
+import { APP_VERSION } from '@/config/version';
 import { logger } from '@/lib/logger';
 import { can } from '@/lib/permissions';
 import { aiAsk } from '@/modules/aiAsk';
@@ -22,7 +24,9 @@ import Sidebar from './Sidebar';
 import ThemeSync from './ThemeSync';
 import TimerChip from './TimerChip';
 import { ToastProvider } from './ToastProvider';
+import UpdateEngine from './update/UpdateEngine';
 import { UserPrefsProvider } from './UserPrefs';
+import WhatsNewWindow from './whatsNew/WhatsNewWindow';
 
 // React's cache lasts one server request: the layout and the page share these.
 const timerStates = cache(() => new Map());
@@ -90,6 +94,8 @@ export default async function AppFrame({ user, children }) {
     all?.activityTrackingEnabled === true && can(user, 'activity.self') && user.tracksAttendance;
   // Desktop notifications (CONTRACT 14): only the public key goes to the browser.
   const pushKey = all?.pushEnabled === true ? push.publicKey() : null;
+  // What's new (CONTRACT 31, W5): "seen" comes from the preferences read above, no extra query.
+  const updateProps = { userId: user.id, version: APP_VERSION, seen: prefs.whatsNewSeen ?? '' };
 
   return (
     <UserPrefsProvider prefs={prefs}>
@@ -103,6 +109,7 @@ export default async function AppFrame({ user, children }) {
           push={Boolean(pushKey)}
         >
           <AppShell
+            notice={<UpdateEngine {...updateProps} tz={all?.timezone} />}
             sidebar={
               <Sidebar
                 items={items}
@@ -122,6 +129,7 @@ export default async function AppFrame({ user, children }) {
             {children}
           </AppShell>
         </LiveNotifications>
+        <WhatsNewWindow {...updateProps} />
         {tracksScreenTime ? (
           <ActivityTracker userId={user.id} idleMinutes={all.activityIdleMinutes} />
         ) : null}

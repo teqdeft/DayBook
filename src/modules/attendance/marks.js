@@ -34,9 +34,11 @@ function shiftFactor(day, settings) {
  *   leave day (dayCounts' conflict) is marked as a full working day.
  * - factor = own shift ÷ office day (never above 1); half = halfDayUnderMinutes × factor;
  *   short = shortDayUnderMinutes × factor × expected (0.5 on half-day leave, which has no Half
- *   day mark).
- * - Left early = check-out more than leftEarlyGraceMinutes before `day.dayEnd` (the shift end, or
- *   the split on second-half leave); an auto check-out counts.
+ *   day mark). On a leave by hours day both lose `day.leaveMinutes`, never below 0 (CONTRACT 32
+ *   H18: 6h worked after 2h of leave isn't short).
+ * - Left early = check-out more than leftEarlyGraceMinutes before `day.dayEnd` (the shift end, the
+ *   split on second-half leave, or the start of hours that end the shift); an auto check-out
+ *   counts.
  * @param {{ row: { checkOutAt?: Date | string | null, checkoutStatus: string } | null,
  *   day: PersonDay, worked: number | null, settings: { officeStart: string, officeEnd: string,
  *   timezone: string, halfDayUnderMinutes?: number, shortDayUnderMinutes?: number,
@@ -51,8 +53,11 @@ export function dayMarks({ row, day, worked, settings }) {
   const expected = conflict ? 1 : day.expected;
   if (!(expected > 0)) return { ...NO_MARKS };
   const factor = shiftFactor(day, settings);
-  const half = expected < 1 ? 0 : Math.round(setting(settings, 'halfDayUnderMinutes') * factor);
-  const short = Math.round(setting(settings, 'shortDayUnderMinutes') * factor * expected);
+  const off = day.leave?.part === 'hours' ? (day.leaveMinutes ?? 0) : 0;
+  const halfTime = Math.round(setting(settings, 'halfDayUnderMinutes') * factor);
+  const half = expected < 1 ? 0 : Math.max(0, halfTime - off);
+  const shortTime = Math.round(setting(settings, 'shortDayUnderMinutes') * factor * expected);
+  const short = Math.max(0, shortTime - off);
   const minutes = Number.isFinite(worked) ? worked : null;
   const halfDay = minutes !== null && half > 0 && minutes < half;
   const shortDay = minutes !== null && !halfDay && short > 0 && minutes < short;

@@ -1,8 +1,8 @@
 // PATCH /api/leave/:id (attendance.correct), body { fromDate?, toDate?, part?, paid?, leaveType?,
-// note?, reason } → LeaveEntry. DELETE /api/leave/:id, body { reason } → { id }. The reason is
-// required ("Add a reason."). NOT_FOUND "That leave no longer exists." (also an Admin's for a
-// non-Admin), FORBIDDEN, CONFLICT, VALIDATION_FAILED, UPDATE_NEEDED (CONTRACT 25). Rate limits
-// as GET /api/leave.
+// note?, fromTime?, toTime?, reason } → LeaveEntry (the times of leave by hours, 'HH:mm', CONTRACT
+// 32). DELETE /api/leave/:id, body { reason } → { id }. The reason is required ("Add a reason.").
+// NOT_FOUND "That leave no longer exists." (also an Admin's for a non-Admin), FORBIDDEN, CONFLICT,
+// VALIDATION_FAILED, UPDATE_NEEDED (CONTRACT 25). Rate limits as GET /api/leave.
 import { withRoute } from '@/lib/route';
 import { attendance } from '@/modules/attendance';
 import { leaveDeleteSchema, leaveUpdateSchema } from '@/modules/attendance/calendarSchemas';

@@ -25,8 +25,8 @@ const SUMMARY_HEADERS = [
   'Office days',
   'WFH days',
   'Worked on days off',
-  'Paid leave days',
-  'Unpaid leave days',
+  'Paid leave (whole days)', // CONTRACT 32 H36: renamed in place, whole days
+  'Unpaid leave (whole days)',
   'Holidays',
   'Absent days',
   'Late days',
@@ -46,7 +46,10 @@ const SUMMARY_HEADERS = [
   'Missing reports',
   'Joined',
   'Left',
-  'Planned leave days',
+  'Planned leave (whole days)',
+  'Paid leave (hours)', // CONTRACT 32 H36: new, at the very end
+  'Unpaid leave (hours)',
+  'Planned leave (hours)',
 ];
 
 const DAY_HEADERS = [
@@ -177,7 +180,9 @@ describe('exportMonth', () => {
       'Days present': 2,
       'Office days': 1,
       'WFH days': 1,
-      'Unpaid leave days': 0.5,
+      'Unpaid leave (whole days)': 0, // the first half: no whole day (CONTRACT 32 H36)
+      'Unpaid leave (hours)': 4.5, // 9:30 AM to 2:00 PM
+      'Paid leave (hours)': 0,
       'Late days': 1,
       'Late (minutes)': 12,
       'Worked (hours)': 17,

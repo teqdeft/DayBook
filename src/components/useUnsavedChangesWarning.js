@@ -2,7 +2,10 @@
 // Asks before unsaved changes are lost. `beforeunload` covers reloads, closing the tab and
 // leaving the site, but App Router navigation (sidebar links, menus) never fires it, so clicks on
 // in-app links are checked here too. Programmatic router.push() and the Back button are not.
+// Since 1.15 (CONTRACT 31, U10, U11) the page tells Update now about it: an owner while mounted,
+// changes while dirty; and it stays quiet while the update reloads the page.
 import { useEffect } from 'react';
+import { isUpdating, registerUnsaved } from '@/components/update/unsavedWork';
 
 export const UNSAVED_CHANGES_MESSAGE = 'You have unsaved changes. Leave this page without saving?';
 
@@ -37,9 +40,12 @@ export function isInAppNavigation(link, click, current) {
  * @param {string} [message]
  */
 export function useUnsavedChangesWarning(dirty, message = UNSAVED_CHANGES_MESSAGE) {
+  useEffect(() => registerUnsaved({ kind: 'owner' }), []);
   useEffect(() => {
     if (!dirty) return undefined;
+    const unregister = registerUnsaved({ kind: 'form', dirty: () => true });
     function onBeforeUnload(event) {
+      if (isUpdating()) return;
       event.preventDefault();
       event.returnValue = '';
     }
@@ -60,6 +66,7 @@ export function useUnsavedChangesWarning(dirty, message = UNSAVED_CHANGES_MESSAG
     window.addEventListener('beforeunload', onBeforeUnload);
     document.addEventListener('click', onClick, true);
     return () => {
+      unregister();
       window.removeEventListener('beforeunload', onBeforeUnload);
       document.removeEventListener('click', onClick, true);
     };

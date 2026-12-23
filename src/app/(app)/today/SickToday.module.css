@@ -1,0 +1,53 @@
+/* The check-in card's leave line and the Sick today dialog (CONTRACT 30, Screens). */
+
+/* One muted line under the check-in form: "Not feeling well? Sick today", or the asked-today
+   line (a refocus target, never a Tab stop). */
+.line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 6px;
+  margin-top: 12px;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--muted);
+  text-align: left;
+}
+
+.line:focus-visible {
+  border-radius: 4px;
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.fields {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.optional {
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.formError {
+  font-size: var(--text-small);
+  font-weight: 500;
+  line-height: 18px;
+  color: var(--red-text);
+}
+
+/* 44 px to tap on a phone and on touch (the Button's text variant has no height of its own). */
+@media (max-width: 640px), (pointer: coarse) {
+  .line {
+    min-height: 44px;
+    align-items: center;
+  }
+
+  .hit {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+  }
+}

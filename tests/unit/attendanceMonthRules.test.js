@@ -125,8 +125,16 @@ describe('classifyDay and summarizePerson', () => {
       where: 'absent',
     });
     expect(dayOf(days, '2026-11-04').where).toBe('on_leave');
-    expect(summary.leave).toEqual({ paid: 1.5, unpaid: 0.5, total: 2, planned: 0 });
-    expect(summary.presentDays + summary.leave.total + summary.absentDays).toBe(
+    // CONTRACT 32 H33: amounts; a half counts its minutes (9:30 to 2:00 and 2:00 to 6:30: 4h 30m).
+    expect(summary.leave).toEqual({
+      paid: { days: 1, minutes: 270 },
+      unpaid: { days: 0, minutes: 270 },
+      total: { days: 1, minutes: 540 },
+      planned: { days: 0, minutes: 0 },
+    });
+    const leaveDays = past.reduce((total, item) => total + item.leaveDays, 0);
+    expect(leaveDays).toBe(2); // the day counts keep their halves (H37)
+    expect(summary.presentDays + leaveDays + summary.absentDays).toBe(
       summary.workingDaysSoFar - 1, // today: not checked in yet, never absent
     );
   });
@@ -153,7 +161,12 @@ describe('classifyDay and summarizePerson', () => {
         '2026-11-25': { id: 5, part: 'first_half', paid: true, leaveType: 'casual' },
       },
     });
-    expect(summary.leave).toEqual({ paid: 0, unpaid: 0, total: 0, planned: 1.5 });
+    expect(summary.leave).toEqual({
+      paid: { days: 0, minutes: 0 },
+      unpaid: { days: 0, minutes: 0 },
+      total: { days: 0, minutes: 0 },
+      planned: { days: 1, minutes: 270 }, // CONTRACT 32: the half's minutes, never 0.5
+    });
   });
 
   it('gives a mid-period joiner and leaver no absent outside their employment', () => {
@@ -326,6 +339,47 @@ describe('needsLookReasons', () => {
       { key: 'late', count: 1, label: '1 late day' },
       { key: 'reports', count: 1, label: '1 missing report' },
     ]);
+  });
+});
+
+describe('leave by hours (CONTRACT 32 H18, H20, H27, H33)', () => {
+  const hours = (id, fromTime, toTime) => ({ id, part: 'hours', fromTime, toTime, paid: true });
+
+  it('takes the leave out of the time, lowers the short limit and counts minutes', () => {
+    const { days, summary } = month({
+      leave: {
+        '2026-11-02': hours(1, '09:30', '11:30'), // checked in at 11:30, 6 hours: not short
+        '2026-11-03': hours(2, '14:00', '15:00'), // 9:30 to 5:00 less 1h: 6h 30m, short (< 7h)
+        '2026-11-04': hours(3, '14:00', '16:00'), // no check-in: absent
+        '2026-11-23': hours(4, '09:30', '12:30'), // planned
+      },
+      rows: {
+        '2026-11-02': row('2026-11-02', {
+          checkInAt: at('2026-11-02', '11:30'),
+          checkOutAt: at('2026-11-02', '17:30'),
+        }),
+        '2026-11-03': row('2026-11-03', { checkOutAt: at('2026-11-03', '17:00') }),
+      },
+    });
+    expect(dayOf(days, '2026-11-02')).toMatchObject({ presentMinutes: 360, workedMinutes: 360 });
+    expect(dayOf(days, '2026-11-02').marks.shortDay).toBe(false);
+    expect(dayOf(days, '2026-11-03')).toMatchObject({ presentMinutes: 390, workedMinutes: 390 });
+    expect(dayOf(days, '2026-11-03').marks.shortDay).toBe(true);
+    expect(dayOf(days, '2026-11-02').leave).toMatchObject({
+      part: 'hours',
+      fromTime: '09:30',
+      toTime: '11:30',
+    });
+    expect(summary.leave).toEqual({
+      paid: { days: 0, minutes: 120 + 60 + 120 },
+      unpaid: { days: 0, minutes: 0 },
+      total: { days: 0, minutes: 300 },
+      planned: { days: 0, minutes: 180 },
+    });
+    const tones = Object.fromEntries(days.map((item) => [item.date, toneOfDay(item, TODAY)]));
+    expect(tones['2026-11-02']).toBe('office');
+    expect(tones['2026-11-04']).toBe('missing'); // H27: a working day without a check-in
+    expect(tones['2026-11-23']).toBe('leave'); // still to come
   });
 });
 

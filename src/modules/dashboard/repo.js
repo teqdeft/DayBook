@@ -387,43 +387,6 @@ export function listOpenEditRequests(userId, from, to) {
     .orderBy([{ column: 'q.createdAt' }, { column: 'q.id' }]);
 }
 
-/**
- * The person's tasks whose latest submitted version is still in progress (the version no later
- * submitted task was carried from), reported on or after `since`, leaving out lines the person
- * closed from the suggestions ("Done already", "Not needed"; CONTRACT 24, from migration 017 on).
- * Oldest first report first.
- */
-export function listOpenTasks(userId, since) {
-  const carriedLater = db('reportTasks as t2')
-    .join('reportEntries as e2', 'e2.id', 't2.entryId')
-    .join('dailyReports as r2', 'r2.id', 'e2.reportId')
-    .whereRaw('t2.carried_from_task_id = t.id')
-    .where('r2.status', 'submitted')
-    .select(db.raw('1'));
-  return readWithTodoColumns((withClosed) =>
-    db('reportTasks as t')
-      .join('reportEntries as e', 'e.id', 't.entryId')
-      .join('dailyReports as r', 'r.id', 'e.reportId')
-      .leftJoin('projects as p', 'p.id', 'e.projectId')
-      .leftJoin('projectRequests as pr', 'pr.id', 'e.projectRequestId')
-      .where({ 'r.userId': userId, 'r.status': 'submitted', 't.status': 'in_progress' })
-      .where('r.workDate', '>=', since)
-      .whereNotExists(carriedLater)
-      .modify((q) => {
-        if (withClosed) q.whereNull('t.carryClosedAt');
-      })
-      .select(
-        't.id',
-        't.title',
-        't.firstReportedOn',
-        'r.workDate',
-        db.raw('COALESCE(p.name, pr.name) as project_name'),
-        'p.color',
-      )
-      .orderBy([{ column: 't.firstReportedOn' }, { column: 't.id' }]),
-  );
-}
-
 // ---------- company (Overview) ----------
 
 /** { active, urgent } project counts. */

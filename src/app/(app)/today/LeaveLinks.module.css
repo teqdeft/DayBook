@@ -1,0 +1,25 @@
+/* Today's leave lines under "Taking leave?" (CONTRACT 30, Screens, the help lines), on top of the
+   page's .helpText line: long replies wrap anywhere instead of widening the page. */
+.line {
+  overflow-wrap: anywhere;
+}
+
+.text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* 44 px to tap Ask and each Cancel on a phone and on touch (the Button's text variant has no
+   height of its own). */
+@media (max-width: 640px), (pointer: coarse) {
+  .line {
+    min-height: 44px;
+    align-items: center;
+  }
+
+  .hit {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+  }
+}

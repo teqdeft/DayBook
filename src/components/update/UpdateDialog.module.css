@@ -1,0 +1,78 @@
+/* The Update ready pop-up (CONTRACT 31, Look): the Dialog at width 480, hung from a fixed top line
+   so Skip, Done and the notices only move its bottom edge (the tallest pop-up keeps 24 px below
+   it). --wn-chrome is the pop-up's height without the picture plus its margins, measured on the
+   built pop-up: the slides' picture gives way first on short screens, so Next never needs a
+   scroll. The sheet's sum is measured at 360 px wide (the words wrap most there), with its
+   stacked footer and the Dialog's 32 px above it. */
+.popup[role='dialog'] {
+  --wn-chrome: 475px;
+  --wn-chrome-sheet: 538px;
+}
+
+@media (min-width: 521px) {
+  .popup[role='dialog'] {
+    align-self: flex-start;
+    margin-top: clamp(0px, calc(100dvh - 721px), calc(10dvh - 24px));
+  }
+}
+
+/* While the cover fades in under it, the leaving pop-up stays above for its exit. */
+:global([data-dialog-root][data-closing]):has(> .popup) {
+  z-index: 1001;
+}
+
+/* The title takes focus when the pop-up opens: no ring on it (the X and the buttons keep theirs). */
+.titleText:focus-visible {
+  box-shadow: none;
+}
+
+/* "Until you update, this page won't refresh by itself." under the description. */
+.second {
+  display: block;
+  margin-top: 4px;
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.notice {
+  display: flex;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--radius-control);
+  background: var(--marigold-soft);
+}
+
+.noticeIcon {
+  flex: none;
+  margin-top: 2px;
+  color: var(--marigold-text);
+}
+
+.noticeBold {
+  font-weight: 600;
+  line-height: 20px;
+  color: var(--ink);
+}
+
+.noticeLine {
+  margin-top: 2px;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--ink-2);
+}
+
+.info {
+  background: var(--primary-soft);
+}
+
+.info .noticeIcon {
+  color: var(--primary-text);
+}
+
+/* The bottom sheet: the main button full width first, the other one under it (shots 10, x-phone). */
+@media (max-width: 520px) {
+  .popup[role='dialog'] [data-update-main] {
+    order: -1;
+    flex-basis: 100%;
+  }
+}

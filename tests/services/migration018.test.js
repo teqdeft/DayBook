@@ -22,6 +22,7 @@ import { timers } from '@/modules/timers';
 import { companyNow } from '@/worker/clock';
 import * as migration018 from '../../db/migrations/018_hr_tools.js';
 import { resetDatabase } from '../helpers/db.js';
+import { rollBackTo } from '../helpers/migrations.js';
 import {
   at,
   awayBreaks,
@@ -41,6 +42,17 @@ import {
 } from './migration018Kit.js';
 import { createWorld, NOV2, OFFICE_IP, setClock, TODAY, YESTERDAY } from './migration018World.js';
 import { caught } from './timersKit.js';
+
+const MIGRATION_022 = '022_leave_requests.js';
+
+/**
+ * Rolls 022 back first when it has run (CONTRACT 30), and 023 before it (CONTRACT 32, rollBackTo):
+ * 018's down can't drop leave_entries while leave_requests points at it. They stay down until
+ * afterAll's latest (the migrate below runs 018 only), so the second 018 down finds them down.
+ */
+async function rollBack022() {
+  await rollBackTo(db, MIGRATION_022);
+}
 
 const jar = new Map();
 const store = {
@@ -149,14 +161,18 @@ describe('migration 018: tables, columns, keys', () => {
 
 describe('before migration 018 (the code deployed, the migrate line not run yet)', () => {
   beforeAll(async () => {
+    // 022 first. The 1.15 leave requests then read as none (migration022.js), never as 018 missing.
+    await rollBack022();
     await db.migrate.down({ name: MIGRATION });
     expect(await tablesOf(NEW_TABLES)).toEqual({});
     // The first migrate claims the deploy day's late alerts again (Data step 8).
     await db('jobRuns').where({ job: 'late-alerts' }).del();
-    world = await createWorld();
-    reportsBefore = await reportTables();
+    // Listening before the world is made: since 1.15's leave by hours (CONTRACT 32 H20) a break
+    // reads the person's day, so the world's break is the first to warn about the calendar.
     vi.spyOn(logger, 'warn').mockImplementation((...args) => warnings.push(args));
     vi.spyOn(logger, 'error').mockImplementation((...args) => errors.push(args));
+    world = await createWorld();
+    reportsBefore = await reportTables();
   });
 
   afterAll(() => {
@@ -532,6 +548,7 @@ describe('down, then up again', { timeout: MIGRATE_MS }, () => {
       .select('id', 'userId', 'attendanceId', 'startedAt', 'endedAt', 'pausedEntryId');
     audits = await db('auditLogs').whereNot({ action: 'attendance.away_backfill' }).orderBy('id');
     const hrFixed = await db('attendanceBreaks').where({ endReason: 'hr' }).first('id');
+    await rollBack022();
     await db.migrate.down({ name: MIGRATION });
     expect(await tablesOf(NEW_TABLES)).toEqual({});
     expect(await columnsOf('attendance')).toEqual({});

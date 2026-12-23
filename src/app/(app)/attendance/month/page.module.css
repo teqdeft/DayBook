@@ -235,3 +235,14 @@
     padding: 14px 16px 16px;
   }
 }
+
+/* CONTRACT 32: a long leave amount ("2 days, 29h 30m") stays inside a phone's half-width KPI. */
+@media (max-width: 479px) {
+  .longAmount {
+    font-size: 26px;
+  }
+
+  .longerAmount {
+    font-size: 22px;
+  }
+}

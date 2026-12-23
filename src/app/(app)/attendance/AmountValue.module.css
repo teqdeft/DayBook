@@ -1,0 +1,14 @@
+/* An amount of leave (CONTRACT 32, Look): it may wrap after its comma (the person page's stat
+   value is nowrap otherwise), never inside a part, and the comma keeps its own narrow width in
+   tabular figures. */
+.amount {
+  white-space: normal;
+}
+
+.part {
+  white-space: nowrap;
+}
+
+.comma {
+  font-variant-numeric: normal;
+}

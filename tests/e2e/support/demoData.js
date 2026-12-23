@@ -10,8 +10,14 @@
 // CONTRACT 29 adds two reads for my-tasks-status.spec.js: notificationsFor (the reported-done
 // notices a person got, which the bell shows only once they arrive) and completedTask (whether a
 // task is closed, when and by whom).
+// CONTRACT 30 adds the demo's days (demoAnchorDate, demoDayBefore: the anchor and the working days
+// before it, as db/demo/calendar.js counts them), a person's leave requests and check-in of today
+// (leave-requests.spec.js), a task's work status kept and put back (blocked-and-due.spec.js), and
+// a report turned into a draft and put back (missed-report.spec.js: setReportState and
+// restoreReportState).
 import knex from 'knex';
 import { buildKnexConfig } from '../../../knexfile.js';
+import { addDays, isoWeekday } from '../../../src/lib/time.js';
 
 let connection = null;
 
@@ -176,12 +182,26 @@ export async function companyToday() {
   return new Intl.DateTimeFormat('en-CA', { timeZone }).format(new Date());
 }
 
+/**
+ * A Settings value. A JSON column: MySQL 8 hands back the parsed value (a time zone is then a
+ * plain string), MariaDB the JSON text.
+ */
+async function settingValue(key, fallback) {
+  const row = await db()('settings').where({ key }).first('value');
+  const value = row?.value ?? null;
+  if (value === null) return fallback;
+  if (typeof value !== 'string') return value;
+  try {
+    return JSON.parse(value);
+  } catch {
+    return value;
+  }
+}
+
 /** The company time zone (Settings). */
-async function companyTimeZone() {
-  const row = await db()('settings').where({ key: 'timezone' }).first('value');
-  // A JSON column: MySQL 8 hands back the parsed string, MariaDB the JSON text.
-  const value = row?.value ?? '"Asia/Kolkata"';
-  return String(value).startsWith('"') ? JSON.parse(value) : value;
+export async function companyTimeZone() {
+  const value = await settingValue('timezone', 'Asia/Kolkata');
+  return String(value);
 }
 
 /**
@@ -320,4 +340,149 @@ export async function removeTasks(projectId, prefix) {
     .where({ projectId })
     .andWhere('title', 'like', `${prefix} %`)
     .delete();
+}
+
+/** The company's working days (Settings), ISO weekdays, Monday = 1. */
+async function companyWorkingDays() {
+  const value = await settingValue('working_days', [1, 2, 3, 4, 5]);
+  return value.map(Number);
+}
+
+/**
+ * The demo's anchor day (db/demo/calendar.js anchorDate): today's company date when it is a
+ * working day, else the last working day before it (a weekend anchors to Friday).
+ * @returns {Promise<string>} 'YYYY-MM-DD'
+ */
+export async function demoAnchorDate() {
+  const workingDays = await companyWorkingDays();
+  let date = await companyToday();
+  while (!workingDays.includes(isoWeekday(date))) date = addDays(date, -1);
+  return date;
+}
+
+/**
+ * The date `n` working days before `date`, counted as the demo counts its offsets (the Settings
+ * weekdays; holidays are not skipped, db/demo/calendar.js dateAtOffset).
+ * @param {string} date 'YYYY-MM-DD'
+ * @param {number} n
+ * @returns {Promise<string>} 'YYYY-MM-DD'
+ */
+export async function demoDayBefore(date, n) {
+  const workingDays = await companyWorkingDays();
+  let day = date;
+  for (let left = n; left > 0;) {
+    day = addDays(day, -1);
+    if (workingDays.includes(isoWeekday(day))) left -= 1;
+  }
+  return day;
+}
+
+/**
+ * A person's leave requests (CONTRACT 30, migration 022), newest first.
+ * @param {string} email
+ * @returns {Promise<Array<{ id: number, fromDate: string, toDate: string, part: string,
+ *   leaveType: string, reason: string | null, status: string, reply: string | null,
+ *   leaveEntryId: number | null }>>}
+ */
+export async function leaveRequestsFor(email) {
+  const userId = await userIdByEmail(email);
+  return db()('leaveRequests')
+    .where({ userId })
+    .orderBy('id', 'desc')
+    .select(
+      'id',
+      'fromDate',
+      'toDate',
+      'part',
+      'leaveType',
+      'reason',
+      'status',
+      'reply',
+      'leaveEntryId',
+    );
+}
+
+/**
+ * A person's attendance row of today (their check-in), or null.
+ * @param {string} email
+ * @returns {Promise<{ id: number, checkInAt: Date } | null>}
+ */
+export async function checkInToday(email) {
+  const userId = await userIdByEmail(email);
+  const row = await db()('attendance')
+    .where({ userId, workDate: await companyToday() })
+    .first('id', 'checkInAt');
+  return row ?? null;
+}
+
+const WORK_STATUS_COLUMNS = ['workStatus', 'workStatusAt', 'workStatusBy'];
+
+/**
+ * A task's work status as it is now (CONTRACT 29), to put back with restoreWorkStatus.
+ * @param {number} taskId
+ * @returns {Promise<{ workStatus: string | null, workStatusAt: Date | null,
+ *   workStatusBy: number | null }>}
+ */
+export async function workStatusOf(taskId) {
+  const row = await db()('projectTasks').where({ id: taskId }).first(WORK_STATUS_COLUMNS);
+  if (!row) throw new Error(`The demo data has no task ${taskId}.`);
+  return row;
+}
+
+/**
+ * Puts a task's work status back as workStatusOf read it (no notice, no audit).
+ * @param {number} taskId
+ * @param {{ workStatus: string | null, workStatusAt: Date | null, workStatusBy: number | null }}
+ *   saved
+ */
+export async function restoreWorkStatus(taskId, saved) {
+  await db()('projectTasks').where({ id: taskId }).update(saved);
+}
+
+const REPORT_STATE_COLUMNS = [
+  'status',
+  'firstSubmittedAt',
+  'submittedAt',
+  'locksAt',
+  'unlockedUntil',
+  'revision',
+];
+
+/**
+ * Turns a person's report of a day into another state, as no screen can: a submitted report back
+ * into a draft that locks at `locksAt` (missed-report.spec.js). The submitted times and an edit's
+ * unlock go with a draft. Answers what was there, for restoreReportState.
+ * @param {string} email
+ * @param {string} date 'YYYY-MM-DD'
+ * @param {{ status: 'draft' | 'submitted', locksAt: Date }} state
+ * @returns {Promise<object>} the report's state before, with its id
+ */
+export async function setReportState(email, date, { status, locksAt }) {
+  const userId = await userIdByEmail(email);
+  const saved = await db()('dailyReports')
+    .where({ userId, workDate: date })
+    .first(['id', ...REPORT_STATE_COLUMNS]);
+  if (!saved) throw new Error(`The demo data has no report of ${email} on ${date}.`);
+  const draft = status === 'draft';
+  await db()('dailyReports')
+    .where({ id: saved.id })
+    .update({
+      status,
+      locksAt,
+      unlockedUntil: null,
+      ...(draft ? { firstSubmittedAt: null, submittedAt: null } : {}),
+    });
+  return saved;
+}
+
+/**
+ * Puts a report back as setReportState found it (a submit in between is undone too).
+ * @param {string} email
+ * @param {string} date 'YYYY-MM-DD'
+ * @param {object} saved setReportState's answer
+ */
+export async function restoreReportState(email, date, saved) {
+  const userId = await userIdByEmail(email);
+  const { id, ...state } = saved;
+  await db()('dailyReports').where({ id, userId, workDate: date }).update(state);
 }

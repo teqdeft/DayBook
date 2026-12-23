@@ -30,7 +30,8 @@ const PRESENCE_EVERY_MS = 30_000;
  *   alerted?: () => Set<number>, stackIds?: () => Iterable<number>,
  *   onBatch: (batch: object) => void, onItemsRead?: (ids: number[] | 'all') => void,
  *   onBellOpen?: (open: boolean) => void, onStop?: (reason: string) => void,
- *   tabId?: string }} options
+ *   onBuild?: (build: { build: string | null, version: string | null }) => void,
+ *   tabId?: string }} options `onBuild`: each result's build headers (CONTRACT 31, U3)
  */
 export function createLiveTab(options) {
   const { userId, store, now, setTimer = setTimeout, clearTimer = clearTimeout } = options;
@@ -139,6 +140,8 @@ export function createLiveTab(options) {
     const gapMs = gapOf({ checkedAt: result.checkedAt, lastCheckedAt, mountedAt });
     lastCheckedAt = Math.max(lastCheckedAt ?? -Infinity, result.checkedAt);
     lastResultAt = now();
+    if (Object.hasOwn(result, 'build'))
+      options.onBuild?.({ build: result.build, version: result.version });
     const items = newItems(result.items, store.cursor, store.hidden);
     store.applyAnswer(result);
     batcher.add(items, {

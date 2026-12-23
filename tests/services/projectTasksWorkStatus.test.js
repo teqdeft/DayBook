@@ -48,14 +48,15 @@ describe('setWorkStatus: who may set it', () => {
     const { acme } = projects;
     const forSimran = await addTask(acme, 'Login page', { assigneeId: people.simran.id });
     const anyone = await addTask(acme, 'SEO meta tags');
-    for (const [user, id, status] of [
-      [people.riya, forSimran, 'in_progress'],
-      [people.ceo, forSimran, 'blocked'],
-      [people.riya, anyone, 'blocked'],
-      [people.meera, anyone, 'in_progress'],
+    // CONTRACT 30: the CEO's Blocked tells Riya (the creator and PM); her own Blocked tells no one.
+    for (const [user, id, status, toldNames] of [
+      [people.riya, forSimran, 'in_progress', []],
+      [people.ceo, forSimran, 'blocked', ['Riya Kapoor']],
+      [people.riya, anyone, 'blocked', []],
+      [people.meera, anyone, 'in_progress', []],
     ]) {
       const answer = await set(user, id, status);
-      expect(answer).toMatchObject({ id, status: 'open', changed: true, toldNames: [] });
+      expect(answer).toMatchObject({ id, status: 'open', changed: true, toldNames });
       expect(answer.workStatus).toMatchObject({ status, source: 'hand', byId: user.id });
     }
   });

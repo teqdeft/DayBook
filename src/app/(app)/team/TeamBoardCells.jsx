@@ -9,10 +9,12 @@ import styles from './TeamBoard.module.css';
 /**
  * Check-in time with its "Late 38m" tag, and a marigold "On break" tag under it while the person
  * is on a break (hover shows since when). Someone off today shows their tag instead (CONTRACT
- * 25): "On leave" or "On leave, first half" teal, "Holiday" green, "Day off" neutral.
+ * 25): "On leave" or "On leave, first half" teal, "Holiday" green, "Day off" neutral. Inside
+ * today's leave hours (CONTRACT 32, H44) a teal "On leave until 4:00 PM" stacks under the
+ * check-in time as "On break" does, or stands in place of the dash.
  * @param {{ row: { checkIn: string|null, late: string|null, onBreak?: boolean,
- *   breakSince?: string|null, offTag?: { label: string, tone: string } | null }, tz: string }}
- *   props
+ *   breakSince?: string|null, offTag?: { label: string, tone: string } | null,
+ *   leaveTag?: { label: string, tone: string } | null }, tz: string }} props
  */
 export function CheckInCell({ row, tz }) {
   if (!row.checkIn && row.offTag) {
@@ -22,7 +24,12 @@ export function CheckInCell({ row, tz }) {
       </Tag>
     );
   }
-  if (!row.checkIn) return <span className={styles.dash}>—</span>;
+  const leave = row.leaveTag ? (
+    <Tag tone={row.leaveTag.tone} padX={8}>
+      {row.leaveTag.label}
+    </Tag>
+  ) : null;
+  if (!row.checkIn) return leave ?? <span className={styles.dash}>—</span>;
   const time = (
     <span className={styles.checkIn}>
       <span className={styles.time}>{row.checkIn}</span>
@@ -33,14 +40,17 @@ export function CheckInCell({ row, tz }) {
       ) : null}
     </span>
   );
-  if (!row.onBreak) return time;
+  if (!row.onBreak && !leave) return time;
   const since = row.breakSince ? formatTimeAmPm(row.breakSince, tz) : null;
   return (
     <span className={styles.checkInStack}>
       {time}
-      <Tag tone="marigold" padX={8} dot title={since ? `On break since ${since}` : undefined}>
-        On break
-      </Tag>
+      {leave}
+      {row.onBreak ? (
+        <Tag tone="marigold" padX={8} dot title={since ? `On break since ${since}` : undefined}>
+          On break
+        </Tag>
+      ) : null}
     </span>
   );
 }

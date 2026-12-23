@@ -21,6 +21,7 @@ const INFINITE = {
   'src/components/TimerChip.module.css': 'still',
   'src/app/(app)/ask/AskChat.module.css': 'still',
   'src/components/LaunchSplash.module.css': 'hidden', // launchScript.js skips it with reduce too
+  'src/components/update/UpdateCover.module.css': 'still', // the waiting pulse (CONTRACT 31)
 };
 const REDUCE = '(prefers-reduced-motion: reduce)';
 const LAYOUT =

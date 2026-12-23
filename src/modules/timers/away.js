@@ -2,7 +2,10 @@
 // screen time, or a no-data gap during which someone else's screen time was recorded, of at
 // least timerAwayMinutes inside one of today's timer entries is asked about once: "Keep, I was
 // working" or "Remove, it was a break" (or "I had left" after the day end). One screen-time read
-// per call; the answers are in awayAnswer.js, Put back in awayPutBack.js.
+// per call; the answers are in awayAnswer.js, Put back in awayPutBack.js. Leave by hours (CONTRACT
+// 32 H26): the day end is the person's day's (hours at the end of the shift bring it to their
+// start), and away time inside leave hours is asked about as any other; its away break lies inside
+// the leave, so breakTotalsIn leaves it out of the allowance (H20).
 import { logger } from '@/lib/logger';
 import { dayjs } from '@/lib/time';
 import { activity } from '@/modules/activity';

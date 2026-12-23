@@ -1,0 +1,71 @@
+/* The Update ready tab (CONTRACT 31, Look): fixed at the top, over the sidebar (10), under the
+   search and the bell (40), the drawer's scrim (44), Drawer (50) and Dialog (60). Centred on the
+   main column at 1024 px and up with `translate` (the entrance moves `transform` only). */
+.tab {
+  position: fixed;
+  top: 0;
+  left: calc(var(--sidebar-width) + (100vw - var(--sidebar-width)) / 2);
+  z-index: 35;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 14px 0 12px;
+  border: 0;
+  border-radius: 0 0 10px 10px;
+  background: var(--primary);
+  color: var(--on-primary);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  box-shadow: var(--shadow-menu);
+  cursor: pointer;
+  translate: -50% 0;
+  animation: tab-in var(--dur-in) var(--ease-decelerate) both;
+  transition: background-color var(--dur-press) var(--ease-press);
+}
+
+.tab:hover {
+  background: var(--primary-hover);
+}
+
+.tab:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.icon {
+  flex: none;
+}
+
+@keyframes tab-in {
+  from {
+    opacity: 0;
+    transform: translateY(calc(var(--shift-in) * -1));
+  }
+}
+
+@media (max-width: 1023px) {
+  .tab {
+    left: 50%;
+    height: 40px;
+    padding: 0 18px 0 16px;
+    border-radius: 0 0 12px 12px;
+    font-size: 14px;
+  }
+
+  /* Its hit area reaches 4 px further down. */
+  .tab::before {
+    content: '';
+    position: absolute;
+    inset: 0 0 -4px;
+  }
+}
+
+@media (pointer: coarse) {
+  .tab {
+    height: 40px;
+  }
+}

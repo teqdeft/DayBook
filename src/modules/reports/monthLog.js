@@ -67,6 +67,18 @@ function holidayOf(personDay) {
   return personDay.holiday && personDay.weekday ? { name: personDay.holiday.name } : null;
 }
 
+/** The day's leave as My log shows it: part, times (null unless hours), pay and type. */
+function leaveView({ part, fromTime = null, toTime = null, paid, leaveType }) {
+  return { part, fromTime, toTime, paid, leaveType };
+}
+
+/** Present time without the day's leave hours (CONTRACT 32 H20; no breaks needed for it). */
+function presentOf(row, personDay, tz) {
+  if (!row) return 0;
+  const time = attendance.dayTime({ row, breaks: [], day: personDay, at: nowDate(), tz });
+  return Number(time.presentMinutes) || 0;
+}
+
 /** Holiday or full-day leave without a check-in: the row reads 'holiday' or 'on_leave'. */
 function offStatusOf(personDay) {
   if (holidayOf(personDay)) return 'holiday';
@@ -92,8 +104,9 @@ function buildDay({ day, personDay, today, attendanceRow, report, entries, pendi
     isToday: day === today,
     isWorkingDay: personDay.isWorkingDay,
     holiday: holidayOf(personDay),
-    // The person's own leave: the part, type and pay (CONTRACT 25), never HR's note.
-    leave: leave ? { part: leave.part, paid: leave.paid, leaveType: leave.leaveType } : null,
+    // The person's own leave: the part (with its times, CONTRACT 32), type and pay (CONTRACT 25),
+    // never HR's note.
+    leave: leave ? leaveView(leave) : null,
     attendance: attendanceRow
       ? {
           checkInAt: attendanceRow.checkInAt,
@@ -103,9 +116,7 @@ function buildDay({ day, personDay, today, attendanceRow, report, entries, pendi
           checkoutStatus: attendanceRow.checkoutStatus,
         }
       : null,
-    presentMinutes: attendanceRow
-      ? Number(attendance.presentMinutes(attendanceRow, nowDate(), current.timezone)) || 0
-      : 0,
+    presentMinutes: presentOf(attendanceRow, personDay, current.timezone),
     report: report
       ? {
           id: report.id,
@@ -127,13 +138,17 @@ function buildDay({ day, personDay, today, attendanceRow, report, entries, pendi
 /**
  * The working days so far and what became of them, from attendance.dayCounts (CONTRACT 25): a
  * working day counts once it has passed, or today once checked in or on leave; present, leave
- * and absent may be halves (half-day leave). Holidays and days off never count.
+ * and absent may be halves (half-day leave). Holidays and days off never count. leaveAmount is
+ * the leave so far as whole days plus minutes, today's hours too before a check-in, as the
+ * month view counts them (CONTRACT 32 H33, My log's "On leave" count).
  */
 function countDays(items, today) {
   const totals = { workingDays: 0, present: 0, leave: 0, absent: 0 };
+  totals.leaveAmount = { days: 0, minutes: 0 };
   for (const { date, personDay, row } of items) {
     if (!personDay.isWorkingDay || !personDay.employed) continue;
     const counts = attendance.dayCounts({ day: personDay, row, past: date < today });
+    totals.leaveAmount = attendance.addAmounts(totals.leaveAmount, counts.leaveAmount);
     if (date >= today && counts.present + counts.leave === 0) continue;
     totals.workingDays += 1;
     totals.present += counts.present;
@@ -175,6 +190,7 @@ function summarize({ items, days, today, reports, tracks = true }) {
       wfh: withAttendance.filter((d) => d.attendance.location === 'wfh').length,
       late: late.length,
       leave: counted.leave,
+      leaveAmount: counted.leaveAmount, // { days, minutes } (CONTRACT 32 H35)
       // Someone who doesn't track attendance is never "not checked in"; a half-day leave no-show
       // counts half (dayCounts' absent).
       notCheckedIn: tracks ? counted.absent : 0,

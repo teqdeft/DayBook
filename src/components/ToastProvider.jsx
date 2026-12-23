@@ -5,7 +5,8 @@
 // Undo) portals into `useToastSlot()`, under these, so the two never cover each other. Since 1.13
 // (CONTRACT 28, Motion) a toast that goes fades out first (`data-leaving`, removed on its own
 // animationend, with a safety timeout), and the corner sits `--toast-offset` higher while the
-// Table's bulk bar shows.
+// Table's bulk bar shows. Since 1.15 (CONTRACT 31, U9b) it remembers the newest success toast of
+// the last 5 s (`lastToast()`): a save that starts the update shows its toast again after it.
 import {
   createContext,
   useCallback,
@@ -18,12 +19,26 @@ import {
 import { CircleAlert, CircleCheck, X } from 'lucide-react';
 import { DUR } from '@/lib/motion/tokens';
 import { exitTimeout } from '@/lib/motion/presence';
+import { now } from '@/lib/time';
 import styles from './ToastProvider.module.css';
 
 const ToastContext = createContext(null);
 const SlotContext = createContext(null);
 const DURATION = { success: 5000, error: 8000 };
 const MAX_VISIBLE = 4;
+const LAST_TOAST_MS = 5000;
+
+/** The newest success toast and when it showed (U9b). */
+let newest = null;
+
+/**
+ * The newest success toast of the last 5 s, for the update's hand-off flag (CONTRACT 31, U9b).
+ * @returns {{ title: string, body?: string } | null}
+ */
+export function lastToast() {
+  if (!newest || now().valueOf() - newest.at > LAST_TOAST_MS) return null;
+  return newest.body ? { title: newest.title, body: newest.body } : { title: newest.title };
+}
 
 function warnMissingProvider() {
   if (process.env.NODE_ENV !== 'production') {
@@ -74,6 +89,7 @@ function useToastList() {
 
   const toast = useCallback(
     ({ title, body, tone = 'success' }) => {
+      if (tone === 'success') newest = { title, body, at: now().valueOf() };
       nextId.current += 1;
       const id = nextId.current;
       setToasts((list) => [...list, { id, title, body, tone }].slice(-MAX_VISIBLE));

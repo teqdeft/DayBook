@@ -1,8 +1,11 @@
 // Queries of the person's day (CONTRACT 25): company holidays, HR's leave, approved WFH requests,
 // and the attendance rows the day rules re-check. Holidays are always read from the table here,
 // never from the companyDay cache. Tables of migration 018 (holidays, leave_entries) throw errno
-// 1146 before it has run; the callers (calendarReads.js, dayRules.js) guard them.
+// 1146 before it has run; the callers (calendarReads.js, dayRules.js) guard them. The leave times
+// of migration 023 (CONTRACT 32) are read only with `withTimes`, which the callers take from
+// read023 (errno 1054 before 023), and map with partOfRow (calendarReads.js readLeaveRows).
 import { db } from '@/lib/db';
+import { timeColumns } from './migration023';
 
 const LEAVE_COLUMNS = ['id', 'userId', 'fromDate', 'toDate', 'part', 'paid', 'leaveType'];
 
@@ -27,9 +30,13 @@ export async function findNextHoliday(from, to, trx = db) {
 
 /**
  * Leave entries sharing a day with `from`..`to` (of `userIds` when given), without the note.
- * With `withMarkedBy` each row also carries `markedByName` (who marked it).
+ * With `withMarkedBy` each row also carries `markedByName` (who marked it); with `withTimes`
+ * `fromTime` and `toTime` as stored ('09:30:00' or null; errno 1054 before migration 023).
  */
-export function listLeave({ from, to, userIds, withMarkedBy = false }, trx = db) {
+export function listLeave(
+  { from, to, userIds, withMarkedBy = false, withTimes = false },
+  trx = db,
+) {
   if (userIds && userIds.length === 0) return Promise.resolve([]);
   const query = trx('leaveEntries as l')
     .select(LEAVE_COLUMNS.map((column) => `l.${column}`))
@@ -38,6 +45,7 @@ export function listLeave({ from, to, userIds, withMarkedBy = false }, trx = db)
     .orderBy('l.fromDate', 'asc')
     .orderBy('l.id', 'asc');
   if (userIds) query.whereIn('l.userId', userIds);
+  if (withTimes) query.select(timeColumns('l'));
   if (withMarkedBy) {
     query.leftJoin('users as c', 'c.id', 'l.createdBy').select('c.name as markedByName');
   }

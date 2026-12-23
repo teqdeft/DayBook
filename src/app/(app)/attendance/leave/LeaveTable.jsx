@@ -1,8 +1,9 @@
 'use client';
-// The Leave page's table (CONTRACT 25, item 9): Person, Days (", first half"), Working days in
-// this payroll month ("of 5" when the entry has more outside it, "1 day checked in"), Type, Pay,
-// Note (one line, the full text in its title, "—" for the viewer's own entry), Marked by, and a
-// menu with Edit and Delete. 50 a page with the pager. Also the top bar's "Mark leave".
+// The Leave page's table (CONTRACT 25, item 9): Person, Days (", first half", ", 9:30 AM to
+// 11:30 AM" for hours), Leave in this payroll month as an amount (CONTRACT 32: "2 days", "4h 30m";
+// "of 3 days" when the entry has more outside it, "1 day checked in"), Type, Pay, Note (one line,
+// the full text in its title, "—" for the viewer's own entry), Marked by, and a menu with Edit and
+// Delete. 50 a page with the pager. Also the top bar's "Mark leave".
 import { useState } from 'react';
 import Link from 'next/link';
 import { Pencil, Plus, Trash2 } from 'lucide-react';
@@ -13,6 +14,7 @@ import EmptyState from '@/components/EmptyState';
 import Menu from '@/components/Menu';
 import Tag from '@/components/Tag';
 import { trimNumber } from '@/lib/time';
+import { formatAmount, hoursText, isNoLeave } from '@/modules/attendance/leaveHours';
 import LeaveDeleteDialog from '../LeaveDeleteDialog';
 import LeaveDialog from '../LeaveDialog';
 import styles from './page.module.css';
@@ -33,12 +35,35 @@ function PersonCell({ user }) {
   );
 }
 
-function WorkingDaysCell({ row }) {
+/** True when the entry has leave outside the month ("of 3 days"). */
+const cut = (inMonth, whole) =>
+  Boolean(whole) && (whole.days > (inMonth?.days ?? 0) || whole.minutes > (inMonth?.minutes ?? 0));
+
+/** "Wed, 23 Dec, first half" or "Wed, 23 Dec, 9:30 AM to 11:30 AM" (CONTRACT 32). */
+export function DaysCell({ row }) {
+  return (
+    <span className={styles.days}>
+      {row.days}
+      {row.part === 'full' ? null : (
+        <span className={styles.part}>
+          , {row.part === 'hours' ? hoursText(row) : row.partLabel.toLowerCase()}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** The entry's leave in the month (CONTRACT 32, H35): "2 days", "4h 30m", "of 3 days", "—". */
+export function LeaveAmountCell({ row }) {
   return (
     <span className={styles.stack}>
-      <span className={styles.number}>{daysText(row.workingDays)}</span>
-      {row.entryWorkingDays > row.workingDays ? (
-        <span className={styles.mline}>of {trimNumber(row.entryWorkingDays)}</span>
+      {isNoLeave(row.amount) ? (
+        <span className={styles.dash}>—</span>
+      ) : (
+        <span className={styles.number}>{formatAmount(row.amount)}</span>
+      )}
+      {cut(row.amount, row.entryAmount) ? (
+        <span className={styles.mline}>of {formatAmount(row.entryAmount)}</span>
       ) : null}
       {row.checkedInDays > 0 ? (
         <span className={styles.mline}>{daysText(row.checkedInDays)} checked in</span>
@@ -59,20 +84,13 @@ function columnsFor({ viewerId, setDialog }) {
       key: 'days',
       header: 'Days',
       width: 196,
-      render: (row) => (
-        <span className={styles.days}>
-          {row.days}
-          {row.part === 'full' ? null : (
-            <span className={styles.part}>, {row.partLabel.toLowerCase()}</span>
-          )}
-        </span>
-      ),
+      render: (row) => <DaysCell row={row} />,
     },
     {
       key: 'working',
-      header: 'Working days',
+      header: 'Leave',
       width: 118,
-      render: (row) => <WorkingDaysCell row={row} />,
+      render: (row) => <LeaveAmountCell row={row} />,
     },
     { key: 'type', header: 'Type', width: 78, render: (row) => row.typeLabel },
     {

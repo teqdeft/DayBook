@@ -2,6 +2,7 @@
 // takes, the defaults, and the PATCH /api/me/preferences body.
 import { z } from 'zod';
 import { THEMES } from '@/lib/theme';
+import { VERSION_PATTERN } from '@/lib/versions';
 
 /** 'system' follows the computer's light or dark setting (the list lives with the browser code). */
 export { THEMES };
@@ -35,8 +36,12 @@ export const PREFERENCE_DEFAULTS = Object.freeze({
   bellTone: 'chime',
   bellPreview: true,
   theme: 'system',
+  // What's new (CONTRACT 31, W4): the newest version whose slides the person has seen ('' = none
+  // yet). Not a My settings control; Daybook writes it through whatsNew.markSeen.
+  whatsNewSeen: '',
 });
 
+const NOT_A_VERSION = "That isn't a Daybook version.";
 const onOff = (label) => z.boolean({ error: `${label} must be on or off.` });
 
 /** One schema per key: what it may be set to (also used to ignore stored values gone stale). */
@@ -57,6 +62,9 @@ export const PREFERENCE_FIELDS = Object.freeze({
   bellTone: z.enum(BELL_TONES, { error: 'The sound must be Chime, Soft bell, Ding or Pop.' }),
   bellPreview: onOff('Show a preview'),
   theme: z.enum(THEMES, { error: 'Theme must be Match my computer, Light or Dark.' }),
+  whatsNewSeen: z
+    .string({ error: NOT_A_VERSION })
+    .refine((value) => value === '' || VERSION_PATTERN.test(value), { error: NOT_A_VERSION }),
 });
 
 const UNKNOWN_KEY_SHOWN = 40;

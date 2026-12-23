@@ -1,8 +1,10 @@
 // The demo's HR tools (db/demo/hrTools.js, hrRecords.js and hrTimers.js, CONTRACT 25) on any day
 // of the week: Ankit's late check-in today is his 4th of the payroll month, the missing check-outs
 // stay missing (each marked at midnight, Arjun's reminded), Vishal's own check-out is within his
-// shift end but past last seen, the holiday falls inside Karan's leave, and each Remove is written
-// as 1.10 leaves it (the head's updated_at is the copy's created_at, the away break is the gap).
+// shift end but past last seen, the holiday falls inside Karan's leave, each Remove is written
+// as 1.10 leaves it (the head's updated_at is the copy's created_at, the away break is the gap),
+// and Harsh's leave by hours on offset 5 (CONTRACT 32) is stored as the carrier half with both
+// times, its bell and audit say the times, and he checks in at 11:28 that day, not late.
 import { afterEach, describe, expect, it } from 'vitest';
 import { localToUtc, setNowForTests } from '@/lib/time';
 import { payrollMonthOf, payrollPeriod } from '@/modules/attendance/payroll';
@@ -113,6 +115,33 @@ describe.each(DAYS)('the demo HR tools on %s', (day) => {
     expect(karan.fromDate < holiday.holidayDate && holiday.holidayDate < karan.toDate).toBe(true);
   });
 
+  it("stores Harsh's leave by hours, tells him the times and makes 11:28 not late that day", () => {
+    const built = demo(day);
+    const harsh = built.users.get('harsh').id;
+    const date = built.days[5];
+    const entry = built.hr.leave.find((row) => row.userId === harsh);
+    expect(entry).toMatchObject({ fromDate: date, toDate: date, part: 'first_half' });
+    expect(entry).toMatchObject({ fromTime: '09:30', toTime: '11:30', leaveType: 'casual' });
+    expect(entry.createdAt).toEqual(at(built.days[6], '16:10', TZ));
+    const row = rowOf(built, 'harsh', 5);
+    expect(row.checkInAt).toEqual(at(date, '11:28', TZ));
+    expect(row.lateMinutes).toBe(0);
+    const bell = built.hr.notifications.find((item) => item.userId === harsh);
+    expect(bell.title).toMatch(/^Neha Gupta marked leave for you: \w{3}, \d+ \w{3}/);
+    expect(bell.title).toMatch(/, 9:30\u00a0AM to 11:30\u00a0AM$/);
+    expect(bell).toMatchObject({ type: 'leave.marked', body: 'Casual, paid.' });
+    const audit = built.hr.audit.find(
+      (item) => item.action === 'leave.create' && item.entityId === entry.id,
+    );
+    expect(JSON.parse(audit.after)).toMatchObject({
+      part: 'hours',
+      fromTime: '09:30',
+      toTime: '11:30',
+    });
+    // Before this week, so this week's numbers stay.
+    expect(built.days.indexOf(date)).toBeGreaterThan(4);
+  });
+
   it('writes each Remove as a split with the away break in its gap', () => {
     const built = demo(day);
     const { entries, breaks } = built.timers;
@@ -134,5 +163,33 @@ describe.each(DAYS)('the demo HR tools on %s', (day) => {
     expect(minutes('priya')).toBe(55);
     expect(breaks.find((item) => item.source === 'self').workDate).toBe(built.days[1]);
     expect(entries.filter((entry) => entry.workDate === built.anchor)).toHaveLength(2);
+  });
+});
+
+// Neha's "marked leave for you" bells read as the app writes them on the day she marks the leave
+// (that day is the company's today, CONTRACT 30 Copy): days in another year gain their year.
+describe("the demo's leave bells around a year end", () => {
+  const bells = (built) =>
+    Object.fromEntries(
+      ['farhan', 'karan'].map((key) => [
+        key,
+        built.hr.notifications.find(
+          (row) => row.type === 'leave.marked' && row.userId === built.users.get(key).id,
+        ).title,
+      ]),
+    );
+
+  it.each([
+    // Seeded Wed 30 Dec: Karan's leave in January was marked on Tue 29 Dec.
+    ['2026-12-30', 'Mon, 28 Dec', 'Fri, 1 – Tue, 5 Jan 2027'],
+    // Seeded Fri 1 Jan: marked on Thu 31 Dec, so the January days still carry their year.
+    ['2027-01-01', 'Wed, 30 Dec', 'Tue, 5 – Thu, 7 Jan 2027'],
+    // Seeded Mon 4 Jan: Farhan's sick day was marked that same Thu 31 Dec, Karan's on Fri 1 Jan.
+    ['2027-01-04', 'Thu, 31 Dec', 'Wed, 6 – Fri, 8 Jan'],
+  ])('seeded on %s', (day, farhan, karan) => {
+    expect(bells(demo(day))).toEqual({
+      farhan: `Neha Gupta marked leave for you: ${farhan}`,
+      karan: `Neha Gupta marked leave for you: ${karan}`,
+    });
   });
 });

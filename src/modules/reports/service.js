@@ -8,6 +8,7 @@
 //   editRequests.js  edit requests after the lock
 //   queries.js       reads other modules rely on, stuck tasks, report lists
 //   reminders.js     the report-reminder job
+//   missedReport.js  Today's strip and the morning nudge for yesterday's report (CONTRACT 30)
 //   monthLog.js      My log
 //   suggestions.js   unfinished-task suggestions and closing them (CONTRACT 24)
 //   carry.js         the checks on a line carried from a suggestion (CONTRACT 24)
@@ -44,6 +45,8 @@ export {
   listReports,
 } from './queries';
 export { sendReportReminders } from './reminders';
+// CONTRACT 30: Today's missed-report strip and the morning nudge (the missing-report-nudge job).
+export { missedReportFor, sendMissedReportNudges } from './missedReport';
 export { getMonthLog, lockRuleText } from './monthLog';
 export { monthLogWorkbook } from './logExport';
 export { isEditable } from './view';

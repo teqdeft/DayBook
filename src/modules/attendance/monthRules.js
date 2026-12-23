@@ -6,10 +6,14 @@
 //   which cover the whole period. Leave after `through` is leave.planned.
 // - An open row from a day before today counts as a missing check-out (not fixed) with no present
 //   or worked time, whether or not the midnight rule ran.
+// - Leave by hours (CONTRACT 32): its hours are neither present nor worked (dayTime), breaks inside
+//   them don't use the allowance, and leave totals are amounts, whole days plus minutes
+//   (monthLeave.js).
 import { plural } from '@/lib/text';
-import { dayCounts, effectiveLateMinutes, leaveFraction, presenceOf, whereOf } from './calendar';
+import { dayCounts, effectiveLateMinutes, presenceOf, whereOf } from './calendar';
 import { dayMarks } from './marks';
-import { breakMinutesWithin, presentMinutes } from './rules';
+import { personLeave } from './monthLeave';
+import { dayTime } from './rules';
 
 /** "1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st", "101st", "111th". */
 export function ordinal(n) {
@@ -65,6 +69,28 @@ function rowView(row) {
   };
 }
 
+/** Present, break, worked and over-allowance minutes of a day (H20); present null when unknown. */
+function timesOf({ row, timeRow, breaks, day, ctx }) {
+  const { at, tz, settings } = ctx;
+  const time = dayTime({ row: timeRow, breaks, day, at, tz });
+  const present = row && timeRow.checkoutStatus !== 'missing' ? time.presentMinutes : null;
+  const allowance = settings.breakAllowanceMinutes ?? 0;
+  return {
+    presentMinutes: present,
+    breakMinutes: row ? time.breakMinutes : 0,
+    workedMinutes: present === null ? null : time.workedMinutes,
+    overAllowanceMinutes: allowance > 0 ? Math.max(0, time.allowanceBreakMinutes - allowance) : 0,
+  };
+}
+
+/** The MonthDay's leave: part (times for hours, CONTRACT 32), pay, type and HR's note. */
+function leaveView(leave, note) {
+  if (!leave) return null;
+  const { part, fromTime = null, toTime = null } = leave;
+  const paid = leave.paid !== false;
+  return { part, fromTime, toTime, paid, type: leave.leaveType ?? null, note: note ?? null };
+}
+
 function checkoutOf(row, { history, entered, stale }) {
   return {
     wasMissing: Boolean(row) && (history.missing || row.checkoutStatus === 'missing' || stale),
@@ -104,11 +130,7 @@ export function classifyDay({
   const stale = isStaleOpen(row, date, today);
   // A stale open row is counted as a missing check-out: no present, break or worked time.
   const timeRow = stale ? { ...row, checkoutStatus: 'missing' } : row;
-  const present =
-    row && timeRow.checkoutStatus !== 'missing' ? presentMinutes(timeRow, at, tz) : null;
-  const breakMinutes = row ? breakMinutesWithin(breaks, timeRow, at, tz) : 0;
-  const worked = present === null ? null : Math.max(0, present - breakMinutes);
-  const allowance = settings.breakAllowanceMinutes ?? 0;
+  const times = timesOf({ row, timeRow, breaks, day, ctx });
   const counts = dayCounts({ day, row, past: date < today });
   return {
     date,
@@ -117,25 +139,15 @@ export function classifyDay({
     isToday: date === today,
     day,
     holiday: day.holiday ? { name: day.holiday.name } : null,
-    leave: day.leave
-      ? {
-          part: day.leave.part,
-          paid: day.leave.paid !== false,
-          type: day.leave.leaveType ?? null,
-          note: leaveNote ?? null,
-        }
-      : null,
+    leave: leaveView(day.leave, leaveNote),
     row: row ? rowView(row) : null,
     where: whereFor({ day, row, counts, date, today, at, tz }),
     present: counts.present,
     leaveDays: counts.leave,
     absent: counts.absent,
     lateMinutes: effectiveLateMinutes({ row, day }),
-    presentMinutes: present,
-    breakMinutes,
-    workedMinutes: worked,
-    overAllowanceMinutes: allowance > 0 ? Math.max(0, breakMinutes - allowance) : 0,
-    marks: dayMarks({ row: timeRow, day, worked, settings }),
+    ...times, // presentMinutes, breakMinutes, workedMinutes, overAllowanceMinutes
+    marks: dayMarks({ row: timeRow, day, worked: times.workedMinutes, settings }),
     checkout: checkoutOf(row, { history, entered, stale }),
     report: reportOf({ row, submitted, date, today, ...ctx }),
     conflict: counts.conflict,
@@ -201,8 +213,6 @@ const count = (list, test) => list.filter(test).length;
 export function summarizePerson({ person, days, ctx }) {
   const soFar = days.filter((item) => item.date <= ctx.through);
   const later = days.filter((item) => item.date > ctx.through);
-  const paid = sum(soFar, (item) => item.counts.leavePaid);
-  const unpaid = sum(soFar, (item) => item.counts.leaveUnpaid);
   const submitted = count(soFar, (item) => item.row && item.report === 'submitted');
   const missingReports = count(soFar, (item) => item.report === 'not_submitted');
   const totals = {
@@ -216,12 +226,8 @@ export function summarizePerson({ person, days, ctx }) {
     officeDays: sum(soFar, (item) => item.counts.office),
     wfhDays: sum(soFar, (item) => item.counts.wfh),
     daysOffWorked: sum(soFar, (item) => item.counts.dayOffWorked),
-    leave: {
-      paid,
-      unpaid,
-      total: paid + unpaid,
-      planned: sum(later, (item) => (isOwnWorkingDay(item) ? leaveFraction(item.day) : 0)),
-    },
+    // Amounts { days, minutes } (CONTRACT 32 H33): paid, unpaid, total, planned.
+    leave: personLeave({ soFar, later: later.filter(isOwnWorkingDay) }),
     absentDays: sum(soFar, (item) => item.counts.absent),
     lateDays: count(soFar, (item) => item.lateMinutes > 0),
     lateMinutes: sum(soFar, (item) => item.lateMinutes),
@@ -259,6 +265,8 @@ export function toneOfDay(item, today) {
   }
   if (!day.employed) return 'weekend';
   if (day.holiday && day.weekday) return 'holiday';
+  // An hours day is a working day: without a check-in before today it is absent (CONTRACT 32 H27).
+  if (day.leave?.part === 'hours' && date < today && isOwnWorkingDay(item)) return 'missing';
   if (day.leave) return 'leave';
   if (date >= today) return 'future';
   return isOwnWorkingDay(item) ? 'missing' : 'weekend';

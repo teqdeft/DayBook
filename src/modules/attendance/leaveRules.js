@@ -5,7 +5,16 @@
 import { AppError, validationError } from '@/lib/errors';
 import { dayjs, eachDay } from '@/lib/time';
 import { users } from '@/modules/users';
-import { LEAVE_PARTS, LEAVE_TYPE_LABELS, LEAVE_TYPES, PART_LABELS, personDay } from './calendar';
+import {
+  LEAVE_PARTS,
+  LEAVE_TYPE_LABELS,
+  LEAVE_TYPES,
+  PART_LABELS,
+  leaveFraction,
+  personDay,
+} from './calendar';
+import { leaveAmountOf } from './calendarHours';
+import { HOURS_ONE_DAY, NO_LEAVE, PART_MESSAGE, addAmounts, hoursText } from './leaveHours';
 import { showsAttendanceOf } from './rules';
 import { formatDayRange } from './wording';
 
@@ -23,13 +32,17 @@ const validDate = (value) =>
   typeof value === 'string' && DATE_RE.test(value) && dayjs(value, 'YYYY-MM-DD', true).isValid();
 
 /**
- * The days of a leave: the first day, the last (the first when left out), at most 366 days, and
- * a half day on one day only.
- * @param {{ fromDate: string, toDate?: string | null, part?: string }} input
- * @returns {{ fromDate: string, toDate: string, part: 'full' | 'first_half' | 'second_half' }}
+ * The days of a leave (CONTRACT 25, CONTRACT 32 H1): the first day, the last (the first when left
+ * out), at most 366 days, and a half day or hours on one day only. The times aren't checked here:
+ * callers run `checkHours` with the person's shift next (leaveHoursWrite.js).
+ * @param {{ fromDate: string, toDate?: string | null, part?: string,
+ *   fromTime?: string | null, toTime?: string | null }} input
+ * @returns {{ fromDate: string, toDate: string, part: 'full' | 'first_half' | 'second_half' |
+ *   'hours', fromTime: string | null, toTime: string | null }} toDate filled; times null unless
+ *   hours (as given, '' read as null)
  * @throws VALIDATION_FAILED on fromDate, toDate or part
  */
-export function checkLeaveDays({ fromDate, toDate, part = 'full' }) {
+export function checkLeaveDays({ fromDate, toDate, part = 'full', fromTime, toTime }) {
   if (!validDate(fromDate)) throw fieldError('fromDate', 'Pick the first day.');
   const last = toDate || fromDate;
   if (!validDate(last)) throw fieldError('toDate', 'Pick the last day.');
@@ -37,13 +50,14 @@ export function checkLeaveDays({ fromDate, toDate, part = 'full' }) {
   if (dayjs(last).diff(dayjs(fromDate), 'day') + 1 > MAX_LEAVE_DAYS) {
     throw fieldError('toDate', 'Mark up to a year at a time.');
   }
-  if (!LEAVE_PARTS.includes(part)) {
-    throw fieldError('part', 'Pick full day, first half or second half.');
-  }
+  if (!LEAVE_PARTS.includes(part)) throw fieldError('part', PART_MESSAGE);
+  const hours = part === 'hours';
+  if (hours && last !== fromDate) throw fieldError('part', HOURS_ONE_DAY);
   if (part !== 'full' && last !== fromDate) {
     throw fieldError('part', 'Half days are for one day. Pick the same first and last day.');
   }
-  return { fromDate, toDate: last, part };
+  const times = { fromTime: (hours && fromTime) || null, toTime: (hours && toTime) || null };
+  return { fromDate, toDate: last, part, ...times };
 }
 
 /**
@@ -115,30 +129,57 @@ export const HIDDEN_FROM_PREVIEW = { code: 'NOT_FOUND', message: NO_PERSON };
 export const HIDDEN_ENTRY = { code: 'NOT_FOUND', message: 'That leave no longer exists.' };
 
 /**
- * The leave days of an entry between `from` and `to` (inclusive): its working days for the
- * person (holidays, days the company doesn't work, and days before joining or after leaving left
- * out), each 1, or 0.5 for a half day.
- * @param {{ entry: { fromDate: string, toDate: string, part: string }, person: object,
- *   settings: object, holidays: Map<string, { id: number, name: string }>, from?: string,
- *   to?: string }} input person as dayPersonOf(); from and to default to the entry's own days
- * @returns {{ days: number, dates: string[] }} dates = the working days counted
+ * The working days of an entry between `from` and `to` (inclusive) and its amount there (CONTRACT
+ * 32 H33): its working days for the person (holidays, days the company doesn't work, and days
+ * before joining or after leaving left out); each working day of a full entry adds a day, a half
+ * or hours adds that day's `leaveMinutes` (personDay with the entry as its leave, so clipped as
+ * H11). Check-ins aren't read here.
+ * @param {{ entry: { id?: number, fromDate: string, toDate: string, part: string,
+ *   fromTime?: string | null, toTime?: string | null }, person: object, settings: object,
+ *   holidays: Map<string, { id: number, name: string }>, from?: string, to?: string }} input
+ *   person as dayPersonOf(); from and to default to the entry's own days
+ * @returns {{ dates: string[], amount: { days: number, minutes: number } }} dates = the working
+ *   days counted
  */
 export function leaveDaysIn({ entry, person, settings, holidays, from, to }) {
   const start = from && from > entry.fromDate ? from : entry.fromDate;
   const end = to && to < entry.toDate ? to : entry.toDate;
+  const { id = 0, part, fromTime = null, toTime = null } = entry;
+  const leave = { id, part, fromTime, toTime };
   const dates = [];
+  let amount = NO_LEAVE;
   if (start <= end) {
     for (const date of eachDay(start, end)) {
-      const day = personDay({ date, person, settings, holiday: holidays.get(date) ?? null });
-      if (day.isWorkingDay && day.employed) dates.push(date);
+      const holiday = holidays.get(date) ?? null;
+      const day = personDay({ date, person, settings, holiday, leave });
+      if (!day.isWorkingDay || !day.employed) continue;
+      dates.push(date);
+      amount = addAmounts(amount, leaveAmountOf({ day, leave: leaveFraction(day) }).leaveAmount);
     }
   }
-  return { days: dates.length * (entry.part === 'full' ? 1 : 0.5), dates };
+  return { dates, amount };
 }
 
-/** "Mon, 23 – Wed, 25 Nov", or "Fri, 20 Nov, second half" for a half day. */
-export function leaveDaysText({ fromDate, toDate, part }) {
-  const range = formatDayRange(fromDate, toDate);
+/**
+ * "Mon, 23 – Wed, 25 Nov", "Fri, 20 Nov, second half" for a half day, or "Wed, 23 Dec, 9:30 AM
+ * to 11:30 AM" for hours (CONTRACT 32; U+00A0 before AM and PM, a space with `plain`, for audit
+ * reasons, H41); with the company's today, days in another year gain their year ("Fri, 1 Jan
+ * 2027", formatDayRange; H38).
+ * @param {{ fromDate: string, toDate: string, part?: string, fromTime?: string | null,
+ *   toTime?: string | null }} days
+ * @param {string | null} [today] the company's date 'YYYY-MM-DD'
+ * @param {{ plain?: boolean }} [options]
+ * @returns {string}
+ */
+export function leaveDaysText(
+  { fromDate, toDate, part, fromTime, toTime },
+  today = null,
+  { plain = false } = {},
+) {
+  const range = formatDayRange(fromDate, toDate, today);
+  if (part === 'hours') {
+    return fromTime && toTime ? `${range}, ${hoursText({ fromTime, toTime }, { plain })}` : range;
+  }
   return part && part !== 'full' ? `${range}, ${PART_LABELS[part].toLowerCase()}` : range;
 }
 
@@ -148,8 +189,15 @@ export function leaveKindText({ leaveType, paid }) {
   return `${type}, ${paid ? 'paid' : 'unpaid'}.`;
 }
 
-/** What the audit keeps of an entry: { userId, fromDate, toDate, part, paid, leaveType, note }. */
+/**
+ * What the audit keeps of an entry: { userId, fromDate, toDate, part, fromTime, toTime, paid,
+ * leaveType, note } (the times null unless hours, CONTRACT 32).
+ */
 export function leaveSnapshot(entry) {
   const { userId, fromDate, toDate, part, paid, leaveType, note } = entry;
-  return { userId, fromDate, toDate, part, paid: paid !== false, leaveType, note: note ?? null };
+  const hours = part === 'hours';
+  const fromTime = hours ? (entry.fromTime ?? null) : null;
+  const toTime = hours ? (entry.toTime ?? null) : null;
+  const kind = { paid: paid !== false, leaveType, note: note ?? null };
+  return { userId, fromDate, toDate, part, fromTime, toTime, ...kind };
 }

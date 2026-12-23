@@ -2,6 +2,7 @@
 // days end with "Day type" and "Leave" (CONTRACT 25): the person's own leave type and pay, never
 // HR's note.
 import { formatDayShort, toLocal } from '@/lib/time';
+import { attendance } from '@/modules/attendance';
 
 export const LOG_STATUS_LABELS = {
   submitted: 'Submitted',
@@ -24,10 +25,16 @@ function dayType(day) {
   return day.isWorkingDay ? 'Working day' : 'Day off';
 }
 
-/** 'Full day, casual, paid' / 'First half, sick, unpaid', blank without leave. */
+/**
+ * 'Full day, casual, paid' / 'First half, sick, unpaid' / '9:30 AM to 11:30 AM, casual, paid'
+ * (leave by hours, plain spaces: CONTRACT 32 H41), blank without leave.
+ */
 function leaveWords(leave) {
   if (!leave) return '';
-  const part = PART_WORDS[leave.part] ?? PART_WORDS.full;
+  const hours = leave.part === 'hours' && leave.fromTime && leave.toTime;
+  const part = hours
+    ? attendance.hoursText(leave, { plain: true })
+    : (PART_WORDS[leave.part] ?? PART_WORDS.full);
   const type = TYPE_WORDS[leave.leaveType] ?? 'casual';
   return `${part}, ${type}, ${leave.paid === false ? 'unpaid' : 'paid'}`;
 }

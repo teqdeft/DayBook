@@ -1,8 +1,12 @@
 // Queries of the holiday and leave writes and the Leave page (CONTRACT 25, items 6 and 9). The
 // reads every screen shares (holidays of a range, leave without the note) are A's calendarRepo.js.
 // Tables of migration 018 (holidays, leave_entries) throw errno 1146 before it has run; the
-// services guard them (migration018.js).
+// services guard them (migration018.js). The leave times of migration 023 (CONTRACT 32): every
+// leave read names them through read023 (without them before 023) and gives part 'hours' with
+// 'HH:mm' times for an hours leave, never its stored carrier half (H10); every insert and update
+// writes both (null unless hours) through write023, which refuses only an hours write before 023.
 import { db } from '@/lib/db';
+import { read023, timeColumns, withHoursPart, withoutTimes, write023 } from './migration023';
 
 const HOLIDAY_COLUMNS = ['id', 'holidayDate', 'name'];
 const LEAVE_COLUMNS = [
@@ -65,10 +69,24 @@ export function deleteHoliday(id, trx) {
 
 // ---------- leave ----------
 
-/** One leave entry by id (the whole row, note included), or undefined. */
+/** The leave columns, with the two times once migration 023 has run (`withTimes`). */
+const leaveColumns = (withTimes, alias = '') => {
+  const columns = alias ? LEAVE_COLUMNS.map((column) => `${alias}.${column}`) : LEAVE_COLUMNS;
+  return withTimes ? [...columns, ...timeColumns(alias)] : columns;
+};
+
+/** Runs a read with the times (read023) and gives its rows as partOfRow reads them (H10). */
+async function readLeave(run) {
+  const found = await read023(run);
+  return Array.isArray(found) ? found.map(withHoursPart) : withHoursPart(found);
+}
+
+/** One leave entry by id (the whole row, note included, part 'hours' with times), or undefined. */
 export function findLeave(id, trx = db, { forUpdate = false } = {}) {
-  const query = trx('leaveEntries').select(LEAVE_COLUMNS).where({ id }).first();
-  return forUpdate ? query.forUpdate() : query;
+  return readLeave((withTimes) => {
+    const query = trx('leaveEntries').select(leaveColumns(withTimes)).where({ id }).first();
+    return forUpdate ? query.forUpdate() : query;
+  });
 }
 
 /**
@@ -82,27 +100,42 @@ export function findOverlappingLeave(
   trx = db,
   { forUpdate = false } = {},
 ) {
-  const query = trx('leaveEntries')
-    .select(LEAVE_COLUMNS)
-    .where({ userId })
-    .where('fromDate', '<=', toDate)
-    .where('toDate', '>=', fromDate)
-    .orderBy('fromDate', 'asc')
-    .orderBy('id', 'asc')
-    .first();
-  if (excludeId) query.whereNot({ id: excludeId });
-  return forUpdate ? query.forUpdate() : query;
+  return readLeave((withTimes) => {
+    const query = trx('leaveEntries')
+      .select(leaveColumns(withTimes))
+      .where({ userId })
+      .where('fromDate', '<=', toDate)
+      .where('toDate', '>=', fromDate)
+      .orderBy('fromDate', 'asc')
+      .orderBy('id', 'asc')
+      .first();
+    if (excludeId) query.whereNot({ id: excludeId });
+    return forUpdate ? query.forUpdate() : query;
+  });
 }
 
-/** Adds a leave entry and returns its id. */
+/**
+ * Adds a leave entry and returns its id. `record` carries the stored part and both times
+ * (leaveHoursWrite.js storedRow): written once 023 has run, left out before it (UPDATE_NEEDED for
+ * hours).
+ */
 export async function insertLeave(record, trx) {
-  const [id] = await trx('leaveEntries').insert(record);
+  const [id] = await write023(
+    (withTimes) => trx('leaveEntries').insert(withTimes ? record : withoutTimes(record)),
+    { hours: Boolean(record.fromTime) },
+  );
   return id;
 }
 
-/** Saves a leave entry's changed fields. */
+/** Saves a leave entry's changed fields (with both times, as insertLeave). */
 export function updateLeave(id, changes, trx) {
-  return trx('leaveEntries').where({ id }).update(changes);
+  return write023(
+    (withTimes) =>
+      trx('leaveEntries')
+        .where({ id })
+        .update(withTimes ? changes : withoutTimes(changes)),
+    { hours: Boolean(changes.fromTime) },
+  );
 }
 
 /** Deletes a leave entry (a hard delete; the audit row keeps the whole entry). */
@@ -118,29 +151,31 @@ export function deleteLeave(id, trx) {
  *   userAvatarUrl, createdByName and updatedByName
  */
 export function listLeaveEntries({ from, to, id, userId, hideAdmins, max = 2000 }, trx = db) {
-  const query = trx('leaveEntries as l')
-    .join('users as u', 'u.id', 'l.userId')
-    .leftJoin('users as c', 'c.id', 'l.createdBy')
-    .leftJoin('users as m', 'm.id', 'l.updatedBy')
-    .select(LEAVE_COLUMNS.map((column) => `l.${column}`))
-    .select(
-      'u.name as userName',
-      'u.designation as userDesignation',
-      'u.role as userRole',
-      'u.status as userStatus',
-      'u.avatarUrl as userAvatarUrl',
-      'c.name as createdByName',
-      'm.name as updatedByName',
-    )
-    .orderBy('l.fromDate', 'desc')
-    .orderBy('l.id', 'desc')
-    .limit(max);
-  if (to) query.where('l.fromDate', '<=', to);
-  if (from) query.where('l.toDate', '>=', from);
-  if (id) query.where('l.id', id);
-  if (userId) query.where('l.userId', userId);
-  if (hideAdmins) query.whereNot('u.role', 'admin');
-  return query;
+  return readLeave((withTimes) => {
+    const query = trx('leaveEntries as l')
+      .join('users as u', 'u.id', 'l.userId')
+      .leftJoin('users as c', 'c.id', 'l.createdBy')
+      .leftJoin('users as m', 'm.id', 'l.updatedBy')
+      .select(leaveColumns(withTimes, 'l'))
+      .select(
+        'u.name as userName',
+        'u.designation as userDesignation',
+        'u.role as userRole',
+        'u.status as userStatus',
+        'u.avatarUrl as userAvatarUrl',
+        'c.name as createdByName',
+        'm.name as updatedByName',
+      )
+      .orderBy('l.fromDate', 'desc')
+      .orderBy('l.id', 'desc')
+      .limit(max);
+    if (to) query.where('l.fromDate', '<=', to);
+    if (from) query.where('l.toDate', '>=', from);
+    if (id) query.where('l.id', id);
+    if (userId) query.where('l.userId', userId);
+    if (hideAdmins) query.whereNot('u.role', 'admin');
+    return query;
+  });
 }
 
 /** The days from `from` to `to` on which these people have an attendance row: [{ userId, workDate }]. */

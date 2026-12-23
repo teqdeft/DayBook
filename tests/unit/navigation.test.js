@@ -36,6 +36,7 @@ describe('navigation', () => {
     expect(items.map((item) => item.key)).toEqual([
       'projects',
       'team',
+      'dailyReports',
       'myTasks',
       'screenTime',
       'attendance',
@@ -44,6 +45,31 @@ describe('navigation', () => {
     ]);
     expect(activeNavHref(items, '/report')).toBeNull();
     expect(homePathFor(pm)).toBe('/team');
+  });
+
+  it('gives PMs and Admins Daily reports after Team, never HR or employees (CONTRACT 30)', () => {
+    const hr = { role: 'hr', status: 'active', tracksAttendance: true };
+    const keys = (user) =>
+      navigationFor(user, {}, { ask: true, summaries: true }).map((i) => i.key);
+    expect(keys(pm).slice(0, 4)).toEqual(['projects', 'team', 'dailyReports', 'myTasks']);
+    expect(keys(ceo).indexOf('dailyReports')).toBe(keys(ceo).indexOf('team') + 1);
+    expect(keys(hr)).not.toContain('dailyReports');
+    expect(keys(employee)).not.toContain('dailyReports');
+    expect(NAV_ITEMS.dailyReports).toEqual({
+      label: 'Daily reports',
+      href: '/daily-reports',
+      icon: 'ClipboardList',
+      permission: 'team.view',
+    });
+    const item = navigationFor(pm).find((entry) => entry.key === 'dailyReports');
+    expect(item).toMatchObject({ label: 'Daily reports', href: '/daily-reports', badge: 0 });
+    // /daily-reports lights only its own item; /reports lights nothing.
+    expect(activeNavHref(navigationFor(pm), '/daily-reports')).toBe('/daily-reports');
+    expect(activeNavHref(navigationFor(ceo), '/daily-reports')).toBe('/daily-reports');
+    expect(activeNavHref(navigationFor({ ...ceo, tracksAttendance: true }), '/daily-reports')).toBe(
+      '/daily-reports',
+    );
+    expect(activeNavHref(navigationFor(employee), '/reports')).toBeNull();
   });
 
   it('shows the Attendance count to HR and Admins (both decide), never to PMs', () => {
@@ -65,6 +91,7 @@ describe('navigation', () => {
     expect(keys(pm, { summaries: true })).toEqual([
       'projects',
       'team',
+      'dailyReports',
       'myTasks',
       'screenTime',
       'attendance',
@@ -141,6 +168,7 @@ describe('navigation', () => {
       'overview',
       'myTasks',
       'team',
+      'dailyReports',
       'screenTime',
       'projects',
       'attendance',

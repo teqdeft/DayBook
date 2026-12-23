@@ -3,7 +3,8 @@
 // decide on work-from-home requests (CONTRACT 17), above the day table. CONTRACT 25 puts the
 // 1.10 pieces together here: the Day / Month switch (HR, Admin), the "Missing check-out" card as
 // a link to the full list, the holiday notice, the new cells and the side column split in two
-// (.sideAct before the table, .sideInfo after it below 1440 px).
+// (.sideAct before the table, .sideInfo after it below 1440 px). CONTRACT 30: the Leave requests
+// card under the WFH card, for HR and Admins only.
 import Link from 'next/link';
 import { ChevronRight } from 'lucide-react';
 import Button from '@/components/Button';
@@ -19,6 +20,7 @@ import { loadAttendance } from './attendanceData';
 import DayNotice from './DayNotice';
 import { hrefFor } from './dayRows';
 import LeaveCard from './LeaveCard';
+import LeaveRequestsCard from './LeaveRequestsCard';
 import MissingCard from './MissingCard';
 import NeedsLookCard from './NeedsLookCard';
 import WfhRequestsCard from './WfhRequestsCard';
@@ -100,6 +102,9 @@ export default async function AttendancePage({ searchParams }) {
       {data.day.isWorkingDay ? null : <DayNotice day={data.day} />}
 
       {data.wfh ? <WfhRequestsCard wfh={data.wfh} /> : null}
+      {data.canCorrect && data.leaveRequests ? (
+        <LeaveRequestsCard card={data.leaveRequests} />
+      ) : null}
 
       <div className={styles.main}>
         <EveryoneCard

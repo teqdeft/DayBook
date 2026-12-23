@@ -290,6 +290,9 @@ test('a 2 MB file goes up in pieces with a rising bar while another is cancelled
   signInAs,
 }) => {
   const page = await openFiles(signInAs, PEOPLE.pm, 'design');
+  // `next dev` compiles a route on its first visit (over 10 s under load). Compile Status and
+  // Cancel's route now, or the cancel below can outlast the whole other upload.
+  expect((await answerOf(page, '/api/uploads/not-a-key')).status).toBe(404);
   const kept = bigFile('site-video.bin', BIG);
   const stopped = bigFile('old-video.bin', BIG);
   const starts = {};

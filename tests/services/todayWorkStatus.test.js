@@ -4,7 +4,8 @@
 // is the word only (the privacy cut), while its author sees the day; a draft line (a to-do tick)
 // never changes a chip; a task the person reports done stays (it is still open) and leaves Today
 // once a manager completes it; before migration 021 the page still loads and the chips come from
-// the reports alone.
+// the reports alone. CONTRACT 30: overdue rows first, then due today, a Reported done row in its
+// usual place.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { db } from '@/lib/db';
 import { setNowForTests } from '@/lib/time';
@@ -137,6 +138,28 @@ describe("Today's priority rows", () => {
     const after = await rowsOf(vishal);
     expect(after.find((row) => row.id === t.quiet.id)).toBeUndefined();
     expect(after.map((row) => row.title)).toContain('Fix the login page');
+  });
+
+  it('put the overdue rows first, then due today; a Reported done row keeps its place', async () => {
+    const neel = await createUser({ name: 'Neel Shah' });
+    await addMembers(project, [neel]);
+    const task = (title, extra) => createTask(project, { title, assigneeId: neel.id, ...extra });
+    await task('Header nav', { priority: 'p1' });
+    await task('Product page copy', { dueDate: TODAY });
+    const said = await task('Order confirmation page', { dueDate: '2026-12-07' });
+    await task('Later thing', { dueDate: '2026-12-20' });
+    await task('Fix the cart total', { priority: 'p3', dueDate: '2026-12-04' });
+    await projectTasks.setWorkStatus({ user: neel, id: said.id, status: 'done', ip: IP });
+    const rows = await rowsOf(neel);
+    expect(rows.map((row) => row.title)).toEqual([
+      'Fix the cart total',
+      'Product page copy',
+      'Header nav',
+      'Order confirmation page',
+      'Later thing',
+      'Product image zoom',
+    ]);
+    expect(statusOf(rows, said)).toMatchObject({ status: 'done', source: 'hand' });
   });
 
   it('still load before migration 021, the chips from the reports alone', async () => {

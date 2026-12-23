@@ -1,9 +1,11 @@
 // Loads and shapes the month view (CONTRACT 25, item 4): the payroll month's top bar, the five
 // number cards, the filter pills and one row per person. Server only (page.js calls it). Day
-// counts may be halves ("19.5"); durations read as hours and minutes ("152h 30m").
+// counts may be halves ("19.5"); durations read as hours and minutes ("152h 30m"); leave as an
+// amount of days and hours ("1 day, 2h", CONTRACT 32 H34).
 import { formatDayShort, formatDuration, formatMonth, trimNumber } from '@/lib/time';
 import { plural } from '@/lib/text';
 import { attendance } from '@/modules/attendance';
+import { formatAmount, isNoLeave } from '@/modules/attendance/leaveHours';
 import { MONTH_FILTERS } from '@/modules/attendance/monthSchemas';
 import { switcherOf, subtitleOf } from './monthWords';
 
@@ -31,7 +33,7 @@ const people = (count) => `${count} ${plural(count, 'person', 'people')}`;
 const pct = (part, all) => (all > 0 ? Math.min(100, (part / all) * 100) : 0);
 
 /** The five number cards (people = everyone listed, whatever the filter). */
-function monthKpis({ totals, counts, period }) {
+export function monthKpis({ totals, counts, period }) {
   const all = counts.all;
   const holidays = totals.holidays
     ? `${totals.holidays} ${plural(totals.holidays, 'holiday')}`
@@ -60,8 +62,10 @@ function monthKpis({ totals, counts, period }) {
     },
     {
       label: 'Leave',
-      value: num(totals.leaveDays),
-      sub: totals.unpaidLeaveDays > 0 ? `${num(totals.unpaidLeaveDays)} unpaid` : 'all paid',
+      value: formatAmount(totals.leave),
+      sub: isNoLeave(totals.unpaidLeave)
+        ? 'all paid'
+        : `${formatAmount(totals.unpaidLeave)} unpaid`,
       percent: pct(counts.leave, all),
       color: 'teal',
     },
@@ -96,18 +100,16 @@ function presentOf(person, isCurrent) {
   };
 }
 
-function leaveOf({ leave }) {
-  if (!(leave.total > 0) && !(leave.planned > 0)) return null;
+/** An amount and its word ("2h paid", "1 day, 2h planned"), or null for none (CONTRACT 32). */
+const amountLine = (amount, word) => (isNoLeave(amount) ? null : `${formatAmount(amount)} ${word}`);
+
+/** The Leave cell: "2h", then "2h paid" or "1 day paid, 3h unpaid", then "2h planned". */
+export function leaveOf({ leave }) {
+  if (isNoLeave(leave.total) && isNoLeave(leave.planned)) return null;
   return {
-    value: num(leave.total),
-    split: joinParts(
-      [
-        leave.paid > 0 ? `${num(leave.paid)} paid` : null,
-        leave.unpaid > 0 ? `${num(leave.unpaid)} unpaid` : null,
-      ],
-      ', ',
-    ),
-    planned: leave.planned > 0 ? `${days(leave.planned)} planned` : null,
+    value: formatAmount(leave.total),
+    split: joinParts([amountLine(leave.paid, 'paid'), amountLine(leave.unpaid, 'unpaid')], ', '),
+    planned: amountLine(leave.planned, 'planned'),
   };
 }
 

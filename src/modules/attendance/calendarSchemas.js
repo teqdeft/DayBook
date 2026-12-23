@@ -1,9 +1,14 @@
 // zod schemas for the holiday and leave endpoints (CONTRACT 25, items 6 and 9). Messages are
 // written for people and every string has a length check (MySQL 8.4 rejects over-long strings that
 // local MariaDB would cut). The rules that need today or the database (the holiday date window,
-// 60 holidays a year, the days of a leave, the person) are checked by the services.
+// 60 holidays a year, the days of a leave, the person) are checked by the services. Leave by hours
+// (CONTRACT 32, API): two optional times; H1 to H7 need the person's shift, so the services check
+// them (leaveHoursWrite.js); here only their shape and, on create, that hours have both (H6). The
+// create schema is a plain shape plus one shared refine, because zod 4 throws on .omit() and
+// .partial() of a refined object and leaveAskSchemas.js omits userId from the shape.
 import { z } from 'zod';
 import { LEAVE_PARTS, LEAVE_TYPES } from './calendar';
+import { PART_MESSAGE } from './leaveHours';
 import { dateString } from './schemas';
 
 export const HOLIDAY_NAME_MESSAGE = 'Name the holiday (2 to 80 characters).';
@@ -26,7 +31,11 @@ const holidayName = z
   .min(2, HOLIDAY_NAME_MESSAGE)
   .max(80, HOLIDAY_NAME_MESSAGE);
 
-const part = z.enum(LEAVE_PARTS, { error: 'Pick full day, first half or second half.' });
+const part = z.enum(LEAVE_PARTS, { error: PART_MESSAGE });
+/** A time of leave by hours, 'HH:mm' (H2: the steps are the services' check). */
+export const clock = z
+  .string({ error: 'Pick a time on the hour or half hour.' })
+  .regex(/^([01]\d|2[0-3]):[0-5]\d$/, { error: 'Pick a time on the hour or half hour.' });
 const leaveType = z.enum(LEAVE_TYPES, { error: 'Pick casual, sick or other.' });
 const paid = z.boolean({ error: 'Pick paid or unpaid.' });
 
@@ -117,22 +126,48 @@ export const leaveListQuerySchema = z.object({
   offset,
 });
 
-/** POST /api/leave (part, pay and type default to a full, paid, casual day). */
-export const leaveCreateSchema = z.object({
+/**
+ * H6: part 'hours' needs both times ("Pick when the leave starts." on fromTime, "Pick when the
+ * leave ends." on toTime). Shared by every create, approve and ask body (superRefine).
+ * @param {{ part?: string, fromTime?: string | null, toTime?: string | null }} value
+ * @param {import('zod').RefinementCtx} ctx
+ */
+export function hoursRefine(value, ctx) {
+  if (value?.part !== 'hours') return;
+  if (!value.fromTime) {
+    ctx.addIssue({ code: 'custom', path: ['fromTime'], message: 'Pick when the leave starts.' });
+  }
+  if (!value.toTime) {
+    ctx.addIssue({ code: 'custom', path: ['toTime'], message: 'Pick when the leave ends.' });
+  }
+}
+
+/** POST /api/leave as a plain shape (part, pay and type default to a full, paid, casual day). */
+export const leaveCreateShape = z.object({
   userId: idValue('Pick a person.'),
   fromDate: dateString('Pick the first day.'),
   toDate: blankToUndefined(dateString('Pick the last day.').optional()),
   part: part.default('full'),
+  fromTime: clock.nullish(),
+  toTime: clock.nullish(),
   paid: paid.default(true),
   leaveType: leaveType.default('casual'),
   note: note.optional().transform((value) => value ?? null),
 });
 
-/** PATCH /api/leave/:id: what changes (left out = unchanged; a blank note clears it) and why. */
+/** POST /api/leave: the shape and H6. */
+export const leaveCreateSchema = leaveCreateShape.superRefine(hoursRefine);
+
+/**
+ * PATCH /api/leave/:id: what changes (left out = unchanged; a blank note clears it) and why. A
+ * plain shape: the service runs H6 after merging the body with the stored entry.
+ */
 export const leaveUpdateSchema = z.object({
   fromDate: blankToUndefined(dateString('Pick the first day.').optional()),
   toDate: blankToUndefined(dateString('Pick the last day.').optional()),
   part: part.optional(),
+  fromTime: clock.nullish(),
+  toTime: clock.nullish(),
   paid: paid.optional(),
   leaveType: leaveType.optional(),
   note: note.optional(),
@@ -142,11 +177,16 @@ export const leaveUpdateSchema = z.object({
 /** DELETE /api/leave/:id (a body on DELETE, as push/subscriptions) */
 export const leaveDeleteSchema = z.object({ reason });
 
-/** GET /api/leave/preview?userId=&fromDate=&toDate=&part=&excludeId= */
+/**
+ * GET /api/leave/preview?userId=&fromDate=&toDate=&part=&fromTime=&toTime=&excludeId= (no H6:
+ * hours without both times answer `hours: null`, CONTRACT 32 H42).
+ */
 export const leavePreviewQuerySchema = z.object({
   userId: idValue('Pick a person.'),
   fromDate: dateString('Pick the first day.'),
   toDate: blankToUndefined(dateString('Pick the last day.').optional()),
   part: blankToUndefined(part.optional()).transform((value) => value ?? 'full'),
+  fromTime: blankToUndefined(clock.optional()),
+  toTime: blankToUndefined(clock.optional()),
   excludeId: blankToUndefined(idValue('That id is not valid.').optional()),
 });

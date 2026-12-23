@@ -2,6 +2,7 @@
 // and 1). Pure, no database.
 import { describe, expect, it } from 'vitest';
 import { personDay, presenceOf } from '@/modules/attendance/calendar';
+import { isDue } from '@/modules/attendance/checkinReminders';
 import { eveningMessage, morningMessage } from '@/modules/attendance/hrSummaryText';
 import { reminderMessage } from '@/modules/attendance/reminderMessages';
 import { remindKindFor, remindSkipFor } from '@/modules/attendance/remindRules';
@@ -363,5 +364,87 @@ describe('eveningMessage', () => {
     const done = eveningMessage({ ...empty, onShift: 0 }, { origin: ORIGIN });
     expect(done.title).toBe('Evening attendance: everyone has checked out');
     expect(done.slack.split('\n')[1]).toBe('Everyone has checked out and every report is in.');
+  });
+});
+
+// Leave by hours (CONTRACT 32 H23, H39): no check-in remind or reminder while today's leave hours
+// run, HR's Remind says until when, and the morning summary names the hours (plain spaces).
+describe('leave by hours: reminders and the morning summary (CONTRACT 32)', () => {
+  const NBSP = '\u00a0';
+  const START = { id: 30, part: 'hours', fromTime: '09:30', toTime: '11:30' };
+  const MIDDLE = { id: 31, part: 'hours', fromTime: '14:00', toTime: '16:00' };
+  const minutes = (clock) => Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3));
+
+  it('answers "is on leave until" for hours at the start, and "on leave today" for a full day', () => {
+    const early = item({ clock: '10:00', leave: START });
+    expect(early.where).toBe('on_leave');
+    expect(remindSkipFor('check_in', early, ctx('10:00'))).toBe(
+      `Priya Sharma is on leave until 11:30${NBSP}AM.`,
+    );
+    expect(remindKindFor(early, ctx('10:00'))).toBeNull();
+    const full = item({ clock: '10:00', leave: { id: 32, part: 'full' } });
+    expect(remindSkipFor('check_in', full, ctx('10:00'))).toBe('Priya Sharma is on leave today.');
+  });
+
+  it('skips the check-in remind only inside hours in the middle, from F up to T', () => {
+    const before = item({ clock: '13:59', leave: MIDDLE });
+    expect(remindSkipFor('check_in', before, ctx('13:59'))).toBeNull();
+    expect(remindKindFor(before, ctx('13:59'))).toBe('check_in');
+    for (const clock of ['14:00', '15:59']) {
+      expect(remindSkipFor('check_in', item({ clock, leave: MIDDLE }), ctx(clock))).toBe(
+        `Priya Sharma is on leave until 4:00${NBSP}PM.`,
+      );
+    }
+    expect(remindSkipFor('check_in', item({ clock: '16:00', leave: MIDDLE }), ctx('16:00'))).toBe(
+      null,
+    );
+  });
+
+  it('isDue: never inside the leave hours, and from the moved late mark for hours at the start', () => {
+    const middle = dayOf(TODAY, { leave: MIDDLE });
+    expect(isDue(middle, minutes('13:59'), 0)).toBe(false); // the hour after 9:35 has passed
+    const early = { ...middle, lateMark: '13:30' }; // a late mark whose hour runs into the leave
+    expect(isDue(early, minutes('13:45'), 0)).toBe(true);
+    expect(isDue(early, minutes('14:00'), 0)).toBe(false);
+    expect(isDue(early, minutes('14:15'), 0)).toBe(false);
+    const start = dayOf(TODAY, { leave: START });
+    expect(start.lateMark).toBe('11:35'); // 11:30 plus the 5 minutes of grace (H17)
+    expect(isDue(start, minutes('11:00'), 10)).toBe(false);
+    expect(isDue(start, minutes('11:44'), 10)).toBe(false);
+    expect(isDue(start, minutes('11:45'), 10)).toBe(true);
+    expect(isDue(dayOf(TODAY), minutes('09:45'), 10)).toBe(true);
+  });
+
+  it('names hours in the morning summary: until T at the start, else from F to T', () => {
+    const message = morningMessage(
+      {
+        ...MORNING,
+        onLeave: [
+          {
+            name: 'Rohit Verma',
+            part: 'hours',
+            fromTime: '09:30',
+            toTime: '11:30',
+            startsShift: true,
+          },
+          {
+            name: 'Simran Kaur',
+            part: 'hours',
+            fromTime: '14:00',
+            toTime: '16:00',
+            startsShift: false,
+          },
+          { name: 'Meera Nair', part: 'first_half' },
+        ],
+      },
+      { origin: ORIGIN },
+    );
+    expect(message.slack.split('\n')).toContain(
+      '*On leave (3):* Rohit Verma, until 11:30 AM, Simran Kaur, 2:00 PM to 4:00 PM, Meera Nair, first half',
+    );
+    expect(message.slack).not.toContain(NBSP);
+    expect(message.body).toBe(
+      '3 on leave · 2 WFH · 3 waiting for you · 1 missing check-out from yesterday',
+    );
   });
 });

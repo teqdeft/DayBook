@@ -1,13 +1,17 @@
 // Dashboards: read models for the sidebar badges, the Team dashboard, the Employee detailed view,
-// the Company overview and the hours export. Nothing here writes to the database.
+// the Company overview, the hours export and the Daily reports page (CONTRACT 30). Nothing here
+// writes to the database.
+import { logger } from '@/lib/logger';
 import { can } from '@/lib/permissions';
 import { workDate } from '@/lib/time';
+import { attendance } from '@/modules/attendance';
 import { projectTasks } from '@/modules/projectTasks';
 import { settings } from '@/modules/settings';
 import * as repo from './repo';
 
 export { getHoursByProject, getHoursCard, getTeamToday } from './team';
 export { getEmployeeDetail } from './employee';
+export { getDailyReports } from './dailyReports';
 export { daysInProgress, isStuckTask } from './employeeTasks';
 export { getOverview } from './overview';
 export { buildHoursExport } from './exportHours';
@@ -33,14 +37,32 @@ async function myTasksDue(user) {
 }
 
 /**
- * The approval badges, in one query.
+ * Waiting leave requests for the Attendance badge (CONTRACT 30, attendance.countWaitingLeave: one
+ * indexed count; 0 before migration 022). A failed count gives 0 instead of taking the other
+ * badges with it (the shell shows no badges at all when getNavBadges throws).
+ * @param {{ id: number, role: string, status?: string }} user
+ * @returns {Promise<number>}
+ */
+async function waitingLeave(user) {
+  try {
+    return Number(await attendance.countWaitingLeave({ viewer: user })) || 0;
+  } catch (error) {
+    logger.warn({ err: error, userId: user.id }, 'badges: could not count leave requests');
+    return 0;
+  }
+}
+
+/**
+ * The approval badges, in one query, and the waiting leave requests (CONTRACT 30) in one more.
  * requests: pending report edit requests this user may approve (a PM: people who report to them;
  * an Admin: everyone; never their own, as on the Requests screen) plus pending project requests
  * (anyone who handles them);
  * corrections: pending attendance correction requests plus pending work-from-home requests whose
- * last day is today or later (CONTRACT 17), only for people who can correct attendance, never
- * their own (another HR person or an Admin decides on those), and an Admin's only for another
- * Admin (an Admin's attendance is never shown to HR).
+ * last day is today or later (CONTRACT 17) plus waiting leave requests (CONTRACT 30), only for
+ * people who can correct attendance, never their own (another HR person or an Admin decides on
+ * those), and an Admin's only for another Admin (an Admin's attendance is never shown to HR).
+ * The leave count is its own guarded read beside the single SELECT, never inside it: before
+ * migration 022 it answers 0 and every other badge stays.
  * @param {{ id: number, role: string, status?: string }} user
  * @returns {Promise<{ requests: number, corrections: number }>}
  */
@@ -55,15 +77,13 @@ async function approvalCounts(user) {
   }
   // Settings are cached in-process, so the company day costs no query on a page load.
   const wfhFrom = scope.corrections ? await companyToday() : undefined;
-  const counts = await repo.countNavBadges({
-    ...scope,
-    selfId: user.id,
-    withAdmins: user.role === 'admin',
-    wfhFrom,
-  });
+  const [counts, leave] = await Promise.all([
+    repo.countNavBadges({ ...scope, selfId: user.id, withAdmins: user.role === 'admin', wfhFrom }),
+    scope.corrections ? waitingLeave(user) : 0,
+  ]);
   return {
     requests: counts.edits + counts.projects,
-    corrections: counts.corrections + counts.wfh,
+    corrections: counts.corrections + counts.wfh + leave,
   };
 }
 

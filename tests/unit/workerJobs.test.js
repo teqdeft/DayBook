@@ -1,14 +1,22 @@
 // The worker's job lists (CONTRACT 25, "Modules"): every job in src/worker/jobs is scheduled by
 // both workers, the cron run (src/worker/cron.js, one pass a minute on cPanel) and the long-running
 // one (src/worker/index.js). The four HR jobs run before cleanup and never wait in SLOW_JOBS, and
-// at 00:05 a timer still running from yesterday is closed before its row is marked missing. Both
-// files start their process on import, so this reads their source.
+// at 00:05 a timer still running from yesterday is closed before its row is marked missing. The
+// two morning jobs of CONTRACT 30 (the missed-report nudge, then the due bell) come right after
+// the late alerts, before cleanup (and before the AI jobs), never in SLOW_JOBS. Both files start
+// their process on import, so this reads their source.
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 const WORKER = new URL('../../src/worker/', import.meta.url);
 const read = (name) => readFileSync(new URL(name, WORKER), 'utf8');
 const HR_JOBS = ['checkinRemindersJob', 'hrSummaryJob', 'hrEveningSummaryJob', 'lateAlertsJob'];
+// CONTRACT 30: right after lateAlertsJob, in this order.
+const MORNING_JOBS = ['lateAlertsJob', 'missingReportNudgeJob', 'taskDueRemindersJob'];
+
+/** The part of `list` that starts at lateAlertsJob, as long as MORNING_JOBS. */
+const morningRun = (list) =>
+  list.slice(list.indexOf('lateAlertsJob'), list.indexOf('lateAlertsJob') + MORNING_JOBS.length);
 
 /** The job names inside `const <list> = [ ... ]` (or `new Set([ ... ])`) of a source file. */
 function listOf(source, list) {
@@ -44,6 +52,14 @@ describe('the cron run (src/worker/cron.js)', () => {
       minute.indexOf('markMissingCheckoutsJob'),
     );
   });
+
+  it('runs the nudge, then the due bell, right after the late alerts and before cleanup', () => {
+    expect(morningRun(minute)).toEqual(MORNING_JOBS);
+    expect(minute.indexOf('taskDueRemindersJob')).toBeLessThan(minute.indexOf('cleanupJob'));
+    const slow = listOf(source, 'SLOW_JOBS');
+    expect(slow).not.toContain('missingReportNudgeJob');
+    expect(slow).not.toContain('taskDueRemindersJob');
+  });
 });
 
 describe('the long-running worker (src/worker/index.js)', () => {
@@ -58,5 +74,11 @@ describe('the long-running worker (src/worker/index.js)', () => {
     expect(jobs.indexOf('closeOpenTimersJob')).toBeLessThan(
       jobs.indexOf('markMissingCheckoutsJob'),
     );
+  });
+
+  it('starts the nudge, then the due bell, after late alerts, before the AI and cleanup', () => {
+    expect(morningRun(jobs)).toEqual(MORNING_JOBS);
+    expect(jobs.indexOf('taskDueRemindersJob')).toBeLessThan(jobs.indexOf('aiPmSummaryJob'));
+    expect(jobs.indexOf('taskDueRemindersJob')).toBeLessThan(jobs.indexOf('cleanupJob'));
   });
 });

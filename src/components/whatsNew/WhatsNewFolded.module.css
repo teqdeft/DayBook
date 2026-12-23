@@ -1,0 +1,50 @@
+/* What's new folded into one row (CONTRACT 31, Look): the update pop-up's slides once seen. */
+
+.folded {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px 10px 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-muted);
+}
+
+.thumb {
+  flex: none;
+  width: 72px;
+  height: 41px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--picture-mat);
+  object-fit: cover;
+  object-position: top left;
+}
+
+.words {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.title {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  color: var(--ink);
+}
+
+.things {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--muted);
+}
+
+.folded .open {
+  flex: none;
+}
+
+@media (pointer: coarse) {
+  .folded .open {
+    min-height: 44px;
+  }
+}

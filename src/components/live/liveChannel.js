@@ -43,6 +43,10 @@ export const resultMessage = ({ answer, checkedAt, frontTabId, soundTabId }) => 
   more: !!answer.more,
   unreadCount: answer.unreadCount,
   latestId: answer.latestId,
+  ...(Object.hasOwn(answer, 'build') && {
+    build: answer.build ?? null,
+    version: answer.version ?? null,
+  }),
   checkedAt,
   frontTabId: frontTabId ?? null,
   soundTabId: soundTabId ?? null,

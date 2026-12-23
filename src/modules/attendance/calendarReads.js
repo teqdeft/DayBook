@@ -3,7 +3,9 @@
 // working day before a date, and the holiday and leave reads the screens show. Before migration
 // 018 holidays and leave read as none (`available: false`) and the weekday rule applies, as 1.09.
 // Without `leaveDetail` a day's leave is { id, part } only, so PMs, dashboards and Gemini never
-// get the leave type or pay; the note is never read here at all.
+// get the leave type or pay; the note is never read here at all. Leave by hours (CONTRACT 32
+// H10): the leave is read with its times through read023 (without them before migration 023) and
+// reaches every caller as part 'hours' with fromTime and toTime, never its stored carrier half.
 import { env } from '@/lib/env';
 import { AppError } from '@/lib/errors';
 import { addDays, eachDay, isWorkingDay, now, workDate as localDate } from '@/lib/time';
@@ -11,6 +13,7 @@ import { settings } from '@/modules/settings';
 import * as calendarRepo from './calendarRepo';
 import { personDay } from './calendar';
 import { guard018Read } from './migration018';
+import { read023, withHoursPart } from './migration023';
 
 const MAX_RANGE_DAYS = 400;
 const LOOK_BACK_DAYS = 14;
@@ -51,6 +54,19 @@ function groupBy(rows, key) {
 const covers = (entry, date) => entry.fromDate <= date && entry.toDate >= date;
 
 /**
+ * calendarRepo.listLeave with the times (read023: without them before migration 023), each row
+ * as partOfRow reads it (H10): part 'hours' with 'HH:mm' times, else its part and null times.
+ * Errno 1146 before migration 018 passes through to the caller's guard018Read.
+ * @param {{ from: string, to: string, userIds?: number[], withMarkedBy?: boolean }} range
+ * @param {import('knex').Knex.Transaction} [trx]
+ * @returns {Promise<object[]>}
+ */
+export async function readLeaveRows(range, trx) {
+  const rows = await read023((withTimes) => calendarRepo.listLeave({ ...range, withTimes }, trx));
+  return rows.map(withHoursPart);
+}
+
+/**
  * The calendar of a date range: one query each for holidays, leave entries (of `userIds` when
  * given) and approved WFH requests, and the settings once.
  * @param {{ from: string, to: string, userIds?: number[], leaveDetail?: boolean,
@@ -78,7 +94,7 @@ export async function loadCalendar(
     ),
     guard018Read(
       'calendar',
-      () => calendarRepo.listLeave({ from, to, userIds }, trx),
+      () => readLeaveRows({ from, to, userIds }, trx),
       () => null,
     ),
     withWfh ? calendarRepo.listApprovedWfh({ from, to, userIds }, trx) : [],

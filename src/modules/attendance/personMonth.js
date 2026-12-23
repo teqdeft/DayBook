@@ -52,7 +52,7 @@ async function loadLeaveAudits({ leaveEntries, span }) {
 }
 
 /** The month's changes, newest first, at most 50 (and whether there were more). */
-async function loadChanges({ rows, leaveEntries, span, tz, own }) {
+async function loadChanges({ rows, leaveEntries, span, tz, own, today }) {
   const [rowAudits, leaveAudits] = await Promise.all([
     audit.listForEntities({
       entityType: 'attendance',
@@ -65,13 +65,14 @@ async function loadChanges({ rows, leaveEntries, span, tz, own }) {
   const entries = [...rowAudits, ...leaveAudits];
   const actorIds = entries.map((entry) => entry.actorId).filter(Boolean);
   const actors = new Map((await users.findByIds(actorIds)).map((user) => [user.id, user]));
-  const ctx = { actors, rowDates: new Map(rows.map((row) => [row.id, row.workDate])), tz, own };
+  const rowDates = new Map(rows.map((row) => [row.id, row.workDate]));
+  const ctx = { actors, rowDates, tz, own, today };
   const audited = new Set(leaveAudits.map((entry) => Number(entry.entityId)));
   const changes = [
     ...entries.map((entry) => changeView(entry, ctx)),
     ...leaveEntries
       .filter((entry) => !audited.has(entry.id))
-      .map((entry) => leaveEntryChange(entry, { own })),
+      .map((entry) => leaveEntryChange(entry, { own, today })),
   ]
     .filter(Boolean)
     .sort(newestFirst);
@@ -128,6 +129,7 @@ export async function getPersonMonth({ viewer, userId, month } = {}) {
     span: { userId: Number(person.id), ...range },
     tz: current.timezone,
     own,
+    today: loaded.today,
   });
   return {
     period,

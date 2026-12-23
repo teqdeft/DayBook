@@ -23,9 +23,11 @@ export function useAppShell() {
 }
 
 /**
- * @param {{ sidebar: import('react').ReactNode, children: import('react').ReactNode }} props
+ * @param {{ sidebar: import('react').ReactNode, notice?: import('react').ReactNode,
+ *   children: import('react').ReactNode }} props  `notice`: first in the tab order after the skip
+ *   link, above every page (the update engine and its Update ready tab, CONTRACT 31).
  */
-export default function AppShell({ sidebar, children }) {
+export default function AppShell({ sidebar, notice = null, children }) {
   const [open, setOpen] = useState(false);
   const sidebarRef = useRef(null);
   const openerRef = useRef(null);
@@ -90,6 +92,7 @@ export default function AppShell({ sidebar, children }) {
         <a className={styles.skip} href="#main">
           Skip to content
         </a>
+        {notice ? <div className={styles.notice}>{notice}</div> : null}
         <div
           ref={sidebarRef}
           id={SIDEBAR_ID}

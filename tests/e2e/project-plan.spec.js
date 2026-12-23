@@ -73,7 +73,7 @@ test('the projects list shows each project’s health, phase, progress and deadl
   expect(names.slice(0, 3)).toEqual([OFF, 'internal-tool', 'iwilltillimwell']);
   await expect(await cell(OFF, 'Health')).toHaveText('Off track');
   await expect(await cell(OFF, 'Phase')).toHaveText('Development');
-  await expect(await cell(OFF, 'Progress')).toHaveText('66%');
+  await expect(await cell(OFF, 'Progress')).toHaveText('59%');
   await expect(await cell(OFF, 'Deadline')).toHaveText(/^\d{1,2} [A-Z][a-z]{2} \d{4}$/);
   await expect(await cell(OFF, 'Manager')).toHaveText(PEOPLE.pm.name);
   await expect(row(OFF).getByText('Urgent', { exact: true })).toHaveAttribute(
@@ -117,8 +117,8 @@ test('the board of an off-track project, its tabs, and the stored summary with A
   await expect(tabs.getByRole('link', { name: 'Board' })).toHaveAttribute('aria-current', 'page');
 
   await test.step('the band: progress, deadline, the next phase and the forecast', async () => {
-    await expect(band(page)).toContainText('66%');
-    await expect(band(page)).toContainText('19 of 29 tasks done');
+    await expect(band(page)).toContainText('59%');
+    await expect(band(page)).toContainText('19 of 32 tasks done');
     await expect(band(page)).toContainText(/\d{1,2} [A-Z][a-z]{2} \d{4}\s*\d+ days left/);
     await expect(band(page).getByRole('button', { name: 'Change deadline' })).toBeVisible();
     await expect(band(page).getByRole('button', { name: 'Move to Testing' })).toBeVisible();

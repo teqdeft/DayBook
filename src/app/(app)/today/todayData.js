@@ -2,7 +2,9 @@
 // to-do (CONTRACT 24) replaced "My tasks this week": its first state comes from todayTodo.js.
 // CONTRACT 25: the person's day (holiday, own leave), the This week labels from todayDay.js, the
 // "coming up" lines and the missing check-outs for the pop-up. The Priority tasks rows come from
-// priorityRows.js (CONTRACT 29: with their work status).
+// priorityRows.js (CONTRACT 29: with their work status). CONTRACT 30: the leave requests
+// (todayLeave.js) and yesterday's missing report (reports.missedReportFor), each read only for
+// people who can use it; the week's calendar starts at yesterday on Mondays for the latter.
 import {
   addDays,
   clockToMinutes,
@@ -31,6 +33,7 @@ import { settings } from '@/modules/settings';
 import { priorityExtras, priorityRows } from './priorityRows';
 import { shortDuration } from './timerData';
 import { comingUpLines, weekDayLabel } from './todayDay';
+import { loadLeaveAsk } from './todayLeave';
 import { statusPill, stillWorkingNote } from './todayStatus';
 import { loadTimerParts, pickerWithTasks, timerCard, timersShownFor } from './todayTimers';
 import { loadTodo } from './todayTodo';
@@ -151,6 +154,25 @@ async function safe(promise, fallback) {
 }
 
 /**
+ * Today's leave requests (CONTRACT 30, L13), only for people who check in themselves: anyone
+ * else can't ask, so nothing is read for them.
+ */
+function leaveAskOf({ user, today, mine }) {
+  if (!user.tracksAttendance || !can(user, 'attendance.self')) return null;
+  return safe(loadLeaveAsk({ user, today, mine }), null);
+}
+
+/**
+ * Yesterday's missing report (CONTRACT 30, item 5), only for tracked people who write reports.
+ * The person's yesterday comes from the week's calendar, which starts at yesterday on Mondays.
+ */
+function missedReportOf({ user, today, calendar }) {
+  if (!user.tracksAttendance || !can(user, 'report.self')) return null;
+  const day = calendar.dayFor(user, addDays(today, -1));
+  return safe(reports.missedReportFor({ user, today, day }), null);
+}
+
+/**
  * Everything on Today for one person.
  * @param {{ user: object, ip: string | null }} input
  */
@@ -159,9 +181,12 @@ export async function loadToday({ user, ip }) {
   const tz = current.timezone;
   const today = localDate(tz);
   const week = weekRange(today);
+  const yesterday = addDays(today, -1);
+  // From yesterday on Mondays: the missed-report strip reads the person's yesterday here too.
+  const from = yesterday < week.from ? yesterday : week.from;
   const [mine, calendar] = await Promise.all([
     attendance.getMyToday({ user, ip }),
-    attendance.loadCalendar({ from: week.from, to: week.to, userIds: [user.id], withWfh: false }),
+    attendance.loadCalendar({ from, to: week.to, userIds: [user.id], withWfh: false }),
   ]);
   // Screen time is recorded only for tracked people, and only while the company has it on.
   const screenTracked =
@@ -174,7 +199,7 @@ export async function loadToday({ user, ip }) {
       ? pickerWithTasks(user.id)
       : Promise.resolve({ picker: null, tasks: [] });
   const timerParts = loadTimerParts(user, current, pickerParts);
-  const [dayStatus, submitted, urgent, pending, todayReports, screen, priority, cards] =
+  const [dayStatus, submitted, urgent, pending, todayReports, screen, priority, missed, cards] =
     await Promise.all([
       safe(reports.getDayStatus(user.id, today), { status: 'none', totalMinutes: 0 }),
       safe(reports.getSubmittedMinutesByDay(user.id, week.from, today), {}),
@@ -183,13 +208,15 @@ export async function loadToday({ user, ip }) {
       safe(reports.listReports({ user, from: today, to: today, limit: 1 }), { rows: [] }),
       screenTracked ? safe(activity.getDay(user.id, today), null) : null,
       safe(projectTasks.listOpenForUser(user), []),
+      missedReportOf({ user, today, calendar }),
       Promise.all([
         timerParts,
         loadWfh({ user, mine, today, current }),
         loadTodo({ user, timerParts, pickerParts }),
+        leaveAskOf({ user, today, mine }),
       ]),
     ]);
-  const [timerState, wfhParts, todo] = cards;
+  const [timerState, wfhParts, todo, leaveAsk] = cards;
   // The files on the priority tasks this person may see (CONTRACT 27; {} before migration 019)
   // and their work statuses (CONTRACT 29; {} when unread, every row then reads Pending).
   const { fileCounts, workStatuses } = await priorityExtras(user, priority);
@@ -222,6 +249,10 @@ export async function loadToday({ user, ip }) {
     officeAnywhere: Boolean(mine.officeAnywhere),
     wfh: wfhParts.wfh,
     wfhLinks: wfhParts.wfhLinks,
+    // CONTRACT 30: the leave requests (L13) and yesterday's missing report (item 5), each null
+    // when nothing shows.
+    leaveAsk,
+    missedReport: missed,
     presentToday,
     worked: workedTile(row, mine),
     onBreak: Boolean(row && mine.openBreak),

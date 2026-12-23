@@ -5,6 +5,11 @@
 // nothing more than an hour late) and before their day ends. Once a day: any check-in reminder
 // that day, HR's included, stops it (the claim's range starts at midnight), and auto_key
 // 'check_in:<date>' keeps two workers from both sending. Before migration 018 it sends nothing.
+// It also waits for HR (CONTRACT 30, L12): nobody is reminded while a waiting leave request for a
+// full day or the first half covers the date, or a pending work-from-home request does (ids only;
+// before migration 022 only the WFH part counts). Leave by hours (CONTRACT 32 H23, H24): nobody is
+// reminded while the company's clock is inside their leave hours of today, approved or waiting;
+// hours at the start move the late mark (PersonDay), so the reminder follows it.
 import { logger } from '@/lib/logger';
 import { can } from '@/lib/permissions';
 import { clockToMinutes, localToUtc, now, toLocal } from '@/lib/time';
@@ -12,6 +17,8 @@ import { settings } from '@/modules/settings';
 import { users } from '@/modules/users';
 import { presenceOf } from './calendar';
 import { companyDay, loadCalendar } from './calendarReads';
+import { waitingAskUserIds } from './leaveAskReads';
+import { leaveWindow } from './leaveHours';
 import { guard018Read } from './migration018';
 import * as reminderRepo from './reminderRepo';
 import { claimAndSend } from './reminders';
@@ -21,16 +28,33 @@ import { todayFor } from './rules';
 // A reminder is due for this long after it becomes due, then no more that day.
 const LATE_LIMIT_MINUTES = 60;
 
-/** True when the person's reminder is due at `minutes` (after local midnight). */
-function isDue(day, minutes, after) {
-  if (!day.lateMark || !day.dayEnd) return false;
+/** True while `minutes` is inside the day's leave hours (F ≤ minutes < T, clipped: H11, H23). */
+function inLeaveHours(day, minutes) {
+  if (day.leave?.part !== 'hours') return false;
+  const { shiftStart, shiftEnd, split } = day;
+  const window = leaveWindow({ leave: day.leave, shiftStart, shiftEnd, split });
+  return (
+    Boolean(window) && minutes >= clockToMinutes(window.from) && minutes < clockToMinutes(window.to)
+  );
+}
+
+/**
+ * True when the person's reminder is due at `minutes` (after local midnight): from the late mark
+ * plus `after` minutes, for an hour, before the day end, never inside today's leave hours.
+ * @param {PersonDay} day @param {number} minutes @param {number} after checkin_reminder_minutes
+ */
+export function isDue(day, minutes, after) {
+  if (!day.lateMark || !day.dayEnd || inLeaveHours(day, minutes)) return false;
   const from = clockToMinutes(day.lateMark) + after;
   return (
     minutes >= from && minutes < from + LATE_LIMIT_MINUTES && minutes < clockToMinutes(day.dayEnd)
   );
 }
 
-/** Active tracked people (attendance.self) without a check-in or a reminder today, due now. */
+/**
+ * Active tracked people (attendance.self) without a check-in or a reminder today, due now, who
+ * aren't waiting for HR's answer about the day (L12).
+ */
 async function duePeople(date, current, sentToday) {
   const [people, rows, calendar] = await Promise.all([
     users.listActive({ tracksAttendance: true }),
@@ -52,7 +76,11 @@ async function duePeople(date, current, sentToday) {
       due.push({ person, day });
     }
   }
-  return due;
+  if (due.length === 0) return due;
+  // Asked HR for the day: read only when someone is otherwise due (no cost on most minutes).
+  // `at` (minutes after midnight): a waiting hours request counts only while it runs (H24).
+  const asked = await waitingAskUserIds(date, { at: minutes });
+  return due.filter(({ person }) => !asked.has(Number(person.id)));
 }
 
 /**

@@ -9,7 +9,9 @@
 // check-out, and a "Still working?" line under the top bar after office hours. CONTRACT 25: the
 // holiday or leave notice above it, the late mark of the person's day on the check-in card, the
 // missing check-out line and pop-up (`?checkout=missing` opens it) and the "coming up" lines in
-// the help box.
+// the help box. CONTRACT 30: the missed-report strip after the holiday or leave notice, Sick today
+// or the asked-today line on the check-in card (after its form), and the leave request lines after
+// the WFH lines in the help box.
 import { headers } from 'next/headers';
 import { Info } from 'lucide-react';
 import Card from '@/components/Card';
@@ -31,6 +33,8 @@ import BreakButton from './BreakButton';
 import CheckInCard from './CheckInCard';
 import CheckOutButton from './CheckOutButton';
 import CorrectionLinks from './CorrectionLinks';
+import LeaveLinks from './LeaveLinks';
+import MissedReportStrip from './MissedReportStrip';
 import MissingCheckoutPrompt from './MissingCheckoutPrompt';
 import PriorityCard from './PriorityCard';
 import TimerCard from './TimerCard';
@@ -99,6 +103,7 @@ function TodayBody({ data, user, openMissing }) {
             officeHours={`${formatClockShort(current.officeStart)} to ${formatClockShort(current.officeEnd)}`}
             day={data.day}
             tz={tz}
+            leaveAsk={data.leaveAsk}
           />
         )}
         <WeekCard week={data.week} />
@@ -136,6 +141,7 @@ function TodayBody({ data, user, openMissing }) {
           pending={data.pending}
         />
         {data.wfhLinks ? <WfhLinks today={today} {...data.wfhLinks} /> : null}
+        {data.leaveAsk ? <LeaveLinks {...data.leaveAsk} /> : null}
         {data.comingUp.map((line) => (
           <p key={line} className={styles.comingUp}>
             {line}
@@ -166,6 +172,7 @@ export default async function TodayPage({ searchParams }) {
       />
 
       <TodayDayNotice day={data.day} upcoming={data.upcoming} />
+      {data.missedReport ? <MissedReportStrip missed={data.missedReport} /> : null}
 
       {data.stillWorking ? (
         <Card padding="compact" className={styles.notice} role="status">

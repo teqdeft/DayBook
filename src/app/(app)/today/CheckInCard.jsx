@@ -7,7 +7,8 @@
 // Ask HR into "Waiting for HR", which would drop a keyboard user's focus: it moves to the WFH
 // option, which now says so. CONTRACT 25: the subtitle follows the person's day: "Late after 2:00."
 // on first-half leave (the page passes that late mark), "No late mark today." on a holiday or
-// full-day leave (`day.lateMark` null).
+// full-day leave (`day.lateMark` null). CONTRACT 30: under the form, Sick today or the asked-today
+// line (SickToday), outside the form so the Sick today dialog's submit never checks the person in.
 import { useEffect, useId, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { Building2, House } from 'lucide-react';
@@ -20,6 +21,7 @@ import { useToast } from '@/components/ToastProvider';
 import { api } from '@/lib/apiClient';
 import { formatTimeAmPm } from '@/lib/time';
 import styles from './CheckInCard.module.css';
+import SickToday from './SickToday';
 import WfhRequestDialog from './WfhRequestDialog';
 import { checkInOptions } from './wfhOptions';
 
@@ -76,8 +78,10 @@ export function checkInSubtitle({ officeHours, lateAfter, day }) {
  * @param {{ onOfficeNetwork: boolean, allowUnverifiedOffice: boolean, officeAnywhere: boolean,
  *   wfh: { needsApproval: boolean, approved: boolean, approvedBy: string | null,
  *   pending: boolean }, today: string, lateAfter: string, officeHours: string, tz: string,
- *   day?: { lateMark: string | null } | null }} props lateAfter and officeHours are ready to show
- *   ("9:30", "9:30 to 6:30"); wfh from wfhToday(); day = today's PersonDay (CONTRACT 25)
+ *   day?: { lateMark: string | null } | null,
+ *   leaveAsk?: import('./todayLeave').LeaveAsk | null }} props lateAfter and officeHours are ready
+ *   to show ("9:30", "9:30 to 6:30"); wfh from wfhToday(); day = today's PersonDay (CONTRACT 25);
+ *   leaveAsk = loadLeaveAsk() (CONTRACT 30), null: no leave line
  */
 export default function CheckInCard({
   onOfficeNetwork,
@@ -89,6 +93,7 @@ export default function CheckInCard({
   officeHours,
   tz,
   day = null,
+  leaveAsk = null,
 }) {
   const router = useRouter();
   const toast = useToast();
@@ -236,6 +241,7 @@ export default function CheckInCard({
               id={`${id}-note`}
               rows={2}
               maxLength={NOTE_MAX}
+              readOnly={busy}
               value={note}
               onChange={(event) => setNote(event.target.value)}
               placeholder="For example: plumber visit, online by 11"
@@ -257,6 +263,7 @@ export default function CheckInCard({
           </p>
         ) : null}
       </form>
+      {leaveAsk ? <SickToday {...leaveAsk} /> : null}
       <WfhRequestDialog
         open={asking}
         onClose={() => setAsking(false)}

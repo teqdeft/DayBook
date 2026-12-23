@@ -1,5 +1,5 @@
-// Dashboards: the Employee detailed view (numbers, calendar, stuck tasks, report history), the
-// hours export and the dashboard query schemas.
+// Dashboards: the Employee detailed view (numbers, calendar, stuck and blocked tasks, report
+// history), the hours export and the dashboard query schemas.
 import ExcelJS from 'exceljs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { db } from '@/lib/db';
@@ -306,12 +306,13 @@ describe('tasks to watch (section 7.5)', () => {
 
   it('lists the latest version of submitted in-progress tasks, stuck ones flagged', async () => {
     const { tasks } = await dashboard.getEmployeeDetail({ userId: person.id });
-    expect(tasks.subtitle).toBe('In progress for 5 days or more are flagged');
-    expect(tasks.items.map((t) => [t.title, t.label, t.stuck, t.project.name])).toEqual([
-      ['API for leave form', 'In progress 6 days', true, 'alpha'],
-      ['Working on backend', 'In progress 3 days', false, 'beta'],
+    expect(tasks.subtitle).toBe('Blocked first. In progress for 5 days or more are flagged');
+    expect(tasks.items.map((t) => [t.title, t.label, t.stuck, t.project.name, t.tone])).toEqual([
+      ['API for leave form', 'In progress 6 days', true, 'alpha', 'marigold'],
+      ['Working on backend', 'In progress 3 days', false, 'beta', 'neutral'],
     ]);
     expect(tasks.stuckCount).toBe(1);
+    expect(tasks.blockedCount).toBe(0);
   });
 
   it('skips company holidays, so a holiday never makes a task older (CONTRACT 25)', async () => {
@@ -339,11 +340,79 @@ describe('tasks to watch (section 7.5)', () => {
     await setSettings({ stuck_task_days: 2 });
     try {
       const { tasks } = await dashboard.getEmployeeDetail({ userId: person.id });
-      expect(tasks.subtitle).toBe('In progress for 2 days or more are flagged');
+      expect(tasks.subtitle).toBe('Blocked first. In progress for 2 days or more are flagged');
       expect(tasks.items.map((t) => t.stuck)).toEqual([true, true]);
     } finally {
       await setSettings({ stuck_task_days: 5 });
     }
+  });
+});
+
+describe('tasks to watch: blocked lines (CONTRACT 30)', () => {
+  /** A report of Ankit's on alpha; line extras: `closed` (017) and `taskId` (a linked task). */
+  async function ankitReport(user, date, lines) {
+    const made = await createReport(user, date, {
+      entries: [{ projectId: alpha.id, minutes: 480, tasks: lines }],
+    });
+    for (const [index, line] of lines.entries()) {
+      const extra = {};
+      if (line.closed) extra.carryClosedAt = new Date('2026-09-29T12:00:00Z');
+      if (line.taskId) extra.projectTaskId = line.taskId;
+      if (Object.keys(extra).length > 0) {
+        await db('reportTasks').where({ id: made.taskIds[index] }).update(extra);
+      }
+    }
+    return made.taskIds;
+  }
+
+  it('says the empty words with nothing to watch', async () => {
+    const quiet = await createUser({ name: 'Quiet Person' });
+    const { tasks } = await dashboard.getEmployeeDetail({ userId: quiet.id });
+    expect(tasks.items).toEqual([]);
+    expect(tasks.emptyText).toBe(
+      'Nothing is blocked, and no task has been in progress for 3 working days or more.',
+    );
+  });
+
+  it('lists a blocked line first, red, even on its first day; carried, closed, replaced and completed ones drop', async () => {
+    const ankit = await createUser({ name: 'Ankit Rao' });
+    const [linkedTask] = await db('projectTasks').insert({
+      projectId: alpha.id,
+      title: 'Product schema',
+      priority: 'p2',
+      status: 'done',
+      createdBy: pm.id,
+      updatedBy: pm.id,
+    });
+    const [carried] = await ankitReport(ankit, '2026-09-28', [
+      { title: 'Carried blocker', status: 'blocked' },
+      { title: 'Typed again', status: 'blocked' },
+    ]);
+    await ankitReport(ankit, '2026-09-29', [
+      {
+        title: 'Carried blocker',
+        status: 'in_progress',
+        firstReportedOn: '2026-09-28',
+        carriedFromTaskId: carried,
+      },
+      { title: 'typed again ', status: 'done' },
+      { title: 'Closed blocker', status: 'blocked', closed: true },
+      { title: 'Linked blocker', status: 'blocked', taskId: linkedTask },
+    ]);
+    await ankitReport(ankit, TODAY, [{ title: 'Schema markup', status: 'blocked' }]);
+    const { tasks } = await dashboard.getEmployeeDetail({ userId: ankit.id });
+    expect(tasks.items.map((t) => [t.title, t.label, t.tone, t.blocked, t.stuck])).toEqual([
+      ['Schema markup', 'Blocked', 'red', true, false],
+      ['Carried blocker', 'In progress 3 days', 'neutral', false, false],
+    ]);
+    expect(tasks.items[0]).toMatchObject({
+      status: 'blocked',
+      days: 1,
+      firstReportedOn: TODAY,
+      lastReportedOn: TODAY,
+      project: { id: alpha.id, name: 'alpha', color: 'blue' },
+    });
+    expect(tasks).toMatchObject({ blockedCount: 1, stuckCount: 0 });
   });
 });
 

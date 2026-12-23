@@ -10,6 +10,7 @@ import {
   toLocal,
   workDate,
 } from '@/lib/time';
+import { formatAmount, hoursText, isNoLeave } from '@/modules/attendance/leaveHours';
 
 export const LOG_STATUS = {
   submitted: { status: 'submitted', label: 'Submitted' },
@@ -57,8 +58,12 @@ function reportHref(date, today) {
   return date === today ? '/report' : `/report?date=${date}`;
 }
 
-/** The muted line under the date (CONTRACT 25): the half of a leave day, or the holiday's name. */
+/**
+ * The muted line under the date (CONTRACT 25): the half of a leave day, the times of leave by
+ * hours ("On leave, 9:30 AM to 11:30 AM", CONTRACT 32), or the holiday's name.
+ */
 function dayNoteOf(day) {
+  if (day.leave?.part === 'hours' && day.leave.fromTime) return `On leave, ${hoursText(day.leave)}`;
   if (day.leave && HALF_NOTES[day.leave.part]) return HALF_NOTES[day.leave.part];
   return day.holiday?.name ?? null;
 }
@@ -255,10 +260,13 @@ export function editRequestItems(log) {
   });
 }
 
-/** Attendance counts with their legend colours; "On leave" only when there was some. */
+/**
+ * Attendance counts with their legend colours; "On leave" only when there was some, as an amount
+ * ("2 days, 3h", "4h 30m": CONTRACT 32 H35).
+ */
 export function attendanceItems(log) {
   const days = (count) => `${daysValue(count)} ${plural(count, 'day')}`;
-  const leave = log.attendance.leave ?? 0;
+  const leave = log.attendance.leaveAmount;
   return [
     { key: 'office', label: 'In office', color: 'primary', value: days(log.attendance.office) },
     { key: 'wfh', label: 'Working from home', color: 'violet', value: days(log.attendance.wfh) },
@@ -269,6 +277,8 @@ export function attendanceItems(log) {
       color: 'red',
       value: days(log.attendance.notCheckedIn),
     },
-    ...(leave > 0 ? [{ key: 'leave', label: 'On leave', color: 'teal', value: days(leave) }] : []),
+    ...(isNoLeave(leave)
+      ? []
+      : [{ key: 'leave', label: 'On leave', color: 'teal', value: formatAmount(leave) }]),
   ];
 }

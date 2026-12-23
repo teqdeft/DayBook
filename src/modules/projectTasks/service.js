@@ -2,7 +2,7 @@
 // report's suggestions. Writes live in writes.js and taskFiles.js (files on tasks, CONTRACT 27),
 // the task window's read in taskDetails.js; CONTRACT 28 adds assignees.js, bulk.js, mine.js and
 // updates.js. This file re-exports them so the module has one service object. Order everywhere
-// but My tasks: P1, P2, P3, then oldest first.
+// but My tasks and Today's card (overdue first, CONTRACT 30): P1, P2, P3, then oldest first.
 import { can } from '@/lib/permissions';
 import { PHASE_KEYS } from '@/modules/projectPlan/phases';
 import * as repo from './repo';
@@ -18,9 +18,12 @@ export { bulkUpdate } from './bulk';
 export { countMineDue, listMine } from './mine';
 export { latestLinesFor, updateCountsFor } from './updates';
 // CONTRACT 29: the work status (the Status control, the chips' reads, the home cards' Reported
-// done count) and the reported-done notice of a report submit.
+// done count) and the reported-done notice of a report submit (with the blocked notice, CONTRACT
+// 30).
 export { countReportedDone, setWorkStatus, workStatusFor } from './workStatus';
 export { sendReportedDone, watchReportedDone } from './reportedDone';
+// CONTRACT 30: the morning due bell (the task-due-reminders job).
+export { sendDueReminders } from './dueReminders';
 
 /** The member filter of a viewer without team.view (their own and Anyone tasks), else null. */
 function memberFilterFor(viewer) {

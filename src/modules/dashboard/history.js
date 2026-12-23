@@ -1,7 +1,7 @@
 // "Report history" on the Employee detailed view: one row per day the person was expected in the
 // range, plus their holidays and leave days (CONTRACT 25) and any other day with a check-in or a
 // report, newest first, with that day's tasks and edit history. Leave shows as "On leave" and
-// its part of the day, never its type or pay (PMs see this page).
+// its part of the day or its times (CONTRACT 32), never its type or pay (PMs see this page).
 import {
   formatDayShort,
   formatDuration,
@@ -9,7 +9,6 @@ import {
   formatTime,
   formatTimeAmPm,
   isWorkingDay,
-  minutesBetween,
   workDate,
 } from '@/lib/time';
 import { attendance as attendanceModule } from '@/modules/attendance';
@@ -29,12 +28,15 @@ const CLOSED_WORDS = { done: 'Marked done', dropped: 'Marked not needed' };
 
 /**
  * "Marked done on Thu, 12 Nov" / "Marked not needed on Thu, 12 Nov" for a line the person closed
- * from the suggestions without bringing it into a later day (CONTRACT 24), else null.
+ * from the suggestions without bringing it into a later day (CONTRACT 24), else null. With
+ * `today` (the Daily reports page, CONTRACT 30 Copy), a day in another year gains its year.
  */
-export function closedNoteOf(row, tz) {
+export function closedNoteOf(row, tz, today) {
   const words = CLOSED_WORDS[row.carryClosedReason];
   if (!words || !row.carryClosedAt) return null;
-  return `${words} on ${formatDayShort(workDate(tz, row.carryClosedAt))}`;
+  const day = workDate(tz, row.carryClosedAt);
+  const year = today && day.slice(0, 4) !== String(today).slice(0, 4) ? ` ${day.slice(0, 4)}` : '';
+  return `${words} on ${formatDayShort(day)}${year}`;
 }
 
 /** Report entries (one row per task from the repo) as projects with their tasks. */
@@ -110,11 +112,23 @@ export function historyReportStatus(attendance, report, dueToday = false, off = 
   return off ? 'off' : 'not_checked_in';
 }
 
-/** Present time (build guide 7.10): check-out (or now, for today) minus check-in. */
-export function presentMinutesOf(attendance, { today, now }) {
+/**
+ * Present time (build guide 7.10): check-out (or now, for today) minus check-in, less the day's
+ * leave hours inside it (`dayTime`, CONTRACT 32 H20; `day` the person's day, `tz` the company's).
+ */
+export function presentMinutesOf(attendance, { today, now, day = null, tz }) {
   if (!attendance?.checkInAt) return null;
-  if (attendance.checkOutAt) return minutesBetween(attendance.checkInAt, attendance.checkOutAt);
-  return attendance.workDate === today ? minutesBetween(attendance.checkInAt, now) : null;
+  if (!attendance.checkOutAt && attendance.workDate !== today) return null;
+  const row = attendance.checkOutAt ? attendance : { ...attendance, checkoutStatus: 'open' };
+  return attendanceModule.dayTime({ row, breaks: [], day, at: now, tz }).presentMinutes;
+}
+
+/** The muted line of a part-day leave: "First half", or the times of leave by hours. */
+function leaveNoteOf(leave) {
+  if (leave.part === 'hours' && leave.fromTime && leave.toTime) {
+    return attendanceModule.hoursText(leave);
+  }
+  return attendanceModule.PART_LABELS[leave.part];
 }
 
 /** The day's holiday when it falls on a working weekday while employed, else null. */
@@ -137,10 +151,7 @@ function whereOf(attendance, day) {
   if (attendance) return { where: placeOf(attendance), whereNote: day?.leave ? day.label : null };
   if (day?.leave) {
     const half = day.leave.part !== 'full';
-    return {
-      where: 'on_leave',
-      whereNote: half ? attendanceModule.PART_LABELS[day.leave.part] : null,
-    };
+    return { where: 'on_leave', whereNote: half ? leaveNoteOf(day.leave) : null };
   }
   const holiday = holidayOf(day);
   if (holiday) return { where: 'holiday', whereNote: holiday.name };
@@ -151,7 +162,7 @@ function historyRow({ date, attendance, report, entries, revisions, requests, da
   const dueToday = date === ctx.today && Boolean(ctx.due?.before);
   const status = historyReportStatus(attendance, report, dueToday, day?.expected === 0);
   const submitted = status === 'submitted' || status === 'edited';
-  const present = presentMinutesOf(attendance, ctx);
+  const present = presentMinutesOf(attendance, { ...ctx, day });
   const loggedText = attendance ? formatHours(0) : '—';
   return {
     date,

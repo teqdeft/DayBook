@@ -10,6 +10,7 @@ import { db } from '@/lib/db';
 import * as migration018 from '../../db/migrations/018_hr_tools.js';
 import { buildKnexConfig } from '../../knexfile.js';
 import { resetDatabase } from '../helpers/db.js';
+import { rollBackTo } from '../helpers/migrations.js';
 import {
   COLUMNS,
   columnsOf,
@@ -93,6 +94,10 @@ afterAll(async () => {
 
 describe('migration 018 run again after an Aborted run', { timeout: MIGRATE_MS }, () => {
   it("goes on when its ALTER meets the stopped run's ALTER still finishing (1060)", async () => {
+    // 022 first (CONTRACT 30), and 023 before it (CONTRACT 32): 018's down can't drop
+    // leave_entries while leave_requests points at it. They stay down for this file (the direct 018
+    // downs below); afterAll's latest brings them.
+    await rollBackTo(db, '022_leave_requests.js');
     await db.migrate.down({ name: MIGRATION });
     const hold = await reader.transaction();
     await hold.raw('SELECT `id` FROM `attendance` LIMIT 1');

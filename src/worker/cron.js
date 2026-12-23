@@ -2,12 +2,13 @@
 // cron job every minute with `npm run worker:cron`. Each run does one pass of the minute jobs
 // (reminders, the check-out reminder and auto check-out, forgotten timers, then missing
 // check-outs, timer reminders, the check-in reminders, HR's morning summary and evening wrap-up,
-// the late alerts, cleanup, Slack user sync, health log — their run keys, or for timer and
-// check-in reminders the notifications and reminder rows themselves, make them run once per day,
-// hour or 5 minutes), then the AI summary jobs (once per day or week; they call Gemini, so each
-// starts only in the first 15 seconds of a run, else the next run does it), then sends Slack
-// messages and desktop pushes every 10 seconds until about 50 seconds after the run started, and
-// exits. A MySQL named lock keeps two runs from overlapping.
+// the late alerts, the missed-report nudge and the due bell (CONTRACT 30), cleanup, Slack user
+// sync, health log — their run keys, or for timer and check-in reminders the notifications and
+// reminder rows themselves, make them run once per day, hour or 5 minutes), then the AI summary
+// jobs (once per day or week; they call Gemini, so each starts only in the first 15 seconds of a
+// run, else the next run does it), then sends Slack messages and desktop pushes every 10 seconds
+// until about 50 seconds after the run started, and exits. A MySQL named lock keeps two runs from
+// overlapping.
 // On a server that can keep a process running, use `npm run worker` (src/worker/index.js) instead.
 import { env } from '@/lib/env';
 import { db } from '@/lib/db';
@@ -24,10 +25,12 @@ import { hrEveningSummaryJob } from './jobs/hrEveningSummary';
 import { hrSummaryJob } from './jobs/hrSummary';
 import { lateAlertsJob } from './jobs/lateAlerts';
 import { markMissingCheckoutsJob } from './jobs/markMissingCheckouts';
+import { missingReportNudgeJob } from './jobs/missingReportNudge';
 import { pushNotificationsJob } from './jobs/pushNotifications';
 import { reportReminderJob } from './jobs/reportReminder';
 import { slackOutboxJob } from './jobs/slackOutbox';
 import { slackUserSyncJob } from './jobs/slackUserSync';
+import { taskDueRemindersJob } from './jobs/taskDueReminders';
 import { timerRemindersJob } from './jobs/timerReminders';
 
 const LOCK_NAME = 'daybook_worker_cron';
@@ -36,7 +39,8 @@ const LOCK_NAME = 'daybook_worker_cron';
 const OVERRUN_SECONDS = 30;
 const EXIT_GRACE_MS = 2_000;
 // In order: at 00:05 a timer still running from yesterday is closed before its row is marked as
-// a missing check-out (CONTRACT 25).
+// a missing check-out (CONTRACT 25). The two morning jobs of CONTRACT 30 (the missed-report nudge,
+// then the due bell) share office start and come right after the late alerts.
 const MINUTE_JOBS = [
   reportReminderJob,
   checkoutReminderJob,
@@ -48,6 +52,8 @@ const MINUTE_JOBS = [
   hrSummaryJob,
   hrEveningSummaryJob,
   lateAlertsJob,
+  missingReportNudgeJob,
+  taskDueRemindersJob,
   cleanupJob,
   slackUserSyncJob,
   healthLogJob,

@@ -1,0 +1,42 @@
+/* Today's missed-report strip (CONTRACT 30, item 5; prototype `.mstrip`): a compact card, the
+   marigold FileClock icon, the words and "Write it now" on one row; on a phone the button goes
+   full width (44 px) under the icon and the words. */
+.strip {
+  --card-pad: 14px 20px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.icon {
+  flex: none;
+  color: var(--marigold-text);
+}
+
+.text {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--ink);
+}
+
+.button {
+  flex: none;
+}
+
+@media (max-width: 640px) {
+  .strip {
+    --card-pad: 14px 16px;
+    flex-wrap: wrap;
+  }
+
+  .text {
+    flex: 1 1 calc(100% - 40px);
+  }
+
+  .button {
+    flex: 1 1 100%;
+    height: var(--control-height);
+  }
+}

@@ -2,7 +2,8 @@
 // (check or circle per line, the words a screen reader hears, the tags as on Today), the popover's
 // button and card ("Priya's to-do", the Slack line only while posting is on, the page link), the
 // "Projects today" cell before and after submit ("No to-do yet" at 14 px), and the employee card's
-// subtitle.
+// subtitle. The check-in cell's teal "On leave until 4:00 PM" during today's leave hours (CONTRACT
+// 32, H44): under the check-in time where "On break" stacks, or in place of the dash.
 import { readFileSync } from 'node:fs';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -14,7 +15,7 @@ import TodoPopover, {
   todoPostText,
   todoTitle,
 } from '@/app/(app)/team/TodoPopover.jsx';
-import { ProjectsCell } from '@/app/(app)/team/TeamBoardCells.jsx';
+import { CheckInCell, ProjectsCell } from '@/app/(app)/team/TeamBoardCells.jsx';
 
 /** Visible text of some markup: tags and React's text separators dropped, apostrophes decoded. */
 const text = (html) =>
@@ -158,5 +159,29 @@ describe('ProjectsCell', () => {
       }),
     );
     expect(html).toBe('AlphaTo-do: 2 of 5 done');
+  });
+});
+
+describe('the check-in cell during leave hours (CONTRACT 32, H44)', () => {
+  const TAG = { label: 'On leave until 4:00\u00a0PM', tone: 'teal' };
+  const row = (extra) => ({ checkIn: null, late: null, onBreak: false, offTag: null, ...extra });
+  const cell = (extra) => render(CheckInCell, { row: row(extra), tz: 'Asia/Kolkata' });
+
+  it('stacks the teal tag under the check-in time, as "On break" sits', () => {
+    const html = cell({ checkIn: '9:41', leaveTag: TAG });
+    expect(html).toMatch(/^<span class="_checkInStack_[^"]*"><span class="_checkIn_/);
+    expect(text(html)).toBe('9:41On leave until 4:00\u00a0PM');
+    expect(html).toMatch(/class="[^"]*teal[^"]*"[^>]*>On leave until 4:00\u00a0PM</);
+    const both = cell({ checkIn: '9:41', late: 'Late 11m', leaveTag: TAG, onBreak: true });
+    expect(text(both)).toBe('9:41Late 11mOn leave until 4:00\u00a0PMOn break');
+  });
+
+  it('stands in place of the dash before a check-in, and the off tag still wins', () => {
+    expect(text(cell({ leaveTag: TAG }))).toBe('On leave until 4:00\u00a0PM');
+    expect(text(cell({}))).toBe('—');
+    const off = { label: 'On leave until 11:30\u00a0AM', tone: 'teal' };
+    expect(text(cell({ offTag: off, leaveTag: null }))).toBe('On leave until 11:30\u00a0AM');
+    // Without a tag the time stands alone, as before.
+    expect(cell({ checkIn: '9:41' })).toMatch(/^<span class="_checkIn_/);
   });
 });

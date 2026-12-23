@@ -1,7 +1,8 @@
 // The worker process (npm run worker): schedules the six jobs of build guide section 12, plus the
 // desktop-push job (CONTRACT 14), the two timer jobs (CONTRACT 15), the two auto check-out jobs
-// (CONTRACT 19), the two AI summary jobs (CONTRACT 20) and the four HR jobs (CONTRACT 25: the
-// check-in reminders, the morning summary, the evening wrap-up, the late alerts), with node-cron.
+// (CONTRACT 19), the two AI summary jobs (CONTRACT 20), the four HR jobs (CONTRACT 25: the
+// check-in reminders, the morning summary, the evening wrap-up, the late alerts) and the two
+// morning jobs (CONTRACT 30: the missed-report nudge and the due bell), with node-cron.
 // Ticks run in UTC; each job decides in company time. Jobs on the same minute start in the order
 // of JOBS (close-open-timers before mark-missing-checkouts) but run side by side. Stop it with
 // Ctrl-C / SIGTERM (or the 'shutdown' message process managers send on Windows): it stops
@@ -25,10 +26,12 @@ import { hrEveningSummaryJob } from './jobs/hrEveningSummary';
 import { hrSummaryJob } from './jobs/hrSummary';
 import { lateAlertsJob } from './jobs/lateAlerts';
 import { markMissingCheckoutsJob } from './jobs/markMissingCheckouts';
+import { missingReportNudgeJob } from './jobs/missingReportNudge';
 import { pushNotificationsJob } from './jobs/pushNotifications';
 import { reportReminderJob } from './jobs/reportReminder';
 import { slackOutboxJob } from './jobs/slackOutbox';
 import { slackUserSyncJob } from './jobs/slackUserSync';
+import { taskDueRemindersJob } from './jobs/taskDueReminders';
 import { timerRemindersJob } from './jobs/timerReminders';
 
 const JOBS = [
@@ -44,6 +47,8 @@ const JOBS = [
   hrSummaryJob,
   hrEveningSummaryJob,
   lateAlertsJob,
+  missingReportNudgeJob,
+  taskDueRemindersJob,
   aiPmSummaryJob,
   aiHrNotesJob,
   slackUserSyncJob,

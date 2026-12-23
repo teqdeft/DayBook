@@ -6,8 +6,9 @@ import { reports } from '@/modules/reports';
 import { settings } from '@/modules/settings';
 import { timers } from '@/modules/timers';
 import { endOpenBreak } from './breaks';
+import { getDay } from './calendarReads';
 import * as repo from './repo';
-import { breakMinutesWithin, nowToSecond, presentMinutes, todayFor } from './rules';
+import { dayTime, nowToSecond, todayFor } from './rules';
 
 /**
  * Checks the person out of today's open check-in at the server's time. Always checks out; the
@@ -17,7 +18,8 @@ import { breakMinutesWithin, nowToSecond, presentMinutes, todayFor } from './rul
  * @param {{ user: { id: number }, ip?: string | null }} input
  * @returns {Promise<{ row: AttendanceRow, reportPending: boolean, reportStatus: string,
  *   presentMinutes: number, breakMinutes: number, workedMinutes: number, loggedMinutes: number,
- *   gapMinutes: number, gapWarning: boolean }>} workedMinutes = present - breaks;
+ *   gapMinutes: number, gapWarning: boolean }>} workedMinutes = present - breaks (leave hours
+ *   are neither present nor worked, CONTRACT 32 H20);
  *   gapMinutes = |worked - logged| (logged = today's report, draft or submitted); gapWarning
  *   when it is above gap_warning_minutes (guide 7.3.3: it warns, never blocks)
  * @throws NOT_CHECKED_IN, ALREADY_CHECKED_OUT
@@ -44,14 +46,14 @@ export async function checkOut({ user, ip }) {
     await endOpenBreak({ userId: user.id, at, reason: 'checkout' }, trx);
     await timers.stopRunning({ userId: user.id, at, reason: 'checkout' }, trx);
   });
-  const [saved, breaks, day] = await Promise.all([
+  const [saved, breaks, day, personDay] = await Promise.all([
     repo.findById(row.id),
     repo.listBreaksByUserDate(user.id, workDate),
     reports.getDayStatus(user.id, workDate),
+    getDay({ person: user, date: workDate }),
   ]);
-  const present = presentMinutes(saved, at, current.timezone);
-  const breakMinutes = breakMinutesWithin(breaks, saved, at, current.timezone);
-  const worked = Math.max(0, present - breakMinutes);
+  const time = dayTime({ row: saved, breaks, day: personDay, at, tz: current.timezone });
+  const { presentMinutes: present, breakMinutes, workedMinutes: worked } = time;
   const logged = Number(day?.totalMinutes) || 0;
   const reportStatus = day?.status ?? 'none';
   const gapMinutes = Math.abs(worked - logged);
