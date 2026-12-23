@@ -2,7 +2,8 @@
 // weekday, the company holidays, HR's leave and the person's own shift. One pure rule that every
 // job and screen asks, so the day page, the month view, the reminders and the summaries agree.
 // No database here and nothing server-only: client components may import the constants
-// (PART_LABELS, LEAVE_TYPE_LABELS), an exception to CONTRACT 2 like reports/todoText.
+// (PART_LABELS, LEAVE_TYPE_LABELS), an exception to CONTRACT 2 like reports/todoText. Hours:
+// CONTRACT 32, with their day times in calendarHours.js and their words in leaveHours.js.
 import {
   clockToMinutes,
   isoWeekday,
@@ -11,14 +12,17 @@ import {
   toLocal,
   workDate as localDate,
 } from '@/lib/time';
+import { hoursDay, leaveAmountOf } from './calendarHours';
+import { NO_LEAVE, hoursText } from './leaveHours';
 
-export const LEAVE_PARTS = ['full', 'first_half', 'second_half'];
+export const LEAVE_PARTS = ['full', 'first_half', 'second_half', 'hours'];
 export const LEAVE_TYPES = ['casual', 'sick', 'other'];
 export const LEAVE_TYPE_LABELS = { casual: 'Casual', sick: 'Sick', other: 'Other' };
 export const PART_LABELS = {
   full: 'Full day',
   first_half: 'First half',
   second_half: 'Second half',
+  hours: 'Hours',
 };
 
 const LEAVE_LABELS = {
@@ -66,8 +70,8 @@ export function whereOf(row) {
   return 'wfh';
 }
 
-/** The person's own shift, else the office hours, as 'HH:mm' (both ends). */
-function shiftOf(person, settings) {
+/** The person's own shift, else the office hours: { start, end }, 'HH:mm' (CONTRACT 32 H3). */
+export function shiftOf(person, settings) {
   return {
     start: normalizeClock(person?.shiftStart || settings.officeStart),
     end: normalizeClock(person?.shiftEnd || settings.officeEnd),
@@ -97,30 +101,48 @@ function isEmployed(person, date) {
   return !(person.leftOn && date > person.leftOn);
 }
 
-/** The leave a PersonDay carries: { id, part }, plus paid and leaveType with leaveDetail. */
+/**
+ * The leave a PersonDay carries: { id, part, fromTime, toTime } (times null unless hours), plus
+ * paid and leaveType with leaveDetail. An unknown part, or hours without both times, is 'full'.
+ */
 function leaveOf(leave, leaveDetail) {
-  const part = LEAVE_PARTS.includes(leave.part) ? leave.part : 'full';
-  if (!leaveDetail) return { id: leave.id, part };
-  return { id: leave.id, part, paid: leave.paid !== false, leaveType: leave.leaveType ?? 'casual' };
+  const hours = leave.part === 'hours' && Boolean(leave.fromTime && leave.toTime);
+  const known = LEAVE_PARTS.includes(leave.part) && leave.part !== 'hours';
+  const part = hours ? 'hours' : known ? leave.part : 'full';
+  const fromTime = hours ? normalizeClock(leave.fromTime) : null;
+  const toTime = hours ? normalizeClock(leave.toTime) : null;
+  const base = { id: leave.id, part, fromTime, toTime };
+  if (!leaveDetail) return base;
+  return { ...base, paid: leave.paid !== false, leaveType: leave.leaveType ?? 'casual' };
 }
 
 function labelOf({ weekday, holiday, isWorkingDay, employed, leave }) {
   if (!isWorkingDay) return holiday && weekday ? `Holiday: ${holiday.name}` : 'Day off';
-  return employed && leave ? LEAVE_LABELS[leave.part] : null;
+  if (!employed || !leave) return null;
+  return leave.part === 'hours' ? `On leave, ${hoursText(leave)}` : LEAVE_LABELS[leave.part];
+}
+
+/** 0 without a working day, 0 for full-day leave, 0.5 for a half, else 1 (hours too, H16). */
+function expectedOf({ isWorkingDay, employed, leave }) {
+  if (!isWorkingDay || !employed) return 0;
+  if (!leave || leave.part === 'hours') return 1;
+  return leave.part === 'full' ? 0 : 0.5;
 }
 
 /**
- * What Daybook expects of one person on one date (CONTRACT 25, PersonDay).
+ * What Daybook expects of one person on one date (CONTRACT 25 PersonDay; CONTRACT 32 H16 to H19
+ * for leave by hours, through calendarHours.js).
  * @param {{ date: string, person: { id?: number, role?: string, tracksAttendance?: boolean,
  *   joinedOn?: string | null, leftOn?: string | null, shiftStart?: string | null,
  *   shiftEnd?: string | null }, settings: { workingDays: number[], officeStart: string,
  *   officeEnd: string, lateAfter: string }, holiday?: { id: number, name: string } | null,
- *   leave?: { id: number, part: string, paid?: boolean, leaveType?: string } | null,
- *   wfhApproved?: boolean, leaveDetail?: boolean }} input leaveDetail adds the leave's paid and
- *   leaveType (attendance.correct viewers and the person only)
+ *   leave?: { id: number, part: string, fromTime?: string | null, toTime?: string | null,
+ *   paid?: boolean, leaveType?: string } | null, wfhApproved?: boolean,
+ *   leaveDetail?: boolean }} input leaveDetail adds the leave's paid and leaveType
+ *   (attendance.correct viewers and the person only)
  * @returns {PersonDay} { date, weekday, holiday, isWorkingDay, employed, leftOn, leave,
  *   wfhApproved, expected, shiftStart, shiftEnd, split, expectedStart, expectedEnd, dayEnd,
- *   lateMark, label }
+ *   lateMark, leaveMinutes, label }; leave = { id, part, fromTime, toTime, paid?, leaveType? }
  */
 export function personDay({
   date,
@@ -137,18 +159,10 @@ export function personDay({
   const dayLeave = isWorkingDay && employed && leave ? leaveOf(leave, leaveDetail) : null;
   const shift = shiftOf(person, settings);
   const split = halfDayAt({ person, settings });
-  let expected = isWorkingDay && employed ? 1 : 0;
-  if (dayLeave) expected = dayLeave.part === 'full' ? 0 : 0.5;
-  const expectedStart =
-    expected === 0 ? null : dayLeave?.part === 'first_half' ? split : shift.start;
-  const expectedEnd = expected === 0 ? null : dayLeave?.part === 'second_half' ? split : shift.end;
-  let lateMark = null;
-  if (expected > 0) {
-    lateMark =
-      dayLeave?.part === 'first_half'
-        ? clockOf(Math.min(clockToMinutes(split) + graceMinutes(settings), LAST_MINUTE))
-        : lateMarkFor({ shiftStart: person?.shiftStart, settings });
-  }
+  const expected = expectedOf({ isWorkingDay, employed, leave: dayLeave });
+  const lateAfterShift = lateMarkFor({ shiftStart: person?.shiftStart, settings });
+  const grace = graceMinutes(settings);
+  const times = hoursDay({ leave: dayLeave, shift, split, grace, expected, lateAfterShift });
   return {
     date,
     weekday,
@@ -162,10 +176,7 @@ export function personDay({
     shiftStart: shift.start,
     shiftEnd: shift.end,
     split,
-    expectedStart,
-    expectedEnd,
-    dayEnd: expectedEnd ?? shift.end,
-    lateMark,
+    ...times, // expectedStart, expectedEnd, dayEnd, lateMark, leaveMinutes
     label: labelOf({ weekday, holiday, isWorkingDay, employed, leave: dayLeave }),
   };
 }
@@ -173,8 +184,8 @@ export function personDay({
 /**
  * What the Where column and every "Not checked in" count say about a person at a moment:
  * the check-in's place when there is a row, else holiday, day_off, on_leave, or not_checked_in
- * only when the person is expected now. First-half leave reads on_leave until the split, today
- * only (`at` in company time on the day's own date).
+ * only when the person is expected now. First-half leave reads on_leave until the split, hours
+ * that start the shift until they end (CONTRACT 32 H21), today only (`at` in company time).
  * @param {{ day: PersonDay, row?: { location: string, officeVerified: boolean } | null,
  *   at?: Date | string | import('dayjs').Dayjs, tz?: string }} input
  * @returns {'office' | 'wfh' | 'unverified' | 'not_checked_in' | 'on_leave' | 'holiday' |
@@ -184,17 +195,20 @@ export function presenceOf({ day, row, at, tz }) {
   if (row) return whereOf(row);
   if (day.holiday && day.weekday) return 'holiday';
   if (!day.isWorkingDay || !day.employed) return 'day_off';
-  if (day.leave?.part === 'full') return 'on_leave';
-  if (day.leave?.part === 'first_half' && at && tz && localDate(tz, at) === day.date) {
+  const part = day.leave?.part;
+  if (part === 'full') return 'on_leave';
+  const startsLater =
+    part === 'first_half' || (part === 'hours' && day.expectedStart !== day.shiftStart);
+  if (startsLater && at && tz && localDate(tz, at) === day.date) {
     const clock = toLocal(at, tz).format('HH:mm');
     if (clockToMinutes(clock) < clockToMinutes(day.expectedStart)) return 'on_leave';
   }
   return 'not_checked_in';
 }
 
-/** 1 for full-day leave, 0.5 for a half, 0 without leave. */
+/** 1 for full-day leave, 0.5 for a half, 0 without leave and for hours (CONTRACT 32 H40). */
 export function leaveFraction(day) {
-  if (!day?.leave) return 0;
+  if (!day?.leave || day.leave.part === 'hours') return 0;
   return day.leave.part === 'full' ? 1 : 0.5;
 }
 
@@ -210,18 +224,24 @@ const NO_COUNTS = {
   leaveUnpaid: 0,
   absent: 0,
   conflict: null,
+  leaveAmount: NO_LEAVE,
+  leavePaidAmount: NO_LEAVE,
+  leaveUnpaidAmount: NO_LEAVE,
 };
 
 /**
  * One person's day counted for the month view, the person month and the AI HR notes (halves
  * allowed). Per past working day while employed: present + leave + absent = 1. A check-in on a
  * full-day leave day wins (present 1, leave 0) and is flagged `conflict 'leave_and_checkin'`. A
- * leaver's last day without a row counts nothing (never absent).
+ * leaver's last day without a row counts nothing (never absent). An hours day is a working day
+ * (leave 0, so present 1 or absent 1, H27); its minutes are only in the amounts (H33).
  * @param {{ day: PersonDay, row?: { location: string } | null, past: boolean }} input past =
  *   the date is before today (today is never absent)
  * @returns {{ expected: number, present: number, office: number, wfh: number,
  *   dayOffWorked: number, holiday: number, leave: number, leavePaid: number,
- *   leaveUnpaid: number, absent: number, conflict: 'leave_and_checkin' | null }}
+ *   leaveUnpaid: number, absent: number, conflict: 'leave_and_checkin' | null, leaveAmount,
+ *   leavePaidAmount, leaveUnpaidAmount }} amounts { days, minutes } (leaveAmountOf: may be the
+ *   frozen NO_LEAVE, so add them with addAmounts, never in place)
  */
 export function dayCounts({ day, row, past }) {
   if (!day.employed) return { ...NO_COUNTS };
@@ -249,7 +269,7 @@ export function dayCounts({ day, row, past }) {
   const paid = day.leave?.paid !== false;
   counts.leavePaid = paid ? counts.leave : 0;
   counts.leaveUnpaid = paid ? 0 : counts.leave;
-  return counts;
+  return { ...counts, ...leaveAmountOf({ day, leave: counts.leave }) };
 }
 
 /**

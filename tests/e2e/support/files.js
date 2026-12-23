@@ -138,6 +138,11 @@ export async function uploadByApi(page, baseURL, input, file) {
   return { key: start.key, ...finished };
 }
 
+// These reads reuse the context's request sockets, often idle since the sign-in. `next dev` closes
+// an idle socket after Node's 5 s keep-alive timeout, so under load a read can go out on a socket
+// the server is closing and fail with ECONNRESET before reaching the app. A GET is safe to repeat.
+const READ = { maxRetries: 1 };
+
 /**
  * An upload's Status, as the signed-in person.
  * @param {import('@playwright/test').Page} page
@@ -145,7 +150,7 @@ export async function uploadByApi(page, baseURL, input, file) {
  * @returns {Promise<{ key: string, offset: number, size: number, status: string }>}
  */
 export async function uploadStatus(page, key) {
-  const response = await page.request.get(`/api/uploads/${key}`);
+  const response = await page.request.get(`/api/uploads/${key}`, READ);
   if (!response.ok()) throw new Error(`Status of ${key}: ${response.status()}`);
   return (await response.json()).data;
 }
@@ -158,7 +163,7 @@ export async function uploadStatus(page, key) {
  * @returns {Promise<{ status: number, headers: Record<string, string>, body: Buffer }>}
  */
 export async function answerOf(page, url) {
-  const response = await page.request.get(url, { maxRedirects: 0 });
+  const response = await page.request.get(url, { ...READ, maxRedirects: 0 });
   return { status: response.status(), headers: response.headers(), body: await response.body() };
 }
 

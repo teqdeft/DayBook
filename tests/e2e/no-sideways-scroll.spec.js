@@ -4,7 +4,10 @@
 // Completed project; a long title), the Table, the task window, the Files tab, /my-tasks, /team,
 // /overview, /today and /projects. CONTRACT 29 (1.14) adds My tasks' Completed tab and Given by
 // me (the PM) and the CEO's /my-tasks; on a phone their status tabs scroll inside themselves, never
-// the page. On the board every column header is inside the board's box or
+// the page. CONTRACT 30 (1.15) adds the Daily reports page (the PM and the CEO, By person and By
+// project with Blocked only), Today with the leave lines and the new Priority order (Simran, and
+// HR's own Today) and HR's Attendance with the Leave requests card. On the board every column
+// header is inside the board's box or
 // reachable by the board's own scroll, and with `data-fill` the board's bottom is inside the window
 // once the board is scrolled to; during and after a drag at 1280 and 1440 px too.
 //
@@ -73,17 +76,25 @@ const PAGES = {
     ['/my-tasks, Given by me, Completed', '/my-tasks?view=given&tab=completed'],
     ['/team', '/team'],
     ['/projects', '/projects'],
+    ['/daily-reports', '/daily-reports'],
+    ['/daily-reports, By project, Blocked only', '/daily-reports?group=project&blocked=1'],
   ],
   ceo: () => [
     ['the board (Admin)', `/projects/${ids.store}?view=board`],
     ['/overview', '/overview'],
     ['/my-tasks (Admin)', '/my-tasks'],
+    ['/daily-reports (Admin)', '/daily-reports'],
   ],
   vishal: () => [
     ['the board (member)', `/projects/${ids.store}?view=board`],
     ['/today', '/today'],
   ],
   pm2: () => [['the board (another PM)', `/projects/${ids.store}?view=board`]],
+  simran: () => [['/today (the Priority order, the leave lines)', '/today']],
+  neha: () => [
+    ['/attendance (HR, the Leave requests card)', '/attendance'],
+    ['/today (HR, the leave box)', '/today'],
+  ],
 };
 
 /**
@@ -176,6 +187,11 @@ for (const width of WIDTHS) {
             await expect(
               page.getByRole('dialog', { name: 'Checkout fix before client demo' }),
             ).toBeVisible();
+          }
+          // `open` returns once React hydrated; the board can still be behind its Suspense
+          // skeleton, so measure it only once it is there.
+          if (where.startsWith('the board')) {
+            await expect(page.locator('#project-board')).toBeAttached();
           }
           if (where === 'the board') {
             await expect(

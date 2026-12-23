@@ -169,6 +169,26 @@ describe('GET and PATCH /api/me/preferences', () => {
     expect(await storedRow(alice)).toEqual({});
   });
 
+  it("saves the What's new version seen, and refuses what isn't a version (CONTRACT 31)", async () => {
+    expect(DEFAULTS).toMatchObject({ whatsNewSeen: '' });
+    const saved = await call(PATCH, 'PATCH', { whatsNewSeen: '1.15' });
+    expect(saved).toEqual({ status: 200, data: { ...DEFAULTS, whatsNewSeen: '1.15' } });
+    expect(await storedRow(alice)).toEqual({ whatsNewSeen: '1.15' });
+
+    for (const whatsNewSeen of ['x', '1.5', 1.15, null]) {
+      const answer = await call(PATCH, 'PATCH', { whatsNewSeen });
+      expect(answer.status).toBe(400);
+      expect(answer.error).toMatchObject({
+        code: 'VALIDATION_FAILED',
+        fields: { whatsNewSeen: "That isn't a Daybook version." },
+      });
+    }
+    expect(await storedRow(alice)).toEqual({ whatsNewSeen: '1.15' });
+    // The default, '', removes the key.
+    expect((await call(PATCH, 'PATCH', { whatsNewSeen: '' })).data.whatsNewSeen).toBe('');
+    expect(await storedRow(alice)).toEqual({});
+  });
+
   it('names an unknown key however it is called, and only the first one', async () => {
     const message = (key) => `"${key}" isn't one of your settings.`;
     const named = async (body) => {

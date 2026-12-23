@@ -24,7 +24,8 @@ const SWITCHES = [
   {
     key: 'slackRemind',
     label: 'Remind people who have not submitted',
-    help: 'Sent as a direct message at the report reminder time.',
+    // CONTRACT 30: the same switch sends the morning nudge's DM for yesterday's missing report.
+    help: 'Sent as a direct message at the report reminder time, and the next morning if the report is still missing.',
   },
   {
     key: 'slackUrgentNotify',

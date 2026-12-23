@@ -6,7 +6,9 @@
 // real files (CONTRACT 27, projectFiles.js) and, for 1.13 (CONTRACT 28), the brand guide linked to
 // the checkout task, timer time on three acme-store tasks (taskTimers.js) and tasks two Admins took
 // on internal-tool (projectPlans.js), and for 1.14 (CONTRACT 29) tasks for every My tasks tab and
-// period, with work statuses set by hand once migration 021 is in (myTasks.js).
+// period, with work statuses set by hand once migration 021 is in (myTasks.js), and for 1.15
+// (CONTRACT 30) Simran's overdue and due today tasks (dueTasks.js) and leave requests, written
+// once migration 022 is in (leaveRequests.js).
 //
 //   npm run seed:demo                 evening state (the dashboards, 6:52 PM on the canvas)
 //   npm run seed:demo -- --midday     Vishal still checked in with a draft report (01 and 02)
@@ -44,6 +46,8 @@ import { PEOPLE } from './people.js';
 import { addStoreFiles } from './projectFiles.js';
 import { buildProjectPlanRows } from './projectPlanRows.js';
 import { addMyTasks, insertHandStatuses } from './myTasks.js';
+import { addDueTasks } from './dueTasks.js';
+import { buildLeaveRequests, insertLeaveRequests } from './leaveRequests.js';
 import { COMPLETED_PROJECTS, PROJECTS } from './projects.js';
 import {
   buildPriorityNotifications,
@@ -169,9 +173,10 @@ async function insertDemo(trx, { settings, anchor, days, midday, slackChannel })
     priorityTasks.map(({ row }) => row),
   );
   const projectTasks = [...priorityTasks.map(({ row }) => row), ...planRows.tasks];
-  // 1.14: tasks for every My tasks tab and period, and the work statuses set by hand on them.
+  // 1.14: tasks for every My tasks tab and period, and the work statuses set by hand on them;
+  // 1.15: Simran's overdue, due today and Reported done tasks.
   const mineCtx = { ...settings, today: workDate(tz), when, users, projects, rows };
-  const hands = addMyTasks(projectTasks, mineCtx);
+  const hands = [...addMyTasks(projectTasks, mineCtx), ...addDueTasks(projectTasks, mineCtx)];
   await insertMany(trx, 'projectTasks', projectTasks);
   const handStatuses = await insertHandStatuses(trx, hands);
   await insertProjectPlans(trx, planRows);
@@ -198,6 +203,9 @@ async function insertDemo(trx, { settings, anchor, days, midday, slackChannel })
   );
   await insertMany(trx, 'auditLogs', buildAuditLogs(extrasCtx));
   const timerDays = await insertHrTools(trx, hrRows, buildTimerDays(hrCtx));
+  // 1.15: three waiting leave requests (one by hours) and a declined one (none before 022).
+  const asks = buildLeaveRequests({ ...hrCtx, today: workDate(tz), hrRows });
+  const leaveRequests = await insertLeaveRequests(trx, asks);
   // After the 1.10 entries: their ids are 1..n.
   const firstId = timerDays.entries.length + 1;
   const taskTimers = buildTaskTimers({ users, projects, index, tasks: projectTasks, firstId });
@@ -214,6 +222,7 @@ async function insertDemo(trx, { settings, anchor, days, midday, slackChannel })
     projectDocuments: planRows.documents.length,
     holidays: hrRows.holidays.length,
     leaveEntries: hrRows.leave.length,
+    leaveRequests,
     timeEntries: timerDays.entries.length,
     breaks: timerDays.breaks.length,
     taskTimers: taskTimers.length,

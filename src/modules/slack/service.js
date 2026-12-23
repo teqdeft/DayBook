@@ -11,6 +11,8 @@ import * as repo from './repo';
 export { enqueue } from './enqueue';
 export { processOutbox } from './outbox';
 export { canPostTodo, latestTodoDelivery, queueTodoPost } from './todo';
+// CONTRACT 30: many direct messages in one statement (the morning nudge).
+export { queueDms } from './queueDms';
 
 const CONNECTION_TTL_MS = 5 * 60 * 1000;
 const CONNECTION_ERROR_TTL_MS = 60 * 1000;

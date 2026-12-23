@@ -42,16 +42,28 @@ export { requestsHref, requestsKpi, requestsSub } from './requestsCard';
 // teal, HR pink, Sales green, Leadership navy); later departments reuse them.
 const DEPARTMENT_COLORS = ['blue', 'violet', 'teal', 'pink', 'green', 'navy'];
 
+/** The office minutes a person's day expects: an hours day less its leave (CONTRACT 32). */
+function expectedMinutesOf(day, officeMinutes) {
+  const leave = day.leave?.part === 'hours' ? day.leaveMinutes : 0;
+  return Math.max(0, day.expected * officeMinutes - leave);
+}
+
 /**
  * "Hours this week": hours from submitted reports, Monday to today. The bar compares them with
  * the office hours each tracked person was expected on the working days so far (CONTRACT 25:
- * a holiday, full-day leave or a day before joining counts 0, a half day of leave half).
+ * a holiday, full-day leave or a day before joining counts 0, a half day of leave half; CONTRACT
+ * 32: a day with leave by hours is the office day less its leave minutes).
  */
 function hoursKpi({ weekMinutes, people, calendar, ctx }) {
   const { from } = weekRange(ctx.today);
-  const expectedDays = eachDay(from, ctx.today).reduce(
+  const office = officeDayMinutes(ctx.settings);
+  const expectedMinutes = eachDay(from, ctx.today).reduce(
     (sum, date) =>
-      sum + people.reduce((daySum, person) => daySum + calendar.dayFor(person, date).expected, 0),
+      sum +
+      people.reduce(
+        (daySum, person) => daySum + expectedMinutesOf(calendar.dayFor(person, date), office),
+        0,
+      ),
     0,
   );
   return {
@@ -59,7 +71,7 @@ function hoursKpi({ weekMinutes, people, calendar, ctx }) {
     label: 'Hours this week',
     value: formatHours(weekMinutes),
     footer: 'Monday to today',
-    percent: percent(weekMinutes, expectedDays * officeDayMinutes(ctx.settings)),
+    percent: percent(weekMinutes, expectedMinutes),
     color: 'teal',
   };
 }

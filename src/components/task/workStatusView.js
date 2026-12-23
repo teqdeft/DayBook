@@ -72,8 +72,9 @@ export function statusPart(task, { mode, viewerId = null, today, workStatus } = 
 }
 
 /**
- * The body of "Reported as done.": "Riya Kapoor gets a notification.", "Riya Kapoor and Arvind
- * Menon get a notification."; null when nobody was told.
+ * The body of "Reported as done." and of "Status changed to Blocked." (CONTRACT 30): "Riya Kapoor
+ * gets a notification.", "Riya Kapoor and Arvind Menon get a notification."; null when nobody was
+ * told.
  * @param {string[]} [names] the full names the notice reached
  * @returns {string | null}
  */
@@ -87,15 +88,17 @@ export function toldBody(names) {
 
 /**
  * The toast after a status was set: "Status changed to In progress."; for Done "Reported as done."
- * with who was told.
+ * and for Blocked "Status changed to Blocked." with who was told (CONTRACT 29, 30).
  * @param {string} status the work status set
  * @param {string[]} [toldNames]
  * @returns {{ title: string, body?: string }}
  */
 export function statusToast(status, toldNames) {
-  if (status === 'done') {
-    const body = toldBody(toldNames);
-    return body ? { title: 'Reported as done.', body } : { title: 'Reported as done.' };
-  }
-  return { title: `Status changed to ${WORK_STATUS_LOOK[status]?.word ?? 'Pending'}.` };
+  const title =
+    status === 'done'
+      ? 'Reported as done.'
+      : `Status changed to ${WORK_STATUS_LOOK[status]?.word ?? 'Pending'}.`;
+  if (status !== 'done' && status !== 'blocked') return { title };
+  const body = toldBody(toldNames);
+  return body ? { title, body } : { title };
 }

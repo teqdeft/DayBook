@@ -165,13 +165,16 @@
   background: var(--surface-muted);
 }
 
-/* On the canvas the project label fills the width of the task's text column. */
+/* The project label hugs its name (the 1.15 prototype's .tw-it, which wins over artboard 06's
+   full-width label, CONTRACT 30). A long name truncates at the column's width: min-width lets
+   the column shrink in the row, max-width keeps it inside the stacked phone row. */
 .taskText {
   display: flex;
   flex-direction: column;
-  align-items: stretch;
+  align-items: flex-start;
   gap: 5px;
   min-width: 0;
+  max-width: 100%;
 }
 
 .taskTitle {

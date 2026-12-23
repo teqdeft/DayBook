@@ -22,6 +22,14 @@
   transform: none;
 }
 
+/* The notice slot (CONTRACT 31): what it holds (the Update ready tab) is fixed to the top of the
+   window, so the slot takes no grid cell and adds no layer (no z-index). */
+.notice {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
 .sidebar {
   min-width: 0;
   background: var(--navy);
@@ -92,6 +100,12 @@
     gap: 18px;
     padding: 20px 24px 32px;
   }
+
+  /* While the Update ready tab shows (40 px tall below 1024 px), the page starts under it
+     (CONTRACT 31, U17). */
+  :global(html[data-update-tab]) .main {
+    padding-top: calc(20px + 40px);
+  }
 }
 
 /* Reduced motion (CONTRACT 28): the sidebar comes and goes at once, without sliding. */
@@ -105,5 +119,9 @@
 @media (max-width: 640px) {
   .main {
     padding: 16px 16px 28px;
+  }
+
+  :global(html[data-update-tab]) .main {
+    padding-top: calc(16px + 40px);
   }
 }

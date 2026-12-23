@@ -1,0 +1,80 @@
+/* The Daily reports page (CONTRACT 30): top bar (wrapping), toolbar, then the lists (ReportsBusy): Tasks to
+   watch full width and the grid of Reports and Not in yet. Not in yet comes first in the DOM and
+   sits in the side column from 1180 px (grid placement, never `order`); below, one column in DOM
+   order. While a toolbar press waits over 200 ms the lists fade to 0.6. */
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--block-gap);
+  min-width: 0;
+}
+
+/* The top bar wraps (as the prototype's): from 1024 px, when the actions and the one-line title
+   don't fit on one row, the actions go under the title instead of squeezing it onto two lines. */
+.topbar {
+  flex-wrap: wrap;
+}
+
+.busy {
+  display: flex;
+  flex-direction: column;
+  gap: var(--block-gap);
+  min-width: 0;
+  transition: opacity var(--dur-fade) var(--ease-out);
+}
+
+.slow {
+  opacity: 0.6;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  gap: 18px;
+  align-items: start;
+}
+
+.side {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.reports {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+/* the switcher as on the canvas: 5 px inside, its label at least 84 px and centred between the
+   arrows (183 px with "Today") */
+.switcher {
+  justify-content: space-between;
+  padding: 0 5px;
+}
+
+.switcher > :nth-child(2) {
+  min-width: 84px;
+  text-align: center;
+}
+
+@media (max-width: 1179px) {
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .side,
+  .reports {
+    grid-column: auto;
+    grid-row: auto;
+  }
+}
+
+/* the app's main column gap below 1024 px (AppShell) */
+@media (max-width: 1023px) {
+  .page {
+    gap: 18px;
+  }
+
+  .switcher {
+    flex: 1 1 100%;
+  }
+}

@@ -1,11 +1,11 @@
 // The reported-done notice (CONTRACT 29, The reported-done notice): from the Status control, the
 // creator and the PM hear once per change (one row when the same person), each with their link,
-// never the actor, never someone who can't manage the project now or is inactive; nothing for In
-// progress or Blocked; Done again after In progress tells again; a PM's Done on an Admin's task
-// tells the Admin. From a report submit (the hook): only a new Done from the submitter's own line,
-// never for a re-submit of the same line, a line moved under a manager's newer status, a draft, a
-// 0-minute line, an older day, someone else's line or an unlink; a failing notice never fails the
-// submit.
+// never the actor, never someone who can't manage the project now or is inactive; no reported-done
+// notice for In progress or Blocked (Blocked has its own, blockedNotice.test.js); Done again after
+// In progress tells again; a PM's Done on an Admin's task tells the Admin. From a report submit
+// (the hook): only a new Done from the submitter's own line, never for a re-submit of the same
+// line, a line moved under a manager's newer status, a draft, a 0-minute line, an older day,
+// someone else's line or an unlink; a failing notice never fails the submit.
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db } from '@/lib/db';
 import { setNowForTests } from '@/lib/time';
@@ -97,7 +97,7 @@ describe('from the Status control', () => {
     expect(new Set(userIds)).toEqual(new Set([people.riya.id]));
   });
 
-  it('sends nothing for In progress or Blocked, and again for a new Done after In progress', async () => {
+  it('sends no reported-done notice for In progress or Blocked, and again for a new Done after In progress', async () => {
     const task = await addTask(projects.acme, 'Back and forth', { assigneeId: people.simran.id });
     await set(people.simran, task, 'in_progress');
     await set(people.simran, task, 'blocked');

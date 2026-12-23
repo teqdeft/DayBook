@@ -10,6 +10,7 @@ import DataTable from '@/components/DataTable';
 import EmptyState from '@/components/EmptyState';
 import FilterPills from '@/components/FilterPills';
 import Tag from '@/components/Tag';
+import AmountValue from '../AmountValue';
 import styles from './page.module.css';
 
 const DASH = <span className={styles.dash}>—</span>;
@@ -89,7 +90,7 @@ const COLUMNS = [
     header: 'Leave',
     render: ({ leave }) =>
       leave ? (
-        <Stack value={leave.value}>
+        <Stack value={<AmountValue text={leave.value} />}>
           <Line>{leave.split}</Line>
           <Line>{leave.planned}</Line>
         </Stack>

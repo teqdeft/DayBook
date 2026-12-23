@@ -1,0 +1,42 @@
+/* A toggle pill (CONTRACT 30): FilterPills' look as a button with aria-pressed. The colours change
+   with the components' own press timing; nothing moves. 44 px tall on a phone. */
+.pill {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  height: var(--pill-height);
+  margin: 0;
+  padding: 0 13.5px;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-pill);
+  font-family: var(--font-body-stack);
+  font-size: var(--text-small);
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  color: var(--ink);
+  cursor: pointer;
+  transition:
+    background-color var(--dur-press) var(--ease-press),
+    border-color var(--dur-press) var(--ease-press);
+}
+
+.pill:hover {
+  background: var(--surface-muted);
+}
+
+.pill[aria-pressed='true'],
+.pill[aria-pressed='true']:hover {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--surface);
+  font-weight: 600;
+}
+
+@media (max-width: 640px) {
+  .pill {
+    min-height: 44px;
+  }
+}

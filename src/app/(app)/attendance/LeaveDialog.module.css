@@ -19,13 +19,41 @@
   gap: 12px;
 }
 
-/* Part of the day and Pay fill their field, each item an equal share. */
-.full {
+/* Approve leave (CONTRACT 30): the request's person as text, the Field label's look above it. */
+.lockedLabel {
+  margin-bottom: 4px;
+  font-size: var(--text-small);
+  font-weight: 600;
+  line-height: 18px;
+  color: var(--ink-2);
+}
+
+.lockedName {
+  display: flex;
+  align-items: center;
+  min-height: 24px;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.formError {
+  font-size: var(--text-small);
+  font-weight: 500;
+  line-height: 18px;
+  color: var(--red-text);
+}
+
+/* Part of the day and Pay fill their field, each item an equal share (Part's four items in
+   .parts, CONTRACT 32). */
+.full,
+.parts {
   display: flex;
   width: 100%;
 }
 
-.full > * {
+.full > *,
+.parts > * {
   flex: 1 1 0;
   min-width: 0;
 }
@@ -82,6 +110,13 @@
     flex: 1 1 100%;
     justify-content: flex-start;
   }
+
+  /* Part of the day's four items in a 2 x 2 grid, so "Second half" stays whole (CONTRACT 32). */
+  .fields .parts {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 2px;
+  }
 }
 
 /* On a phone the pairs stack, and 44 px to tap (CONTRACT 25): Delete leave, and each item of Part
@@ -91,15 +126,23 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
+  /* Approving keeps the dates, and Type and Pay, side by side (the 1.15 prototype). */
+  .row.pair {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 10px;
+  }
+
   .danger {
     min-height: 44px;
   }
 
-  .fields .full {
+  .fields .full,
+  .fields .parts {
     height: auto;
   }
 
-  .fields .full > * {
+  .fields .full > *,
+  .fields .parts > * {
     height: 44px;
   }
 }

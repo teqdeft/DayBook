@@ -152,6 +152,8 @@ describe('marking leave', () => {
       ],
       checkIns: [FRI],
       overlap: null,
+      shift: { start: '09:30', end: '18:30', own: false },
+      hours: null,
     });
     const entry = await mark({ userId: priya.id, fromDate: FRI, toDate: TUE, note: NOTE });
     expect(entry).toMatchObject({
@@ -165,7 +167,10 @@ describe('marking leave', () => {
       leaveType: 'casual',
       typeLabel: 'Casual',
       note: NOTE,
-      workingDays: 2,
+      fromTime: null,
+      toTime: null,
+      amount: { days: 2, minutes: 0 },
+      entryAmount: { days: 2, minutes: 0 },
       createdBy: { id: neha.id, name: 'Neha Kapoor' },
     });
     const again = await attendance.previewLeave({
@@ -201,6 +206,8 @@ describe('marking leave', () => {
       fromDate: MON,
       toDate: TUE,
       part: 'full',
+      fromTime: null,
+      toTime: null,
       paid: false,
       leaveType: 'sick',
       note: NOTE,
@@ -367,7 +374,12 @@ describe('leave on the day list', () => {
 
     const forPm = await attendance.listDay(TODAY, { viewer: pm });
     const pmDay = forPm.find((item) => item.user.id === meera.id).day;
-    expect(pmDay.leave).toEqual({ id: expect.any(Number), part: 'full' });
+    expect(pmDay.leave).toEqual({
+      id: expect.any(Number),
+      part: 'full',
+      fromTime: null,
+      toTime: null,
+    });
     expect(forPm.find((item) => item.user.id === karan.id).day.wfhApproved).toBe(false);
 
     setNowForTests(at('14:30', TODAY).toISOString());
@@ -388,12 +400,18 @@ describe('the Leave page', () => {
     expect(list.items.map((item) => item.user.id)).toEqual([priya.id, karan.id]);
     expect(list.items[1]).toMatchObject({
       id: sam.id,
-      workingDays: 2,
-      entryWorkingDays: 4,
+      amount: { days: 2, minutes: 0 },
+      entryAmount: { days: 4, minutes: 0 },
       checkedInDays: 1,
     });
-    expect(list.items[0]).toMatchObject({ workingDays: 1, entryWorkingDays: 2 });
-    expect(list).toMatchObject({ total: 2, summary: { people: 2, workingDays: 3 } });
+    expect(list.items[0]).toMatchObject({
+      amount: { days: 1, minutes: 0 },
+      entryAmount: { days: 2, minutes: 0 },
+    });
+    expect(list).toMatchObject({
+      total: 2,
+      summary: { people: 2, amount: { days: 3, minutes: 0 } },
+    });
   });
 
   it("gives HR's own entry no note, and the note never reaches the person", async () => {
@@ -430,7 +448,7 @@ describe('leave routes', () => {
     const made = await call(leaveRoute.POST, '/api/leave', { method: 'POST', body, as: neha });
     expect(made.status).toBe(201);
     const { data } = await made.json();
-    expect(data).toMatchObject({ fromDate: MON, toDate: MON, workingDays: 1 });
+    expect(data).toMatchObject({ fromDate: MON, toDate: MON, amount: { days: 1, minutes: 0 } });
 
     const list = await call(leaveRoute.GET, '/api/leave?month=2026-11', { as: neha });
     expect(await list.json()).toMatchObject({ data: [{ id: data.id }], page: { total: 1 } });

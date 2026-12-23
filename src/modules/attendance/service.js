@@ -15,20 +15,11 @@ import { getDay } from './calendarReads';
 import { myTodayExtras } from './myToday';
 import { loadRecipientPools, pickRecipients, recipientsAbout } from './recipients';
 import * as repo from './repo';
-import {
-  breakMinutesWithin,
-  computeLateMinutes,
-  hidesAdmins,
-  lateMarkFor,
-  presentMinutes,
-  todayFor,
-  workedMinutes,
-  workingDayFlag,
-} from './rules';
+import { computeLateMinutes, dayTime, hidesAdmins, todayFor, workingDayFlag } from './rules';
 import { assertWfhAllowed, getWfhForDay } from './wfh';
 
 export { checkOut } from './checkout';
-export { breakMinutesWithin, lateMarkFor, presentMinutes, workedMinutes };
+export { breakMinutesWithin, lateMarkFor, presentMinutes, workedMinutes } from './rules';
 
 /**
  * One person's attendance row for a work date.
@@ -68,7 +59,8 @@ export function listForDate(workDate) {
  *   pending: object[] }, wfhNeedsApproval: boolean, day: PersonDay, upcoming: object,
  *   missing: { items: object[], autoOpen: boolean } }>} breaks are today's, oldest first;
  *   breakMinutes counts only break time inside the present window and workedMinutes =
- *   presentMinutes - breakMinutes (CONTRACT 15); officeAnywhere is the officeCheckinAnywhere
+ *   presentMinutes - breakMinutes (CONTRACT 15; leave hours are neither, CONTRACT 32 H20:
+ *   rules.dayTime with today's day); officeAnywhere is the officeCheckinAnywhere
  *   setting, wfh is getWfhForDay() for today and wfhNeedsApproval = wfh.required (CONTRACT 17);
  *   day, upcoming and missing come from myToday.js (CONTRACT 25: the person's own leave type and
  *   pay, never HR's note)
@@ -83,18 +75,17 @@ export async function getMyToday({ user, ip }) {
     getWfhForDay(user.id, workDate, { user, current }),
     myTodayExtras({ user, workDate }),
   ]);
-  const at = now();
-  const tz = current.timezone;
+  const time = dayTime({ row, breaks, day: extras.day, at: now(), tz: current.timezone });
   return {
     workDate,
     row,
     onOfficeNetwork,
     allowUnverifiedOffice: current.allowUnverifiedOffice,
-    presentMinutes: presentMinutes(row, at, tz),
+    presentMinutes: time.presentMinutes,
     breaks,
     openBreak: breaks.find((item) => !item.endedAt) ?? null,
-    breakMinutes: breakMinutesWithin(breaks, row, at, tz),
-    workedMinutes: workedMinutes(row, breaks, at, tz),
+    breakMinutes: time.breakMinutes,
+    workedMinutes: time.workedMinutes,
     officeAnywhere: current.officeCheckinAnywhere,
     wfh,
     wfhNeedsApproval: wfh.required,

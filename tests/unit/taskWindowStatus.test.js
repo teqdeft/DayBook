@@ -458,6 +458,25 @@ describe('the words', () => {
       { status: 'done', word: 'Done' },
     ]);
   });
+
+  it('names who the blocked notice reached (CONTRACT 30)', () => {
+    expect(view.statusToast('blocked', ['Riya Kapoor'])).toEqual({
+      title: 'Status changed to Blocked.',
+      body: 'Riya Kapoor gets a notification.',
+    });
+    expect(view.statusToast('blocked', ['Riya Kapoor', 'Arvind Menon'])).toEqual({
+      title: 'Status changed to Blocked.',
+      body: 'Riya Kapoor and Arvind Menon get a notification.',
+    });
+    expect(view.statusToast('blocked', [])).toEqual({ title: 'Status changed to Blocked.' });
+    expect(view.statusToast('blocked')).toEqual({ title: 'Status changed to Blocked.' });
+    expect(view.statusToast('in_progress', ['Riya Kapoor'])).toEqual({
+      title: 'Status changed to In progress.',
+    });
+    expect(view.statusToast('pending', ['Riya Kapoor'])).toEqual({
+      title: 'Status changed to Pending.',
+    });
+  });
 });
 
 describe('the look', () => {

@@ -1,7 +1,8 @@
 // Shared pieces for the end-to-end specs: sign in as a demo person (each in their own browser
 // context, through the development sign-in route), open a page and wait until React has hydrated
 // it, collect console and page errors, format dates the way the app shows them, and (CONTRACT 29)
-// set a task's work status through the API as a given person.
+// set a task's work status through the API as a given person. CONTRACT 30 adds asking for leave
+// and deciding a leave request through the API as a given person (askLeave, decideLeave).
 import { test as base, expect } from '@playwright/test';
 
 export { expect };
@@ -153,6 +154,50 @@ export function dayMonthShort(date) {
   return `${day} ${month}`;
 }
 
+/**
+ * The days of a range as the app writes them (formatDayRange, leaveForm.dayRange): 'Tue, 14 Oct',
+ * 'Tue, 14 – Thu, 16 Oct', 'Fri, 30 Oct – Mon, 2 Nov', with the years across a year end. Given
+ * the company's today, days wholly in another year gain that year once, at the end ('Fri, 1 Jan
+ * 2027', 'Mon, 4 – Fri, 8 Jan 2027'), as the leave words do (CONTRACT 30 Copy).
+ * @param {string} from 'YYYY-MM-DD'
+ * @param {string} [to] 'YYYY-MM-DD'
+ * @param {string | null} [today] 'YYYY-MM-DD', the company's date (companyToday())
+ */
+export function dayRange(from, to = from, today = null) {
+  if (from.slice(0, 4) !== to.slice(0, 4)) {
+    return `${dayShort(from)} ${from.slice(0, 4)} – ${dayShort(to)} ${to.slice(0, 4)}`;
+  }
+  const year = today && to.slice(0, 4) !== today.slice(0, 4) ? ` ${to.slice(0, 4)}` : '';
+  if (to === from) return `${dayShort(from)}${year}`;
+  if (from.slice(0, 7) !== to.slice(0, 7)) return `${dayShort(from)} – ${dayShort(to)}${year}`;
+  const { weekday, day } = parts(from);
+  return `${weekday}, ${day} – ${dayShort(to)}${year}`;
+}
+
+/**
+ * Posts as a person in a browser context of its own (signed in, then closed), with the Origin
+ * header every write needs. Answers the route's status and JSON.
+ * @param {import('@playwright/test').Browser} browser
+ * @param {string} baseURL
+ * @param {string} email
+ * @param {string} path
+ * @param {object} data
+ * @returns {Promise<{ status: number, body: object }>}
+ */
+async function postAs(browser, baseURL, email, path, data) {
+  const context = await browser.newContext({ baseURL });
+  try {
+    await signIn(context, email, baseURL);
+    const response = await context.request.post(path, {
+      data,
+      headers: { Origin: new URL(baseURL).origin },
+    });
+    return { status: response.status(), body: await response.json() };
+  } finally {
+    await context.close();
+  }
+}
+
 export const test = base.extend({
   /**
    * `signInAs(person)` -> a page signed in as that person, in a browser context of its own, so
@@ -180,18 +225,29 @@ export const test = base.extend({
    *   'done') => Promise<{ status: number, body: object }>}
    */
   setWorkStatus: async ({ browser, baseURL }, provide) => {
-    await provide(async (email, taskId, status) => {
-      const context = await browser.newContext({ baseURL });
-      try {
-        await signIn(context, email, baseURL);
-        const response = await context.request.post(`/api/project-tasks/${taskId}/work-status`, {
-          data: { status },
-          headers: { Origin: new URL(baseURL).origin },
-        });
-        return { status: response.status(), body: await response.json() };
-      } finally {
-        await context.close();
-      }
-    });
+    await provide((email, taskId, status) =>
+      postAs(browser, baseURL, email, `/api/project-tasks/${taskId}/work-status`, { status }),
+    );
+  },
+  /**
+   * `askLeave(email, body)` asks for leave as that person (CONTRACT 30, `POST
+   * /api/leave-requests`, body `{ fromDate, toDate?, part?, leaveType, reason? }`). Answers the
+   * route's status and JSON (201 `{ data: LeaveRequest }`, or `{ error }`).
+   * @returns {(email: string, body: object) => Promise<{ status: number, body: object }>}
+   */
+  askLeave: async ({ browser, baseURL }, provide) => {
+    await provide((email, body) => postAs(browser, baseURL, email, '/api/leave-requests', body));
+  },
+  /**
+   * `decideLeave(email, id, action, body)` approves, declines or cancels a leave request as that
+   * person (CONTRACT 30, `POST /api/leave-requests/:id/approve|decline|cancel`; approve takes
+   * Mark leave's fields without the person, decline `{ reply? }`, cancel `{}`).
+   * @returns {(email: string, id: number, action: 'approve' | 'decline' | 'cancel',
+   *   body?: object) => Promise<{ status: number, body: object }>}
+   */
+  decideLeave: async ({ browser, baseURL }, provide) => {
+    await provide((email, id, action, body = {}) =>
+      postAs(browser, baseURL, email, `/api/leave-requests/${id}/${action}`, body),
+    );
   },
 });

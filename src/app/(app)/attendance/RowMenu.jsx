@@ -16,13 +16,14 @@ import { useRemind } from './useRemind';
 const ICON = { size: 14, strokeWidth: 1.8, 'aria-hidden': true };
 
 /**
- * @param {{ person: { id: number, name: string }, date: string,
+ * @param {{ person: { id: number, name: string }, date: string, today: string,
  *   leave: { id: number, part: string } | null,
  *   remind: { kind: string, user: { id: number, name: string } } | null,
- *   canMarkLeave: boolean }} props date = the row's day; leave = the person's leave that day;
- *   canMarkLeave is false before migration 018
+ *   canMarkLeave: boolean }} props date = the row's day; today = the company's date (the
+ *   dialog's words); leave = the person's leave that day; canMarkLeave is false before
+ *   migration 018
  */
-export default function RowMenu({ person, date, leave, remind, canMarkLeave }) {
+export default function RowMenu({ person, date, today, leave, remind, canMarkLeave }) {
   const toast = useToast();
   const { send } = useRemind();
   const [dialog, setDialog] = useState(null);
@@ -65,6 +66,7 @@ export default function RowMenu({ person, date, leave, remind, canMarkLeave }) {
         entry={dialog?.entry ?? null}
         person={person}
         date={date}
+        today={today}
       />
     </>
   );

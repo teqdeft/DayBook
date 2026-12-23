@@ -7,7 +7,9 @@
 // [title, owner, due, priority, done, details]; the owner is a person key ('pm' is the project's
 // PM, the only owner besides members) and done is the day the PM ticked it. Speed counts tasks done
 // in the last 3 full weeks (weeks -1 to -3), so the numbers below give the same health on any day:
-// - acme-store: 6 done in 3 weeks, 10 left, deadline Wednesday of week 3: 12 to 18 days late.
+// - acme-store: 6 done in 3 weeks, 13 left (10 of the plan and the three 1.15 tasks for Simran,
+//   dueTasks.js, with no phase), deadline Wednesday of week 3: 23 to 29 days late (12 to 18 with
+//   the plan's 10 alone, which is what projectPlanRows.js checks).
 // - internal-tool: 7 done (with "Leave form validation"), 12 left, deadline Monday of week 5:
 //   1 to 7 days late.
 // - iwilltillimwell: 9 done (with "Contact page"), 5 left, deadline Friday of week 3: 7 to 13 days
@@ -15,11 +17,13 @@
 // projectPlanRows.js checks this with the real forecast before anything is written.
 //
 // New tasks are never for Vishal or for anyone on the project, so his Today and My projects cards
-// keep the canvas counts. Only acme-store has files and notes (projectDocuments.js). An owner can
-// also be an active Admin who isn't on the project and took the task (CONTRACT 28, The assignee
-// rule): the CEO took "Approve the hosting invoice" on internal-tool (due today, so it is in his My
-// tasks and his badge) and Meera Pillai "HR tries the leave form" (on her Today), while the PM keeps
-// "Get the payment gateway keys from Acme" (overdue in the PM's My tasks).
+// keep the canvas counts; 1.15 adds three acme-store tasks for Simran Kaur, from the PM, with no
+// phase (dueTasks.js: one overdue, one due today and one overdue she set Reported done). Only
+// acme-store has files and notes (projectDocuments.js). An owner can also be an active Admin who
+// isn't on the project and took the task (CONTRACT 28, The assignee rule): the CEO took "Approve
+// the hosting invoice" on internal-tool (due today, so it is in his My tasks and his badge) and
+// Meera Pillai "HR tries the leave form" (on her Today), while the PM keeps "Get the payment
+// gateway keys from Acme" (overdue in the PM's My tasks).
 import { STORE_DOCUMENTS, STORE_SUMMARY } from './projectDocuments.js';
 
 const t = (title, owner, due, priority, done = null, details = null) => ({

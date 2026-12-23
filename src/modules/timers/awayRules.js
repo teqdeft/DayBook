@@ -2,6 +2,8 @@
 // Detection segments and no-data gaps), the span to ask about for one entry, what a Remove does
 // to the entry and which time it loses, the "I had left" offer, and how Put back restores the
 // timer. No database access here; unit tested. rules.js re-exports awaySpans and findAwaySpan.
+// The "I had left" offer starts at the person's day end less the grace (PersonDay.dayEnd), so it
+// moves with leave by hours at the end of the shift (CONTRACT 32 H19, H26).
 import { dayjs, localToUtc, minutesBetween, toLocal } from '@/lib/time';
 
 /** Pieces at most this far apart are one away span (the heartbeat's gap, CONTINUE_MS). */

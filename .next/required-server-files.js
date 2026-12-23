@@ -1,7 +1,9 @@
 self.__SERVER_FILES_MANIFEST={
   "version": 1,
   "config": {
-    "env": {},
+    "env": {
+      "DAYBOOK_BUILD": "2c20f4ebb9f3.51243128418.1"
+    },
     "webpack": null,
     "typescript": {
       "ignoreBuildErrors": false

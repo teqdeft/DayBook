@@ -1,0 +1,187 @@
+/* The update cover (CONTRACT 31, Look, Motion): over the page, from the sidebar's edge at 1024 px
+   and up (the sidebar stays in view), the whole screen below. The landing (UpdateLanding) draws the
+   same lockup in the server HTML, shown only under html[data-update='landing'], its fill at 0.8
+   creeping to 0.92 in CSS until the page is ready. In motionTokens.test.js's INFINITE list as
+   'still': the waiting pulse and the landing creep keep their own times; the reduce block stops
+   both. */
+.cover,
+.landing {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  cursor: progress;
+}
+
+.cover:focus,
+.cover:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+.panel {
+  position: absolute;
+  inset: 0 0 0 var(--sidebar-width);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: var(--paper);
+}
+
+.lock {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: 360px;
+  text-align: center;
+}
+
+.title {
+  margin-top: 18px;
+  font-family: var(--font-heading-stack);
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 26px;
+  color: var(--ink);
+}
+
+.line {
+  min-height: 40px;
+  margin-top: 6px;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--muted);
+  text-wrap: balance;
+}
+
+.track {
+  position: relative;
+  width: 200px;
+  height: 4px;
+  margin-top: 20px;
+  border-radius: 2px;
+  background: var(--track);
+}
+
+.fill {
+  position: absolute;
+  inset: 0;
+  border-radius: 2px;
+  background: var(--primary);
+  transform: scaleX(0);
+  transform-origin: left center;
+}
+
+.dot {
+  position: absolute;
+  top: -3px;
+  left: -5px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--marigold);
+}
+
+.keep {
+  margin-top: 22px;
+  visibility: hidden;
+}
+
+.cover[data-state='waiting'] .keep,
+.cover[data-state='offline'] .keep {
+  visibility: visible;
+}
+
+.cover[data-state='waiting'] .dot,
+.cover[data-state='offline'] .dot {
+  animation: pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+/* The landing: hidden unless the launch script found a fresh hand-off flag. */
+.landing {
+  display: none;
+}
+
+:global(html[data-update='landing']) .landing {
+  display: block;
+}
+
+.landing .fill {
+  transform: scaleX(0.8);
+  animation-name: creep;
+  animation-duration: 1600ms;
+  animation-timing-function: ease-out;
+  animation-fill-mode: forwards;
+}
+
+.landing .dot {
+  transform: translateX(160px);
+  animation-name: creep-dot;
+  animation-duration: 1600ms;
+  animation-timing-function: ease-out;
+  animation-fill-mode: forwards;
+}
+
+@keyframes creep {
+  from {
+    transform: scaleX(0.8);
+  }
+
+  to {
+    transform: scaleX(0.92);
+  }
+}
+
+@keyframes creep-dot {
+  from {
+    transform: translateX(160px);
+  }
+
+  to {
+    transform: translateX(184px);
+  }
+}
+
+/* One title of the two, by the kind the launch script put on <html>. */
+.landing .titleFix,
+:global(html[data-update-kind='fix']) .landing .titleVersion {
+  display: none;
+}
+
+:global(html[data-update-kind='fix']) .landing .titleFix {
+  display: inline;
+}
+
+/* One line of the four, by the cover line the old page left on <html> (the button's without). */
+.landing .landingLine {
+  display: none;
+}
+
+:global(html:not([data-update-line])) .landing .landingLine[data-line='button'],
+:global(html[data-update-line='button']) .landing .landingLine[data-line='button'],
+:global(html[data-update-line='anyway']) .landing .landingLine[data-line='anyway'],
+:global(html[data-update-line='saved']) .landing .landingLine[data-line='saved'],
+:global(html[data-update-line='report']) .landing .landingLine[data-line='report'] {
+  display: inline;
+}
+
+@media (max-width: 1023px) {
+  .panel {
+    left: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cover[data-state='waiting'] .dot,
+  .cover[data-state='offline'] .dot,
+  .landing .fill,
+  .landing .dot {
+    animation: none;
+  }
+}

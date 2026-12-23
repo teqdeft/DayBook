@@ -1,17 +1,19 @@
-// Today's "Priority tasks" card rows (CONTRACT 13, 27, 28 and 29), split out of todayData.js (its
-// size cap): every open priority task of the person, P1 first, with the files on it the person
-// may see, its due date, "For you", and since 1.14 its work status (`workStatus`, the Status
-// column) as `projectTasks.workStatusFor` cuts it for the person (an Anyone task's chip from
-// another member's line is the word only). Server only.
+// Today's "Priority tasks" card rows (CONTRACT 13, 27, 28, 29 and 30), split out of todayData.js
+// (its size cap): every open priority task of the person, overdue first, then due today, then P1
+// first, with the files on it the person may see, its due date, "For you", and since 1.14 its work
+// status (`workStatus`, the Status column) as `projectTasks.workStatusFor` cuts it for the person
+// (an Anyone task's chip from another member's line is the word only). Server only.
 import { projectFiles } from '@/modules/projectFiles';
 import { projectTasks } from '@/modules/projectTasks';
+import { todayOrder } from './priorityOrder';
 
 // The "Priority tasks" card shows this many; "Show more" opens the rest.
 export const MAX_PRIORITY_TASKS = 6;
 
 /**
- * The card's rows: every open priority task of the person, P1 first (the order listOpenForUser
- * gives); the card shows the first MAX_PRIORITY_TASKS and opens the rest with "Show more".
+ * The card's rows: every open priority task of the person, overdue first, then due today, then P1
+ * first (CONTRACT 30: todayOrder over the order listOpenForUser gives; a Reported done row isn't
+ * lifted); the card shows the first MAX_PRIORITY_TASKS and opens the rest with "Show more".
  * CONTRACT 27: each row carries the files on it this person may see (`fileCount`) and the card
  * gets the company's date for the task window. CONTRACT 28: its due date (null without one), and
  * a task a tracked Admin took is "For you". CONTRACT 29: its work status (null when unread: the
@@ -37,7 +39,12 @@ export function priorityRows(tasks, userId, fileCounts = {}, today = null, workS
     dueDate: task.dueDate ?? null,
     workStatus: workStatuses?.[task.id] ?? null,
   }));
-  return { rows, initial: MAX_PRIORITY_TASKS, today, viewerId: Number(userId) || null };
+  return {
+    rows: todayOrder(rows, today),
+    initial: MAX_PRIORITY_TASKS,
+    today,
+    viewerId: Number(userId) || null,
+  };
 }
 
 async function safe(read, fallback) {

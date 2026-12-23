@@ -146,11 +146,17 @@ async function reportSettings(user) {
   return reportPreferences(all);
 }
 
-/** Present time minus the day's breaks (CONTRACT 15), or null without a check-in. */
-async function workedFor(row, userId, day, at, tz) {
+/**
+ * The day's present and worked time (CONTRACT 15: worked = present minus breaks; leave hours are
+ * neither, CONTRACT 32 H20), or null without a check-in.
+ */
+async function workedFor(row, user, day, at, tz) {
   if (!row) return null;
-  const breaks = await attendance.listBreaks(userId, day);
-  return attendance.workedMinutes(row, breaks, at, tz);
+  const [breaks, personDay] = await Promise.all([
+    attendance.listBreaks(user.id, day),
+    attendance.getDay({ person: user, date: day }),
+  ]);
+  return attendance.dayTime({ row, breaks, day: personDay, at, tz });
 }
 
 /**
@@ -195,16 +201,15 @@ export default async function ReportPage({ searchParams }) {
     attendance.getForUserOnDate(user.id, day),
   ]);
   const at = now();
-  const [suggestions, carrySuggestions, timersData, workedMinutes, aiPolish, prefs] =
-    await Promise.all([
-      prioritySuggestions(user, report, picker),
-      carrySuggestionsFor(user, report),
-      // "From your timers" and required mode (CONTRACT 15); the report still opens without it.
-      reports.timersForReport({ user, report }).catch(() => null),
-      workedFor(row, user.id, day, at, tz),
-      polishAvailable(report),
-      reportSettings(user),
-    ]);
+  const [suggestions, carrySuggestions, timersData, time, aiPolish, prefs] = await Promise.all([
+    prioritySuggestions(user, report, picker),
+    carrySuggestionsFor(user, report),
+    // "From your timers" and required mode (CONTRACT 15); the report still opens without it.
+    reports.timersForReport({ user, report }).catch(() => null),
+    workedFor(row, user, day, at, tz),
+    polishAvailable(report),
+    reportSettings(user),
+  ]);
   const back = backLink({ user, day, today });
   const isToday = day === today;
   const data = {
@@ -219,8 +224,8 @@ export default async function ReportPage({ searchParams }) {
     canCheckOut: canCheckOutFromReport({ user, row, isToday }),
     user: { name: user.name, initials: user.initials, avatarUrl: user.avatarUrl, role: user.role },
     tracksAttendance: Boolean(user.tracksAttendance),
-    presentMinutes: row ? attendance.presentMinutes(row, at, tz) : null,
-    workedMinutes,
+    presentMinutes: time ? time.presentMinutes : null,
+    workedMinutes: time ? time.workedMinutes : null,
     timers: timersData,
     // "Polish with AI", the line sparkles and polishing the lines Fill report from timers writes
     // (CONTRACT 20 and 21).

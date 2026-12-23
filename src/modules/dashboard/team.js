@@ -121,7 +121,8 @@ function attendanceDonut(summary) {
  *   row's report is 'submitted' | 'draft' | 'due' | 'missing' | 'not_checked_in' | 'off' (see
  *   boardReportStatus; 'due' and 'draft' only before the report time, so the missing filter and
  *   its count are empty until then) with reportLabel ('Due 6:30 PM' | null), offTag ({ label,
- *   tone } | null), onBreak, breakSince (ISO | null) and workingOn ({ name, color, note } | null,
+ *   tone } | null), leaveTag ({ label, tone } | null, during today's leave hours, CONTRACT 32
+ *   H44), onBreak, breakSince (ISO | null) and workingOn ({ name, color, note } | null,
  *   the running timer; always null while timers are off, when running timers aren't read), todo
  *   (todoOf: { total, done, post, groups } | null) and noTodo (boolean). summary adds off; on a
  *   holiday the subtitle ends " · Holiday: <name>"

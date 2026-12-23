@@ -1,8 +1,9 @@
 // The work status (CONTRACT 29, The work status rule, Privacy of the source and Who may set it):
 // where the work on an open task stands, from the status set by hand and the latest counted report
 // line (workStatusReads.js reads them, workStatusRule.js compares them), as each viewer may see it;
-// the Status control's write; Reopen's In progress; and the home cards' Reported done count. One
-// value per task for every viewer; what a viewer may see of its source is cut here.
+// the Status control's write (a new Done or Blocked tells the creator and the PM, CONTRACT 29 and
+// 30); Reopen's In progress; and the home cards' Reported done count. One value per task for every
+// viewer; what a viewer may see of its source is cut here.
 import { db } from '@/lib/db';
 import { AppError } from '@/lib/errors';
 import { can } from '@/lib/permissions';
@@ -12,7 +13,7 @@ import { projects } from '@/modules/projects';
 import { settings } from '@/modules/settings';
 import { givenOpenQuery, myTasksViewerId } from './given';
 import { guard021Write, updateNeededError } from './migration021';
-import { noticeReportedDone } from './reportedDone';
+import { noticeBlocked, noticeReportedDone } from './reportedDone';
 import * as repo from './repo';
 import { withDeadlockRetry } from './retry';
 import { projectTaskWorkStatusSchema } from './schemas';
@@ -171,15 +172,27 @@ async function lockForChange(user, id, trx) {
 }
 
 /**
+ * The notice a real change sends: the reported-done notice for a new Done, the blocked notice for
+ * a new Blocked (CONTRACT 29, 30); nothing for Pending or In progress.
+ * @returns {Promise<string[]>} the full names the notice reached
+ */
+function tellChange({ status, before, ...args }) {
+  if (status === 'done' && before?.status !== 'done') return noticeReportedDone(args);
+  if (status === 'blocked' && before?.status !== 'blocked') return noticeBlocked(args);
+  return Promise.resolve([]);
+}
+
+/**
  * Sets a task's work status by hand (POST /api/project-tasks/[id]/work-status): the task's person
  * (a member, any role) or a manager of the project; not on a done task or a Completed project.
  * Writes no report line, draft or to-do line; nothing to Slack. A new Done tells the creator and
- * the PM (the reported-done notice).
+ * the PM (the reported-done notice), and so does a new Blocked (the blocked notice, CONTRACT 30).
  * @param {{ user: object, id: number, status: 'pending' | 'in_progress' | 'blocked' | 'done',
  *   ip?: string | null }} args
  * @returns {Promise<{ id: number, status: 'open', workStatus: object, changed: boolean,
  *   toldNames: string[] }>} workStatus: the WorkStatusView after the change; changed false (and
- *   nothing written) when the task already had that status; toldNames: who the notice reached
+ *   nothing written) when the task already had that status; toldNames: who the Done or Blocked
+ *   notice reached
  * @throws VALIDATION_FAILED, NOT_FOUND "We couldn't find that task.", FORBIDDEN (two messages),
  *   TASK_COMPLETED (409), PROJECT_NOT_ACTIVE (409), CONFLICT (409, a deadlock after 3 tries),
  *   UPDATE_NEEDED (503, before migration 021)
@@ -218,10 +231,15 @@ export async function setWorkStatus({ user, id, status, ip = null }) {
       trx,
     );
     const after = (await workStatusMap([task.id], trx)).get(task.id);
-    const toldNames =
-      values.status === 'done' && before?.status !== 'done'
-        ? await noticeReportedDone({ task, project, effective: after, actor: user, trx })
-        : [];
+    const toldNames = await tellChange({
+      status: values.status,
+      before,
+      task,
+      project,
+      effective: after,
+      actor: user,
+      trx,
+    });
     return answer(after, true, toldNames);
   });
 }

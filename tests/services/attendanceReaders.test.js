@@ -277,8 +277,16 @@ describe('My log (CONTRACT 25)', () => {
       [TUE, 'holiday', false],
       [MON, 'on_leave', true],
     ]);
-    // The person's own leave: the part, type and pay, never HR's note.
-    expect(log.days[0].leave).toEqual({ part: 'full', paid: false, leaveType: 'sick' });
+    // The person's own leave: the part (times only for hours, CONTRACT 32), type and pay, never
+    // HR's note.
+    expect(log.days[0].leave).toEqual({
+      part: 'full',
+      fromTime: null,
+      toTime: null,
+      paid: false,
+      leaveType: 'sick',
+    });
+    expect(log.attendance.leaveAmount).toEqual({ days: 2, minutes: 0 });
     expect(log.days[1].holiday).toEqual({ name: 'Test festival' });
     expect(log.kpis).toMatchObject({ daysPresent: 0, workingDays: 2, leaveDays: 2 });
     expect(log.attendance).toMatchObject({ notCheckedIn: 0, leave: 2 });
@@ -308,7 +316,7 @@ describe('My log (CONTRACT 25)', () => {
       ['wfh', '0 days'],
       ['late', '0 days'],
       ['missing', '0.5 days'],
-      ['leave', '1 day'],
+      ['leave', '9h'], // CONTRACT 32 H33: two halves are their minutes (4h 30m each), never a day
     ]);
   });
 

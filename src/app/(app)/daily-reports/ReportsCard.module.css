@@ -1,0 +1,286 @@
+/* The Reports card (CONTRACT 30), with ReportGroup and ReportLine: one section per group, 18 px 22 px
+   padding and a 1 px line between groups. A head (avatar, name, the total on the right), the hours
+   per entry, then the lines on a grid: status 112 px, the title and its extras, the project or the
+   person, the task link. Under 640 px heads wrap and a line takes two rows. */
+.card {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.card > .head {
+  padding: 15px 22px;
+}
+
+/* the subtitle 2 px under the title, as on the canvas */
+.head h2 + p {
+  margin-top: 2px;
+}
+
+.group {
+  padding: 18px 22px;
+  border-top: 1px solid var(--line);
+}
+
+.card > .head + .group {
+  border-top: 0;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.who {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.name {
+  margin: 0;
+  font-family: var(--font-body-stack);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 20px;
+  color: var(--ink);
+}
+
+.name a {
+  color: var(--ink);
+}
+
+.name > a:not(.projectLink):hover,
+.person:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.nameTag {
+  margin-left: 8px;
+  vertical-align: 1px;
+}
+
+.projectHead .name {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.projectLink {
+  display: inline-flex;
+  max-width: 100%;
+  border-radius: var(--radius-label);
+}
+
+.projectLink:hover {
+  text-decoration: none;
+  filter: brightness(0.97);
+}
+
+.role {
+  font-size: var(--text-small);
+  line-height: 18px;
+  color: var(--muted);
+}
+
+.right {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  margin-left: auto;
+  text-align: right;
+}
+
+.total {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+.sub {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px 6px;
+  font-size: var(--text-small);
+  line-height: 18px;
+  color: var(--muted);
+}
+
+.hours {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-small);
+  line-height: 18px;
+}
+
+.hours > li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--ink);
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.lines {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.line {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr) auto auto;
+  grid-template-areas: 'status main side task';
+  align-items: start;
+  gap: 4px 12px;
+}
+
+.status {
+  grid-area: status;
+}
+
+.main {
+  display: flex;
+  grid-area: main;
+  flex-direction: column;
+  min-width: 0;
+  padding-top: 5px;
+}
+
+.title {
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.extra {
+  font-size: var(--text-small);
+  line-height: 18px;
+  color: var(--muted);
+}
+
+.side {
+  display: flex;
+  grid-area: side;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  font-size: var(--text-small);
+  line-height: 18px;
+}
+
+.person {
+  color: var(--ink);
+}
+
+/* the task link: the tag is 22 px, the hit area 44 x 44 px through a transparent ::before */
+.task {
+  position: relative;
+  display: inline-flex;
+  grid-area: task;
+  align-items: center;
+  min-width: 30px;
+  min-height: 30px;
+  border-radius: var(--radius-label);
+}
+
+a.task::before {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 44px;
+  height: 44px;
+  content: '';
+  transform: translate(-50%, -50%);
+}
+
+a.task:hover {
+  text-decoration: none;
+  filter: brightness(0.97);
+}
+
+.none {
+  margin-top: 10px;
+  font-size: var(--text-small);
+  line-height: 18px;
+  color: var(--muted);
+}
+
+.capped {
+  padding: 14px 22px 18px;
+  border-top: 1px solid var(--line);
+  font-size: var(--text-small);
+  line-height: 18px;
+  color: var(--muted);
+}
+
+@media (max-width: 640px) {
+  .card > .head {
+    padding: 14px 16px;
+  }
+
+  .group {
+    padding: 16px;
+  }
+
+  .head {
+    flex-wrap: wrap;
+  }
+
+  .right {
+    flex: 1 1 100%;
+    align-items: flex-start;
+    margin-left: 48px;
+    text-align: left;
+  }
+
+  .projectHead .right {
+    margin-left: 0;
+  }
+
+  .sub {
+    justify-content: flex-start;
+  }
+
+  .name > a,
+  .person {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  .line {
+    grid-template-columns: 104px minmax(0, 1fr) auto;
+    grid-template-areas:
+      'status side task'
+      'main main main';
+  }
+
+  .main {
+    padding-top: 0;
+  }
+
+  .card > .empty {
+    padding: 32px 16px;
+  }
+}

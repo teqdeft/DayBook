@@ -4,7 +4,9 @@
 // reports"), and Today's reminder line lists them. Ankit's draft today is the to-do he wrote in the
 // morning: a ticked line, a line he brought in from yesterday ("From yesterday") and a project he
 // planned but hasn't worked on yet (0 hours). The midday state's Vishal has one too (his draft).
-// tests/e2e/todo.spec.js marks Deepak's blocked line "Done already".
+// tests/e2e/todo.spec.js marks Deepak's blocked line "Done already". Ankit's blocked line stays open
+// and is never typed again: the 1.15 specs (CONTRACT 30) read it in Tasks to watch and in Daily
+// reports' Blocked only.
 
 /** Lines left In progress or Blocked in a submitted report this week, carried on by no later line. */
 export const OPEN_LINES = [

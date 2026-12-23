@@ -115,9 +115,16 @@ describe('summarizeRange', () => {
       daysOffWorked: 1,
       lateDays: 1,
       lateMinutes: 22,
-      leave: { paid: 2, unpaid: 0.5, total: 2.5, planned: 1 },
+      // CONTRACT 32 H33: whole days plus minutes; the first half is 9:30 AM to 2:00 PM (4h 30m).
+      leave: {
+        paid: { days: 2, minutes: 0 },
+        unpaid: { days: 0, minutes: 270 },
+        total: { days: 2, minutes: 270 },
+        planned: { days: 1, minutes: 0 },
+      },
     });
-    expect(person.presentDays + person.leave.total + person.absentDays).toBe(
+    const leaveDays = 2.5; // the day counts keep their halves (H37)
+    expect(person.presentDays + leaveDays + person.absentDays).toBe(
       person.workingDaysSoFar - 1, // today: not checked in yet, never absent
     );
   });

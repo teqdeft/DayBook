@@ -6,12 +6,13 @@
 // imports it too, an exception to CONTRACT 2 like @/modules/reports/todoText.
 
 /**
- * Every type Daybook creates, with its level: 46 types, 19 important, 27 normal. The table in
+ * Every type Daybook creates, with its level: 52 types, 21 important, 31 normal. The table in
  * CONTRACT 26 is the contract (CONTRACT 27 adds project_task.files_added, CONTRACT 28
- * project_task.reassigned, CONTRACT 29 project_task.reported_done).
+ * project_task.reassigned, CONTRACT 29 project_task.reported_done, CONTRACT 30 leave_request.*,
+ * project_task.blocked, project_task.due, report.missing_yesterday).
  */
 export const ALERT_TYPES = Object.freeze({
-  // Important (19)
+  // Important (21)
   'attendance.checkin_reminder': 'important',
   'attendance.remind_check_in': 'important',
   'attendance.remind_break': 'important',
@@ -24,14 +25,16 @@ export const ALERT_TYPES = Object.freeze({
   'attendance_correction.requested': 'important',
   'attendance.hr_summary': 'important',
   'wfh_request.created': 'important',
+  'leave_request.created': 'important',
   'project.urgent': 'important',
   'project_request.created': 'important',
   'report_edit.requested': 'important',
   'report.reminder': 'important',
+  'report.missing_yesterday': 'important',
   'timer.reminder': 'important',
   'timer.stopped_midnight': 'important',
   'system.test': 'important',
-  // Normal (27)
+  // Normal (31)
   'attendance_correction.approved': 'normal',
   'attendance_correction.rejected': 'normal',
   'attendance.self_checkout_past': 'normal',
@@ -45,6 +48,8 @@ export const ALERT_TYPES = Object.freeze({
   'leave.removed': 'normal',
   'wfh_request.approved': 'normal',
   'wfh_request.declined': 'normal',
+  'leave_request.approved': 'normal',
+  'leave_request.declined': 'normal',
   'project.created': 'normal',
   'project.member_added': 'normal',
   'project_request.approved': 'normal',
@@ -54,6 +59,8 @@ export const ALERT_TYPES = Object.freeze({
   'project_task.files_added': 'normal',
   'project_task.reassigned': 'normal',
   'project_task.reported_done': 'normal',
+  'project_task.blocked': 'normal',
+  'project_task.due': 'normal',
   'report_edit.sent': 'normal',
   'report_edit.approved': 'normal',
   'report_edit.declined': 'normal',
@@ -68,6 +75,7 @@ export const ALERT_GROUPS = Object.freeze({
   leave: 'calendar',
   holiday: 'calendar',
   wfh_request: 'calendar',
+  leave_request: 'calendar',
   project: 'project',
   project_request: 'project',
   project_task: 'task',

@@ -1,7 +1,8 @@
 // One person's attendance month for HR and Admins (CONTRACT 25, item 8; a PM gets /no-access):
 // the profile card with six numbers, each day of the payroll month, the calendar and the changes
 // with their reasons. An Admin's month is 404 for anyone but an Admin; the person's own month is
-// viewable without actions.
+// viewable without actions. The Leave stat is an amount that may wrap after its comma
+// (AmountValue, CONTRACT 32).
 import { notFound } from 'next/navigation';
 import { Info } from 'lucide-react';
 import Avatar from '@/components/Avatar';
@@ -13,6 +14,7 @@ import MonthCalendar from '@/components/MonthCalendar';
 import TopBar from '@/components/TopBar';
 import { requirePage } from '@/lib/session';
 import { personMonthQuerySchema, userIdParamSchema } from '@/modules/attendance/monthSchemas';
+import AmountValue from '../../AmountValue';
 import { UPDATE_NOTICE } from '../../month/monthWords';
 import PersonChanges from './PersonChanges';
 import PersonDays from './PersonDays';
@@ -61,7 +63,7 @@ function Profile({ data }) {
           <div key={stat.key} className={styles.stat}>
             <dt className={styles.statLabel}>{stat.label}</dt>
             <dd className={styles.statValue}>
-              {stat.value}
+              {stat.amount ? <AmountValue text={stat.value} /> : stat.value}
               {stat.small ? <small>{stat.small}</small> : null}
             </dd>
           </div>

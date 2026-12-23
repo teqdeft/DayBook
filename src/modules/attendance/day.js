@@ -13,13 +13,7 @@ import { checkoutEnteredFor } from './checkoutEntered';
 import { dayMarks } from './marks';
 import * as months from './monthExports';
 import * as repo from './repo';
-import {
-  breakMinutesWithin,
-  hidesAdmins,
-  presentMinutes,
-  showsAttendanceOf,
-  todayFor,
-} from './rules';
+import { dayTime, hidesAdmins, showsAttendanceOf, todayFor } from './rules';
 import { dateString } from './schemas';
 
 const LOOK_BACK_DAYS = 14;
@@ -34,14 +28,19 @@ const MATCHES = {
   on_break: (item) => item.onBreakSince !== null && item.onBreakSince !== undefined,
 };
 
-/** Break and worked minutes of one row (CONTRACT 15); present is null when it isn't known. */
-function timeOf(row, breaks, present, { at, tz, allowance }) {
-  const breakMinutes = row ? breakMinutesWithin(breaks, row, at, tz) : 0;
+/**
+ * Present, break and worked minutes of one row (CONTRACT 15; leave hours are neither present nor
+ * worked, CONTRACT 32 H20); present and worked are null without a row or for a missing check-out.
+ * Over the allowance counts only the breaks outside the day's leave hours.
+ */
+function timeOf(row, breaks, day, { at, tz, allowance }) {
+  const time = dayTime({ row, breaks, day, at, tz });
+  const known = Boolean(row) && row.checkoutStatus !== 'missing';
   return {
-    presentMinutes: present,
-    breakMinutes,
-    workedMinutes: present === null ? null : Math.max(0, present - breakMinutes),
-    overAllowanceMinutes: allowance > 0 ? Math.max(0, breakMinutes - allowance) : 0,
+    presentMinutes: known ? time.presentMinutes : null,
+    breakMinutes: time.breakMinutes,
+    workedMinutes: known ? time.workedMinutes : null,
+    overAllowanceMinutes: allowance > 0 ? Math.max(0, time.allowanceBreakMinutes - allowance) : 0,
   };
 }
 
@@ -123,9 +122,7 @@ export async function listDay(workDate, { viewer, calendar, leaveDetail = false 
       const row = byUser.get(person.id) ?? null;
       const breaks = breaksByUser.get(person.id) ?? [];
       const day = dayFor(loaded.calendar, person, workDate, correct);
-      const present =
-        row && row.checkoutStatus !== 'missing' ? presentMinutes(row, at, context.tz) : null;
-      const times = timeOf(row, breaks, present, context);
+      const times = timeOf(row, breaks, day, context);
       return {
         user: publicPerson(person),
         attendance: row,

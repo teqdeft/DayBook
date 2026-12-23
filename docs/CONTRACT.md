@@ -78,7 +78,9 @@ copy match. Data-driven numbers may differ from the artboard; layout and styling
 - Plain JavaScript (ES modules), JSDoc on every service function (what, inputs, returns, error codes).
 - Components: `src/components/PascalCase.jsx` + `PascalCase.module.css` (flat folder). Feature-only
   client components live next to their page: `src/app/(app)/<route>/SomethingForm.jsx` +
-  `SomethingForm.module.css`. Pages use a `page.module.css` for layout.
+  `SomethingForm.module.css`. Pages use a `page.module.css` for layout. The component folders are
+  `src/components/live/` (CONTRACT 26), `files/` (27), `task/` (27) and, since CONTRACT 31,
+  `update/` and `whatsNew/`.
 - CSS uses the variables in `src/app/globals.css` only — never a raw hex value in a component.
   Headings and every number use `font-family: var(--font-heading-stack)` with
   `font-variant-numeric: tabular-nums` (or the global `.num` class).
@@ -206,6 +208,7 @@ timerReminderMinutes, breakAllowanceMinutes }` (sections 11, 14, 15 and 19 to 25
   `latestId(userId)` for the live check (CONTRACT 26). `notify` needs a type listed in
   `ALERT_TYPES` (`@/modules/notifications/alerts`): unlisted types throw in tests and log a warning
   in production.
+- `notifyEach(items, trx?)` → number: many rows with their own words in one statement (CONTRACT 30).
 
 ### audit (owner: system)
 
@@ -226,6 +229,8 @@ minutes, tasks: [{ title, status }] }] })` → the exact Slack text. Pure; the r
   `deleteOldSent(before)`, `getConnection()` → `{ configured, connected, teamName }`,
   `listChannels()` → `[{ id, name }]`, `lookupUserIdByEmail(email)` → string | null,
   `outboxHealth()` → `{ pending, oldestPendingAt }`.
+- `queueDms(items, { settingKey }, trx?)` → number: many DMs in one statement, with `queueDm`'s
+  rules (CONTRACT 30).
 
 ### users (owner: people-admin)
 
@@ -258,6 +263,10 @@ checkInIp, checkOutIp, note, lateMinutes, isWorkingDay, checkoutStatus, source }
   `clearNeedsLookCache`, `lateCountsFor`, `sendLateAlerts`), holidays and leave writes;
   `requestCorrection(input, trx?)`. AttendanceRow is unchanged: the new attendance columns are
   never in ROW_COLUMNS.
+- Daybook 1.15 (CONTRACT 30): leave requests (`requestLeave`, `sickToday`, `cancelLeaveRequest`,
+  `approveLeaveRequest`, `declineLeaveRequest`, `previewMyLeave`, `listMyLeaveRequests`,
+  `listLeaveRequests`, `countWaitingLeave`, `leaveApproverOf`, `listWaitingLeave({ date })` →
+  `[{ userId, part }]`, `waitingAskUserIds(date)`), through `leaveAskExports.js`.
 
 ### reports (owner: reports)
 
@@ -278,6 +287,8 @@ checkInIp, checkOutIp, note, lateMinutes, isWorkingDay, checkoutStatus, source }
 - `listSubmittedUserIds(userIds, workDate)`, `listSubmittedDays({ userIds, from, to })` →
   `{ [userId]: string[] }` (CONTRACT 25).
 - `submitReport` tells projectTasks about linked lines for the reported-done notice (CONTRACT 29).
+- `missedReportFor({ user, today, day })` (Today's strip) and `sendMissedReportNudges(today)` (the
+  `missing-report-nudge` job) (CONTRACT 30).
 
 ### projects (owner: projects)
 
@@ -307,6 +318,8 @@ projectId, changes, shareConfirmed, ip })`; create, update and `attachFiles` tak
 status, ip })`; `watchReportedDone` and `sendReportedDone` (called by the report submit);
   `setStatus` takes `undo`; `TaskDetails` gains `workStatus`, `workStatusReady`, `canSetWorkStatus`,
   `done` (CONTRACT 29).
+- `sendDueReminders(today)` → `{ told, tasks, capped }` (the morning due bell);
+  `watchReportedDone`/`sendReportedDone` also send the blocked notice (CONTRACT 30).
 
 ### dashboard (owner: dashboards)
 
@@ -314,6 +327,10 @@ status, ip })`; `watchReportedDone` and `sendReportedDone` (called by the report
   approve + pending project requests; corrections: pending attendance corrections, only for people
   with `attendance.correct`). `getNavBadges` adds `myTasks` (CONTRACT 28).
 - `buildCalendar({ month, attendance, profile, ctx, range?, toneOf? })` (CONTRACT 25).
+- `getDailyReports({ viewer, date, group, mine, blocked })` → `DailyReportsData` (the Daily reports
+  page); `listOpenLines({ userIds, since, withAdmins, activeOnly, inProgressBy, limit })` (the
+  open-lines read for both Tasks to watch cards, one person or many) replaces `listOpenTasks`;
+  `getNavBadges` corrections also count waiting leave requests (CONTRACT 30).
 
 ### timers (owner: timers)
 
@@ -357,6 +374,16 @@ bytes })` → a `ProjectFile` or a held `{ key }` (`db/demo` and tests, never a 
 - `chipsForTasks`, `pickerFiles`, `privateLinkCounts`, `countActiveLinks`, `linkFiles`,
   `unlinkFiles`, `unlinkFile`; every read follows links (CONTRACT 28).
 
+### whatsNew (owner: system, CONTRACT 31)
+
+- `listFor(user)` → `{ version, title, unseen, slides: Slide[] }`: the person's What's new for
+  `GET /api/whats-new` (at most 6 slides, only those for their role and tracking).
+- `markSeen({ user, version })` → `{ seen }`: stores the higher of their `whatsNewSeen` and
+  `version` (VALIDATION_FAILED "That isn't a Daybook version.", PREFERENCES_UNAVAILABLE 503).
+- Reads preferences, users (`createdAtOf(userId)` → `Date | null`, new in CONTRACT 31) and
+  attendance (`leaveApproverOf`, the leave request lists); writes only the person's `whatsNewSeen`
+  preference. Nothing goes to Slack, AI, the bell, push or the audit log.
+
 Until a module's owner finishes, `src/modules/<name>/` holds a stub with these signatures that
 returns empty data, so every page renders. Owners replace the stub completely.
 
@@ -384,7 +411,8 @@ projects → `projects/[id]/phase`, `deadline`, `phases/[phase]/dates`, `documen
 `uploads/**`, `project-files/**`, `project-tasks/[id]/files` and `GET project-tasks/[id]` (27),
 projects → `GET projects/[id]/files` (the picker), `POST projects/[id]/tasks/bulk`,
 `DELETE project-tasks/[id]/links/[fileId]` (28), projects → `POST project-tasks/[id]/work-status`
-(29).
+(29), attendance → `leave-requests/**` (30), system → `version` (public) and `whats-new/**`
+(signed in; `whats-new/seen` refuses a body over 1 KB with 413 "That request is too large.") (31).
 
 Downloads ("Download Excel" buttons) — each screen uses an endpoint its viewers are allowed to call:
 Team dashboard and Employee detail → `GET /api/exports/hours?from=&to=&userId=` (`export.hours`,
@@ -473,7 +501,7 @@ onChange? }`: 36 px fully rounded; selected = `--ink` with white text. `Segmente
 - `AppShell` (client) — sidebar + main area; below 1024 px the sidebar becomes a drawer opened by
   the menu button in `TopBar`. Used only by `src/app/(app)/layout.js`.
 - `Sidebar` — logo, workspace box, nav items (`navigationFor`), badges, signed-in person with a
-  menu (Sign out).
+  menu (Sign out). `NavIcon` gains a hand-traced `ClipboardList` shape (Daily reports, CONTRACT 30).
 - `TopBar` (async Server Component) — `{ title, subtitle?, breadcrumb?, actions?, bell?: boolean,
 avatar?: boolean, search?: { placeholder } }`. Page title 30 px bold (−0.02em), subtitle 15 px
   `--muted`. `bell` renders `NotificationBell` (client: latest 20, "Mark all as read", each item
@@ -603,6 +631,14 @@ today? }`), the pure `workStatusLook.js` (the chip words and tones) and the rail
 | projects, today (client, W)                              | `src/components/task/**` (new `{TaskWindowStatus,WorkStatusChip}.jsx`, `{useWorkStatus,workStatusLook,workStatusView}.js`); `(app)/projects/[id]/{BoardTab.jsx,phasesView.js,TaskUndoProvider.jsx,TaskCheck.jsx}`, `_board/{CardTop.jsx,boardFilters.js,ProgressBand.jsx}`, `_board/table/**`; `(app)/today/{PriorityCard.jsx,PriorityCard.module.css,todayData.js}` and new `priorityRows.js` (CONTRACT 29)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | shell (My tasks, M)                                      | `src/app/(app)/my-tasks/**` (CONTRACT 29)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | orchestrator (F)                                         | `tests/e2e/my-tasks-status.spec.js` (new) and the specs whose chip words or tick changed (CONTRACT 29)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| orchestrator (O first)                                   | `db/migrations/022_leave_requests.js`, `src/modules/attendance/migration022.js`, `src/config/version.js`, `src/modules/notifications/{alerts,service}.js` (`notifyEach`), `src/worker/{cron,index}.js`, `src/app/(app)/today/{page,todayData}.js`, `src/modules/dashboard/service.js`, `db/demo/*`, `.github/workflows/migration-check.yml`, and the two acme-store count lines of `tests/e2e/{project-board,project-plan}.spec.js` (CONTRACT 30)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| orchestrator (O last)                                    | `README.md`, `tests/unit/{hostScripts,noSlackNoAi}.test.js`, `docs/design/leave-and-reports-prototype.html` (CONTRACT 30)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| attendance (leave server, LS)                            | `src/modules/attendance/{leaveAskRules,leaveAskRepo,leaveAskClose,leaveAsks,leaveAskDecisions,leaveAskReads,leaveAskSchemas,leaveAskExports,leave,leavePreview,checkinReminders,index}.js`, `api/leave-requests/**` (CONTRACT 30)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| attendance (leave screens, LU)                           | `(app)/today/{todayLeave,leaveAskOptions,leaveAskForm}.js`, `(app)/today/{LeaveLinks,LeaveAskDialog,LeaveAskCancelDialog,SickToday,CheckInCard}.jsx` (+ css), `(app)/attendance/{leaveRequestsCard,leaveForm,useLeavePreview,attendanceData,dayRows,page}.js`, `(app)/attendance/{LeaveRequestsCard,LeaveRequestActions,LeaveDeclineDialog,LeaveDialog,LeaveFields}.jsx` (+ css) (CONTRACT 30)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| projects, dashboards (tasks, T)                          | `src/modules/projectTasks/{reportedDone,reportedDoneCopy,workStatus,dueReminders,dueRules,dueCopy,dueRepo,service}.js`, `src/worker/jobs/taskDueReminders.js`, `src/modules/dashboard/{openLinesRepo,employeeTasks,employee,repo}.js`, `src/components/task/workStatusView.js`, `(app)/today/{priorityRows,priorityOrder}.js`, `(app)/today/PriorityCard.jsx` (+ css), `(app)/team/[userId]/page.js` (CONTRACT 30)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| dashboards, shell (Daily reports, R)                     | `(app)/daily-reports/**`, `src/modules/dashboard/{dailyReports,dailyReportsRepo,dailyReportsView,dailyReportsGroups,dailyReportsKeys,watchLines}.js`, `src/config/navigation.js`, `src/components/NavIcon.jsx` (CONTRACT 30)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| reports, system (nudge, N)                               | `src/modules/reports/{missedReport,missedReportRule,missedRepo,service}.js`, `src/modules/slack/{queueDms,service}.js`, `src/worker/jobs/missingReportNudge.js`, `(app)/today/MissedReportStrip.jsx` (+ css), `(app)/settings/SlackSection.jsx` (CONTRACT 30)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| orchestrator (F)                                         | `tests/e2e/{leave-requests,blocked-and-due,daily-reports,missed-report,my-tasks-status,smoke,no-sideways-scroll}.spec.js`, `tests/e2e/support/{fixtures,demoData}.js` (CONTRACT 30)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 
 Every page starts with `const user = await requirePage('<permission>')`, renders `<TopBar ... />`
 then its blocks, has a loading skeleton (`loading.js`) and empty states. Page permissions:
@@ -615,7 +651,8 @@ see the PM view, active members the member view, anyone else 404; CONTRACT 27), 
 `overview.view`, /settings `settings.manage`, /settings/roles `roles.manage`, /my-settings any
 signed-in person (`requireUser()`), /my-tasks `project.manage` (PMs and Admins; CONTRACT 28).
 `/my-tasks` reads `view`, `tab`, `period`, `group`, `project`, `task` from the address
-(CONTRACT 29).
+(CONTRACT 29). /daily-reports `team.view` (PMs and Admins); it reads `date`, `group`, `mine`,
+`blocked` from the address (CONTRACT 30).
 
 ## 10. Tests
 
@@ -719,9 +756,9 @@ Tasks can carry files (CONTRACT 27). Tasks can carry links to project files (CON
 - Who: create, edit (title, details, priority, assignee), mark done / reopen and delete need
   `project.manage` for that project (the project's PM, or Admin) — same rule as editing the project.
   PM, Admin and `team.view` holders read every task; other members read only the tasks for them and
-  for anyone on the project (CONTRACT 27). Order everywhere: P1, P2, P3, then oldest first. The
-  task's person may set the work status in any role; closing and reopening still need
-  `project.manage` (CONTRACT 29).
+  for anyone on the project (CONTRACT 27). Order everywhere: P1, P2, P3, then oldest first (Today's
+  card puts overdue, then due today, first; CONTRACT 30). The task's person may set the work status
+  in any role; closing and reopening still need `project.manage` (CONTRACT 29).
 - Notifications (type, in the bell and on the desktop): `project_task.added` to the assignee, or to
   every active member when unassigned ("New P1 task on internal-tool: Fix login timeout");
   `project_task.changed` when priority or assignee changes (to the new assignee / members);
@@ -729,15 +766,17 @@ Tasks can carry files (CONTRACT 27). Tasks can carry links to project files (CON
   Links open the task on the project page (`/projects/[id]?task=<id>`); `project_task.files_added`
   when files are added later (CONTRACT 27). `project_task.reassigned` tells the earlier person when
   the person of an open task changes (CONTRACT 28). `project_task.reported_done` tells the creator
-  and the PM when a task's work status becomes done (CONTRACT 29). Audit: `project_task.create`,
-  `project_task.update`, `project_task.done`, `project_task.reopen`, `project_task.delete`,
-  `project_task.work_status` (CONTRACT 29).
+  and the PM when a task's work status becomes done (CONTRACT 29). `project_task.blocked` tells the
+  creator and the PM when a task's work status becomes blocked; `project_task.due` is the morning
+  bell about the person's own tasks due today or overdue (CONTRACT 30). Audit:
+  `project_task.create`, `project_task.update`, `project_task.done`, `project_task.reopen`,
+  `project_task.delete`, `project_task.work_status` (CONTRACT 29).
 - `projectTasks` module (`@/modules/projectTasks`):
   - `listForProject({ viewer, projectId, status? })` → `[{ id, projectId, title, details, priority,
 status, assignee: { id, name, initials, role, status } | null, createdBy, createdAt, doneAt,
 doneBy, latestReport: { status, userId, userName, workDate } | null }]`.
   - `listOpenForUser(userId)` → open tasks on the user's projects assigned to them or to anyone,
-    with `project: { id, name, color, isUrgent }`, P1 first.
+    with `project: { id, name, color, isUrgent }`, P1 first (Today's card reorders, CONTRACT 30).
   - `countOpenByProjectForUser(userId)` → `{ [projectId]: { total, p1 } }` (My projects cards).
   - `findOpenForPicker({ userId, projectId })` → open tasks the user can link in a report.
   - `findById(id)`, `create({ user, projectId, input, ip })`, `update({ user, id, input, ip })`,
@@ -1105,6 +1144,8 @@ reason, status, handledBy: { id, name } | null, handledAt, declineReason, create
   (attendance.correct), `POST /api/wfh-requests/[id]/cancel` (attendance.self).
 - The request dialog's next working day skips company holidays. On Attendance, the "WFH approved"
   line and `day.wfhApproved` are only for `attendance.correct` viewers (CONTRACT 25).
+- A pending WFH request covering today also skips the automatic check-in reminder (CONTRACT 30,
+  L12).
 
 ### Screens
 
@@ -1117,7 +1158,8 @@ reason, status, handledBy: { id, name } | null, handledAt, declineReason, create
 - **Attendance (HR, Admin)**: a "Work from home requests" card (`id="wfh"`) above the day table
   when there are pending requests or ones handled in the last 7 days: person, dates ("Tue, 14 Oct"
   or "Tue, 14 – Thu, 16 Oct"), reason, **Approve** / **Decline** (dialog with a reason); handled ones
-  show their status. The nav badge counts pending corrections + pending WFH requests.
+  show their status. The nav badge counts pending corrections + pending WFH requests + waiting
+  leave requests (CONTRACT 30).
 - **Settings → Check-in**: toggles "Office check-in from any network" (help "Turn on while the
   office network isn't set up. Everyone can check in as Office from anywhere.") and "Working from
   home needs HR approval" (help "People ask HR first. HR and Admins don't need approval.").
@@ -1312,8 +1354,9 @@ onToolCall? })` → `{ text, data }`: checks availability (`AI_OFF`), the compan
 
 ### Version label
 
-- `APP_VERSION` in `src/config/version.js` (now '1.14'; raised with each release). Shown as small
+- `APP_VERSION` in `src/config/version.js` (now '1.15'; raised with each release). Shown as small
   muted "Daybook v1.05" at the bottom of the sidebar and under the sign-in card.
+- Each build also has a build id (CONTRACT 31), sent as `x-daybook-build`; it is never shown.
 
 ### Notification center
 
@@ -1411,6 +1454,7 @@ themselves only. Company rules stay in Settings (Admin).
   | `bellTone`          | `'chime'` `'bell'` `'ding'` `'pop'` | `'chime'`       | which sound (CONTRACT 26)                                             |
   | `bellPreview`       | boolean                             | `true`          | preview cards (CONTRACT 26)                                           |
   | `theme`             | `'system'` `'light'` `'dark'`       | `'system'`      | whole app                                                             |
+  | `whatsNewSeen`      | `''` or a version                   | `''`            | What's new seen (CONTRACT 31); not shown in My settings               |
 
 - `preferences.getFor(userId)` → every key (stored values over the defaults; an unknown key or a
   stored value that is no longer valid is ignored). A missing table (MySQL errno 1146, a deploy
@@ -1858,7 +1902,7 @@ The to-do is part of the report, so whoever sees reports sees it: **the person, 
 - **Team board** "Projects today" (PM and Admin), **before submit**: only the running timer's project (green "Now" and its label, as today) and a text button "To-do: 2 of 5 done" (ChevronDown) that opens a popover (380 px, menu surface; right-aligned on desktop, left-aligned at 640 px and below): "Priya's to-do", muted "Posted to Slack at 9:41 AM" or "Not posted to Slack" (only while posting is on: Slack on, a bot token and a to-do channel, the rule of the Today button, `slack.canPostTodo`), the groups with a filled green check or an empty circle per line, the tags as on Today, and "Open Priya Sharma's page". Planned projects are not shown as labels, so they don't read as worked. **After submit**: the submitted projects with hours, as today, plus the same button. A checked-in person with no lines: muted "No to-do yet". New filter pill "No to-do (2)" (`?filter=no-todo`): checked in, report not submitted, no lines.
 - The board's Report cell reads "Draft" from the first to-do line (it is a draft report). That is expected.
 - **Employee detail** (`/team/[userId]`): a "Today's to-do" card above Report history, read-only, subtitle "2 of 5 done · Posted at 9:41 AM" (or "Not posted"); empty: "No to-do yet today." Report history shows closed lines with a muted note: "Marked done on Thu, 12 Nov" or "Marked not needed on Thu, 12 Nov".
-- **Tasks to watch** (`dashboard/repo.listOpenTasks`) and the stuck-task count leave out closed lines.
+- **Tasks to watch** (`dashboard/openLinesRepo.listOpenLines`, CONTRACT 30) and the stuck-task count leave out closed lines.
 - No overview item and no reminder for missing to-dos in this release (the to-do is optional).
 - The project report, Hours tab and AI PM summary still read submitted reports; planned projects add 0 minutes. Ask AI (`aiAsk/repo`: hours, people, days, task lines, project people) and a priority task's latest report (`projectTasks/repo.listReportLines`) leave planned entries out, so a planned line never reads as worked.
 
@@ -1912,7 +1956,7 @@ Project: Dotado
   - `queueTodoPost({ user, ip? })` → `{ queued: 'post' | 'update', todo }` (`todo` with `post.state` 'sending'); `saveTodoSlackMessage({ reportId, channelId, ts, hash, at })` (called by slack).
   - `submit.js`, `timerCheck.js`: the planned-project rule. `formatReport` input leaves out planned projects.
 - `@/modules/slack`: `queueTodoPost`, `latestTodoDelivery`, delivery of `todo_post`/`todo_update`, `formatTodo` in `format.js`; `OUTBOX_KINDS` and the newer-row check.
-- `@/modules/dashboard`: board row `todo: { total, done, post, groups } | null`, labels only after submit, the `no-todo` filter; `getEmployee` gets `todoToday`; `listOpenTasks` leaves out closed lines.
+- `@/modules/dashboard`: board row `todo: { total, done, post, groups } | null`, labels only after submit, the `no-todo` filter; `getEmployee` gets `todoToday`; `listOpenLines` leaves out closed lines.
 - `@/modules/timers`: unchanged; `startTodoTimer` calls `timers.start({ user, projectId, projectTaskId, note })`.
 - **Client imports**: client components may import `@/modules/reports/todoText` (pure, browser-safe), an exception to §2 like `@/modules/slack/format` (whose `formatTodo` the card does not need, but may use).
 
@@ -2023,7 +2067,8 @@ Mehta (employees), Neha Kapoor (HR).
   day").
 - **Leave** = a range of dates HR or an Admin marked for one person (new table `leave_entries`).
   Only the working days inside the range are leave days: Friday to Monday is 2 days, and a holiday
-  inside a leave isn't a leave day. A half day (first or second half) is always one date.
+  inside a leave isn't a leave day. A half day (first or second half) or leave by hours
+  (CONTRACT 32) is always one date.
 - **Half-day split** = the middle of the person's own shift (`users.shift_start`/`shift_end`, else
   `officeStart`/`officeEnd`), rounded down to the minute: 9:30 to 6:30 gives **2:00 PM**. First
   half = until the split; second half = from the split.
@@ -2031,7 +2076,8 @@ Mehta (employees), Neha Kapoor (HR).
   function decides it (`attendance.personDay`, below); every job and screen asks it.
 - **Expected** = 1 on a working day; 0.5 with half-day leave; 0 on a day that isn't a working day,
   with full-day leave, before the person's `joined_on`, after the day they left (`leftOn`, the
-  company date of `users.deactivated_at`), or for someone who doesn't track attendance.
+  company date of `users.deactivated_at`), or for someone who doesn't track attendance. Leave by
+  hours keeps expected 1 and takes its minutes off the day's times (CONTRACT 32 H16 to H20).
 - **Own late mark** = `PersonDay.lateMark`: `attendance.lateMarkFor({ shiftStart, settings })`
   (§16), the split plus the company's grace on first-half leave, none when expected is 0.
 - **Day end** = `PersonDay.dayEnd`: the person's own shift end (`shiftEnd`, else `officeEnd`), or
@@ -2099,7 +2145,8 @@ tz)` (§15). A missing check-out has no worked time.
   Office (office and unverified) or WFH by `location`, so Office + WFH = Present.
 - **Day off worked** = a check-in on a day that isn't a working day (weekend or holiday). Counted on
   its own, never in "Days present", never marked, never late.
-- **Leave day** = full 1, first or second half 0.5, paid or unpaid; only on working days.
+- **Leave day** = full 1, first or second half 0.5, paid or unpaid; only on working days. Totals
+  show leave as whole days plus hours since CONTRACT 32; a half day counts its minutes there.
 - **Absent day** = a working day **before today** with no check-in: 1, or 0.5 with half-day leave,
   0 with full-day leave. Today is never absent ("Not checked in yet"). Per person and past working
   day: present + leave + absent = 1.
@@ -2230,11 +2277,18 @@ PersonDay = {
   isWorkingDay: boolean, // weekday && !holiday; what attendance.is_working_day stores
   employed: boolean, // tracksAttendance !== false && (!joinedOn || joinedOn <= date)
   //   && (!leftOn || date <= leftOn)
-  leave: { id, part: 'full' | 'first_half' | 'second_half' } | null, // only when isWorkingDay &&
+  leave:
+    {
+      id,
+      part: 'full' | 'first_half' | 'second_half' | 'hours',
+      fromTime: 'HH:mm' | null,
+      toTime: 'HH:mm' | null,
+    } | null, // only when isWorkingDay &&
   // employed; with leaveDetail also paid: boolean and
   // leaveType: 'casual' | 'sick' | 'other'
   wfhApproved: boolean, // an approved wfh_requests row covers the date
   expected: 0 | 0.5 | 1,
+  leaveMinutes: number, // CONTRACT 32 H16
   shiftStart: 'HH:mm', // own shiftStart, else officeStart
   shiftEnd: 'HH:mm', // own shiftEnd, else officeEnd
   split: 'HH:mm', // halfDayAt()
@@ -2276,7 +2330,7 @@ lateMinutesFor({ checkInAt, date: day.date, lateAfter: day.lateMark, tz })` (who
 - `effectiveLateMinutes({ row, day })` → `!row || day.lateMark === null ? 0 : row.lateMinutes`.
 - Constants: `LEAVE_PARTS`, `LEAVE_TYPES`, `LEAVE_TYPE_LABELS` (`{ casual: 'Casual', sick: 'Sick',
 other: 'Other' }`), `PART_LABELS` (`{ full: 'Full day', first_half: 'First half', second_half:
-'Second half' }`).
+'Second half', hours: 'Hours' }`).
 
 `src/modules/attendance/dayRules.js` (**new**, the loaders; queries in **new** `calendarRepo.js`):
 
@@ -2374,7 +2428,7 @@ on (any other error, or the check still saying no, fails as before).
    VARCHAR(300) NULL (HR and Admins only); `created_by`, `updated_by`; timestamps; KEY (`user_id`,
    `from_date`), KEY (`from_date`, `to_date`). Overlap query: `user_id = ? AND from_date <= :to AND
 to_date >= :from` (no SQL date functions). Deletes are hard deletes, audited with the whole row in
-   `before`.
+   `before`. 023 adds `from_time` and `to_time` TIME NULL (CONTRACT 32 Data).
 3. **`attendance_reminders`** (one row per remind sent): `id`; `user_id` NOT NULL FK `users` ON DELETE
    CASCADE (who was reminded); `kind` ENUM('check_in','break','check_out','missing_checkout') NOT
    NULL; `work_date` DATE NOT NULL (company date it was sent); `sent_by` NULL FK `users` ON DELETE SET
@@ -3089,7 +3143,9 @@ on first-half leave). Durations `formatDuration`.
   today, employed, not on full-day leave, not before the split on first-half leave), now at or after
   `day.lateMark + checkinReminderMinutes`, before `day.lateMark + checkinReminderMinutes + 60
 minutes` (a worker that was down sends nothing more than an hour late, like checkout-reminder's
-  rule) and before `day.dayEnd`. It first reads today's `check_in` reminders through
+  rule) and before `day.dayEnd`. Also skipped for anyone in `waitingAskUserIds(today)`: a waiting
+  leave request covering today with part full or first half, or a pending WFH request covering
+  today (CONTRACT 30, L12). It first reads today's `check_in` reminders through
   `guard018Read('reminders', read, () => null)`; null (before 018) → `{ reminded: 0, unavailable:
 true }` before any claim. Each due person goes through
   `claimAndSend` with `kind 'check_in'`, no actor, `since` = start of today and `autoKey
@@ -3623,7 +3679,8 @@ trx, write)` around the holiday row's insert, update or delete (the old and new 
 
 ### 9. Leave days (attendance, new `attendance/leave.js`, checks in `leaveRules.js`)
 
-No employee leave requests and no balances in this release.
+No leave balances. Since 1.15 people ask for leave from Today and HR approves on Attendance; Mark
+leave also answers a waiting request it fully covers (CONTRACT 30).
 
 #### Leave page (`/attendance/leave`, `requirePage('attendance.correct')`: HR and Admins only, since the type and the note are theirs)
 
@@ -3841,14 +3898,16 @@ supply their pieces; see "Files and owners").
   same expected count. "Late" counts effective late. "Missing check-out" is item 7's link with
   `footer` "12 to fix in all".
 - **Day notice** (`DayNotice.jsx`, item 6) under the KPIs on a holiday or a day that isn't a working
-  day; then the WFH requests card (unchanged).
+  day; then the WFH requests card (unchanged), then the Leave requests card for `attendance.correct`
+  (CONTRACT 30).
 - **Everyone card pills**: "All", "Late", "WFH", "Not checked in", "On leave", "Unverified", "On
   break" (today only). "On leave" and "On break" show only when their count is above 0 or they are
   the selected filter, so the pills fit beside the title at 1440 as artboard 09's five do. `FILTERS
 = ['all', 'late', 'wfh', 'not_checked_in', 'on_leave', 'unverified', 'on_break']`. New empty
   states: on_leave "Nobody is on leave" / "Leave HR marks shows here."; on_break "Nobody is on a
   break" / "People on a break show up here." For `canCorrect` on today with the `not_checked_in` or
-  `on_break` filter, D's `RemindAllButton` follows the pills.
+  `on_break` filter, D's `RemindAllButton` follows the pills. HR and Admins see "Asked for leave"
+  under "Not checked in" when a waiting request covers the date (CONTRACT 30).
 - **Cells** (new `DayCells.jsx`: `WhereCell`, `CheckInCell`, `OutCell`, `PresentCell`, `ActionCell`;
   `AttendanceCards.jsx` keeps the cards; column widths as artboard 09 except Action, below; each line
   shows only when it applies). **Every new muted line** (12 px, line height 15) uses `white-space:
@@ -3906,12 +3965,14 @@ suggestedAt } | null }`. `listDay(date, { viewer, calendar?, leaveDetail })`: `d
 
 ### Today, all together (`/today`)
 
-- Notices slot (under the top bar): `TodayDayNotice` (holiday or leave), then the "Still working?"
-  line when it applies.
-- Check in card subtitle from `day.lateMark` (item 9); This week bars with "Holiday" / "Leave".
+- Notices slot (under the top bar): `TodayDayNotice` (holiday or leave), then the missed-report
+  strip (CONTRACT 30), then the "Still working?" line when it applies.
+- Check in card subtitle from `day.lateMark` (item 9); This week bars with "Holiday" / "Leave"; the
+  check-in card with the Sick today line or the asked-today line (CONTRACT 30).
 - "Working on": the removed-time rows with "Put back" (A).
-- The `.help` box, top to bottom: `MissingCheckoutPrompt` (B), `CorrectionLinks` (as today), muted
-  "Next holiday: …" and "Leave coming up: …" lines (items 6 and 9).
+- The `.help` box, top to bottom: `MissingCheckoutPrompt` (B), `CorrectionLinks` (as today),
+  `WfhLinks`, `LeaveLinks` (CONTRACT 30), muted "Next holiday: …" and "Leave coming up: …" lines
+  (items 6 and 9).
 - Dialogs: the away question (the sidebar chip, A) always first; the missing check-out pop-up (B)
   waits until no modal is open. `TodayPage` now takes `{ searchParams }` (async) and passes
   `openMissing` (`?checkout=missing`) to `MissingCheckoutPrompt`.
@@ -4100,7 +4161,11 @@ exceptUserId })` → boolean (screen time more than 150 s inside [from, to]; `re
   tick is a few indexed reads when nothing is due, so the one-process-per-minute cron stays lean.
   In `cron.js` `closeOpenTimersJob` moves before
   `markMissingCheckoutsJob`, so a timer still running from yesterday is closed before its row is
-  marked missing.
+  marked missing. 1.15 adds `missingReportNudge.js` (`missing-report-nudge`, `runOnce` key
+  `report_missing:<date>`, from office start until yesterday's lock) and `taskDueReminders.js`
+  (`task-due-reminders`, `runOnce` key `task_due:<date>`, office start for two hours), after
+  `lateAlertsJob` and before `cleanupJob` in `MINUTE_JOBS` and in `JOBS`, neither in `SLOW_JOBS`
+  (CONTRACT 30).
 - **Client imports**: `BreakListDialog` uses `clockRange` from `@/components/TimerChip.clock`
   (client-safe, already shared with Today). Client components may import the pure
   `@/modules/attendance/calendar` constants (`PART_LABELS`, `LEAVE_TYPE_LABELS`), an exception to
@@ -4778,7 +4843,7 @@ at], ...], shown: [[id, at], ...] }` (each list keeps the last 50 ids; entries o
 ### Important notifications (`src/modules/notifications/alerts.js`, new, pure, browser-safe)
 
 `ALERT_TYPES` is the one list: a frozen object `{ [type]: 'important' | 'normal' }` with **every**
-type Daybook creates (46: 19 important, 27 normal). Group and icon come from the type's prefix
+type Daybook creates (52: 21 important, 31 normal). Group and icon come from the type's prefix
 (`ALERT_GROUPS`). The table is the contract; the test pins it.
 
 | #   | Type                                 | Important | Group      | Why                                                                                          |
@@ -4829,11 +4894,17 @@ type Daybook creates (46: 19 important, 27 normal). Group and icon come from the
 | 44  | `project_task.files_added`           | no        | task       | New files on your task; like the other task types.                                           |
 | 45  | `project_task.reassigned`            | no        | task       | Your task went to someone else; like the other task types.                                   |
 | 46  | `project_task.reported_done`         | no        | task       | Someone says a task you gave or manage is done; like the other task types.                   |
+| 47  | `leave_request.created`              | yes       | calendar   | An approver is asked to decide, often for today.                                             |
+| 48  | `leave_request.approved`             | no        | calendar   | The answer to your own request.                                                              |
+| 49  | `leave_request.declined`             | no        | calendar   | The answer to your own request.                                                              |
+| 50  | `project_task.blocked`               | no        | task       | Someone says a task you gave or manage is blocked; like the other task types.                |
+| 51  | `project_task.due`                   | no        | task       | A morning list of your own tasks due today or overdue; once a working day.                   |
+| 52  | `report.missing_yesterday`           | yes       | report     | Yesterday's report isn't in and can still be sent; once, at office start.                    |
 
 - `ALERT_GROUPS` (prefix → group): `attendance.`, `attendance_correction.` → `attendance`;
-  `leave.`, `holiday.`, `wfh_request.` → `calendar`; `project.`, `project_request.` → `project`;
-  `project_task.` → `task`; `report.`, `report_edit.` → `report`; `timer.` → `timer`; `ai.` → `ai`;
-  `system.` → `system`.
+  `leave.`, `leave_request.`, `holiday.`, `wfh_request.` → `calendar`; `project.`,
+  `project_request.` → `project`; `project_task.` → `task`; `report.`, `report_edit.` → `report`;
+  `timer.` → `timer`; `ai.` → `ai`; `system.` → `system`.
 - Functions: `alertLevel(type)` → `'important' | 'normal'` (`'normal'` for an unknown type),
   `isImportant(type)`, `alertGroup(type)` → a group (`'system'` for an unknown prefix),
   `isClassified(type)`, `assertClassified(type)` (throws `Error('Notification type "x.y" has no
@@ -4897,7 +4968,8 @@ read the latest notification', user.id)`, in the existing `Promise.all`. With `n
     (`CHECK_GAP_MS = 5000`; then at the 5 s mark, one check for all requests in between).
   - `{ type: 'result', userId, items, more, unreadCount, latestId, checkedAt, frontTabId,
 soundTabId }`: each successful answer, from whoever checked (duplicates are harmless: the cursor
-    drops what was seen).
+    drops what was seen). Since CONTRACT 31 the result message also carries `build` and `version`
+    from the answer's headers.
   - `{ type: 'read', ids, unreadCount }` and `{ type: 'read-all', unreadCount: 0 }` (the count from
     the write's answer): a tab marked something read (a card, the bell, Mark all as read). Every tab
     sets `unread` from them, closes those cards and drops those items from its open batch and queue
@@ -5716,8 +5788,8 @@ migrate line this time."
 ### Tests and version
 
 - **Unit** (node only, no DOM; fakes for every browser API):
-  - `tests/unit/notificationAlerts.test.js` (A): `ALERT_TYPES` has exactly the 46 types of the
-    table (the list is written out in the test) with their levels, 19 important; every type's prefix
+  - `tests/unit/notificationAlerts.test.js` (A): `ALERT_TYPES` has exactly the 52 types of the
+    table (the list is written out in the test) with their levels, 21 important; every type's prefix
     has a group; `alertLevel`/`alertGroup` for an unknown type; `assertClassified('made.up')` throws
     and names CONTRACT 26. **Source scan**: every `.js`/`.jsx` file under `src/`, `scripts/` and
     `db/demo/` (not tests). On each line that contains `type:` (anywhere on the line, so both sides
@@ -9188,7 +9260,8 @@ export function duration(name, reduced = prefersReducedMotion()) {
    `?view=table`, the remembered view and a window opened by `?task=` (a deep link, `data-instant`)
    never animate. A server refresh never animates by itself.
 3. **Nothing people do often lasts over 400 ms** (drops cap at 400; the phase move, rare, stays
-   under 1 s; the tick's 600 ms is a pause, not a movement).
+   under 1 s; the tick's 600 ms is a pause, not a movement). Also exempt: the update cover's 700 ms
+   fill, its 1600 ms landing creep and its waiting pulse (CONTRACT 31).
 4. **Animations never block clicks**: no overlay catches pointer events; clones are `inert`,
    `aria-hidden` and `pointer-events: none`; a window that is closing is `inert` with
    `pointer-events: none` while its picture fades; a new drag can start once the last drop settled
@@ -10311,7 +10384,7 @@ The 1.12 card, plus a **Due** column after "For" (a `DueTag`, its one size, in a
 "Due" under 1024 px), plus a **Status** column (CONTRACT 29). Rows now include tasks a tracked
 Admin took (`listOpenForUser`, Today rule), "For you". Paperclips count linked files
 (`countsForTasks`). The task window's `today` mode shows linked files with "From Files: Design" and
-Download.
+Download. Row order and the `#priority-tasks` anchor: CONTRACT 30.
 
 #### Files tab (A: `[id]/_files/**`, `FilesTab.jsx`)
 
@@ -11212,8 +11285,9 @@ comes before `git push`.
     changes; auto-scroll at 1280 px near the right edge after 300 ms; files dropped on a card still
     attach; "Move to Testing" then confirm: the ring sits on Testing, "Current" moved, the toast.
     Also: right after the 8 px move the preview's card has a running transform transition (default
-    setting); tick a card: at 300 ms it is still in the open list, ticked, with `data-ticking`, and
-    at 1.5 s it is under the fold; a drag over a column with "› 3 done": the fold's top is at or
+    setting); tick a card: timed in the page (from `data-ticking` being set to the last frame it is
+    still in the open list, ticked and checked) it waits more than 590 ms (the 600 ms pause), then
+    it is under the fold; a drag over a column with "› 3 done": the fold's top is at or
     below the last shifted card's bottom, and without `data-fill` the target body has no vertical
     scrollbar (`scrollHeight <= clientHeight`); `page.mouse.wheel(0, 300)` mid-drag, then release
     over Testing: it lands in Testing; lift, Escape, move back over the card, release: no task
@@ -12186,15 +12260,16 @@ export const projectTaskStatusSchema = z.object(
   the submitter's own line (`after.source === 'report' && Number(after.byId) === Number(actor.id)`);
   a Done brought back by an unlink, or by someone else's older line, changes the chip but sends no
   notice.
-- **Nothing for**: a done task; Pending, In progress or Blocked; Mark done, Mark complete, Reopen,
-  Undo; a reassign; drafts and to-do ticks; a line whose author doesn't count (Words, Counted line);
-  a recipient who can't manage the project now; an inactive person.
+- **Nothing for**: a done task; Pending or In progress (Blocked has its own notice, CONTRACT 30);
+  Mark done, Mark complete, Reopen, Undo; a reassign; drafts and to-do ticks; a line whose author
+  doesn't count (Words, Counted line); a recipient who can't manage the project now; an inactive
+  person.
 - Recipients are deduplicated (the creator who is also the PM gets one, with the creator's link).
 - The bell's sound follows the person's Sound setting (default All, §28). Desktop notifications as
   every type (§26). Nothing goes to Slack, email or AI.
 - **`ALERT_TYPES`** gains `'project_task.reported_done': 'normal'` (group `task` from its prefix): **46
-  types, 19 important, 27 normal**. `tests/unit/notificationAlerts.test.js` pins 46. §26's table gains
-  row 46 (Other section edits).
+  types, 19 important, 27 normal** (52, 21, 31 after CONTRACT 30).
+  `tests/unit/notificationAlerts.test.js` pins 46. §26's table gains row 46 (Other section edits).
 
 **Hook in the report submit** (S edits `src/modules/reports/submit.js` `submitReport` only; reports →
 projectTasks is the allowed import direction): inside `lineTransaction`, right after
@@ -12220,6 +12295,7 @@ Number(actor.id)`): the notice, named after the submitter, who is never a recipi
   chip, but sends no notice).
   An error in them other than 1213 or 1205 is logged (`logger.warn({ err, reportId }, 'reported-done
 notice failed')`) and the submit goes on; 1213 and 1205 are thrown again (the transaction is gone).
+  Both also send the blocked notice (CONTRACT 30).
 - The `report.submitted` event bus is not used (no listener; it runs after the commit).
 
 #### Mine and Given by me (S: `mine.js`, **new** `given.js`)
@@ -12555,10 +12631,10 @@ The rail (`<dl>`, §28) gains **Status** right after **Assigned to** (`dt` "Stat
   editable unless the project is Completed. The server's `canSetWorkStatus` decides; the mode only
   places the control.
 - **Toasts**: "Status changed to Pending." / "Status changed to In progress." / "Status changed to
-  Blocked."; Done: "Reported as done." with the body from `toldNames`: "Riya Kapoor gets a
-  notification." / "Riya Kapoor and Arvind Menon get a notification." (no body when empty, for
-  example a PM's Done on their own project's task they created). Error: "Couldn't change the status"
-  with the API's message; the pressed state goes back.
+  Blocked." with who was told (CONTRACT 30); Done: "Reported as done." with the body from
+  `toldNames`: "Riya Kapoor gets a notification." / "Riya Kapoor and Arvind Menon get a
+  notification." (no body when empty, for example a PM's Done on their own project's task they
+  created). Error: "Couldn't change the status" with the API's message; the pressed state goes back.
 - **Footer**: as §28, and the primary button reads **"Mark complete"** instead of "Mark done" when the
   task's work status is `done` (Reported done) and the viewer manages it (`manage`, and `mine` when
   `canManage`); its toast is "Marked complete." Mode `mine` on a Completed project shows only "Open
@@ -12606,6 +12682,7 @@ The rail (`<dl>`, §28) gains **Status** right after **Assigned to** (`dt` "Stat
   Done the row stays (it is still open) with "Reported done"; it leaves Today once a manager
   completes it (1.13).
 - A to-do tick never changes these chips (§24, draft lines).
+- Rows are ordered overdue first, then due today (CONTRACT 30).
 
 #### Home cards (M: `MyTasksCard.jsx`, `myTasksData.js`)
 
@@ -12690,7 +12767,7 @@ that task's title when it is listed, else on the selected tab.
 | Task window     | "Status", "Pending", "In progress", "Blocked", "Done", "Set by Simran Kaur on Mon, 7 Dec", "Set by you on Mon, 7 Dec", "From Simran Kaur's report for Mon, 7 Dec", "From your report for Mon, 7 Dec", "From a daily report", "Waiting for the PM or an Admin to complete it.", "Pick Done when it's finished. A ticked to-do counts only when you submit your daily report.", "For a task for anyone, your daily report sets the status.", "Completed", "Sat, 5 Dec by Arvind Menon", "Sat, 5 Dec by you", "Fri, 5 Dec 2025 by Arvind Menon" (another year), "Mark complete"  |
 | Today           | "Status" (the column header and the stacked label)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | Home card       | "Reported done (2)", hidden ", tasks you gave"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| Toasts          | "Marked done." · "Marked complete." · bodies "Find it in the Completed tab." (My tasks) / "Find it in My tasks, in the Completed tab." (home cards) · "Reopened." · "Status changed to Pending." / "Status changed to In progress." / "Status changed to Blocked." · "Reported as done." with "Riya Kapoor gets a notification." / "Riya Kapoor and Arvind Menon get a notification." · errors "Couldn't change the task", "Couldn't change the status", "Couldn't reopen the task" (each with the API's message)                                                             |
+| Toasts          | "Marked done." · "Marked complete." · bodies "Find it in the Completed tab." (My tasks) / "Find it in My tasks, in the Completed tab." (home cards) · "Reopened." · "Status changed to Pending." / "Status changed to In progress." / "Status changed to Blocked." with who was told (CONTRACT 30) · "Reported as done." with "Riya Kapoor gets a notification." / "Riya Kapoor and Arvind Menon get a notification." · errors "Couldn't change the task", "Couldn't change the status", "Couldn't reopen the task" (each with the API's message)                             |
 | Server          | "Status must be Pending, In progress, Blocked or Done." · "Status must be open or done." · "Send true or false." · "We couldn't find that task." · "Only the person this task is for, the project's PM or an Admin can change its status." · "Only the project's PM or an Admin can change the status of a task for anyone." · "This task is already completed, so its status can't change." · "This project is completed, so task statuses can't change." · "Something else changed at the same moment. Try again." · "This needs the latest database update. Ask an Admin." |
 | Notification    | "Simran Kaur says a task is done" · "Login page · acme-store. Open it to complete it."                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 
@@ -13556,3 +13633,6516 @@ case "keep the 1.13 database update file when going back to 1.12, before the pus
 slice from `sliceToChecking('To go back to 1.12, step by step:')` to the same bounded slice (to the
 next `\nFor 1.`, `\nTo go back to` or `\n**Checking**`), because the 1.14 blocks now sit between
 it and **Checking**; its five blocks and its order check stay the same.
+
+## 30. Leave requests, blocked and due notices, Daily reports and the missing-report nudge (company request, Daybook 1.15)
+
+On 10 Dec 2026, after a read-only review of 1.14 (committed as `4d78ca2`), the orchestrator sent the
+owner a checked list of improvements. The top six were: 1 leave requests inside Daybook (plus Sick
+today), 2 tell the PM at once when a task is Blocked, 3 due today and overdue reminders, 4 one
+Reports page for PMs and the CEO, 5 a morning nudge for yesterday's missing report, 6 Send back with
+a note. The owner answered:
+
+> "all do in one phase but from 1 to 5 not intrusted in 6th do it all"
+
+So Daybook **'1.15'** ships items 1 to 5 in one release. Item 6 (Send back with a note) is out. The
+owner said "do it all", so the orchestrator made the decisions below. 1.15 has two migrations,
+`db/migrations/022_leave_requests.js` and, since CONTRACT 32, `db/migrations/023_leave_hours.js`
+(001 to 021 are never edited), and **no new npm dependency**
+(`package.json` and `package-lock.json` don't change). Items 2 to 5 need no migration and work the
+moment 1.15 is deployed, before 022 runs.
+
+DECIDED (10 Dec 2026, fixed, not reopened; this section refines details and lists every extra
+default under Choices made):
+
+1. **Leave requests.** CONTRACT 25 said "No employee leave requests and no balances in this
+   release"; 1.15 adds requests, still no balances.
+   - a. Today (people who track attendance and check in themselves) gains a "Taking leave? Ask HR"
+     link next to the work-from-home request link, and a "Sick today" button on the check-in card.
+     Sick today shows only on a working day, before check-in, when no leave and no waiting request
+     covers today.
+   - b. The request dialog: first and last day (today or later), full day or the first or second half
+     (a half only for one day, as `leaveRules.js` allows), the type (casual, sick, other), a short
+     optional reason (a limit like WFH reasons) and the same working-days preview HR sees (only
+     working days count; weekends and holidays are skipped; zero working days can't be sent). The
+     person picks the type. HR may change the type, dates and half when approving and chooses paid
+     or unpaid. Since CONTRACT 32 the part can also be Hours.
+   - c. Sick today: one tap opens a small confirm ("Sick today? HR will be told.", optional note)
+     that sends a request for today, full day, sick.
+   - d. HR (`attendance.correct`) and Admins see waiting leave requests on Attendance in a requests
+     card next to the WFH requests card, counted in the badge that counts WFH requests. Approve
+     opens the existing Leave dialog prefilled from the request; saving creates the normal leave
+     entry through the existing leave code (`leave.js`: same rules, transaction, audit, day rules,
+     overlap refusal) and marks the request approved and linked to that entry, in one transaction.
+     Decline takes an optional short reply that the person sees.
+   - e. The person sees their requests on Today (Waiting for HR, Approved, Declined with HR's
+     reply) and can cancel a request while it waits. After approval, changes go through HR as now
+     (Change or Remove leave).
+   - f. A person can't send a request that overlaps an existing leave entry or another waiting
+     request (clear message).
+   - g. A new request gives HR a bell and desktop notice (the recipients rule and level of
+     `wfh_request.created`). The notice has the person's name and the dates only, never the type or
+     reason. No Slack message for leave requests at all (the WFH flow's Slack DM to HR is not
+     copied). Approve tells the person (never HR's note); Decline tells the person with HR's reply.
+     Nothing ever goes to Gemini.
+   - h. PMs never see the type, the reason or that a request is waiting; after approval they see
+     only "On leave" as now. The person never sees HR's leave note. Members see nothing.
+   - i. No automatic check-in reminder on a working day covered by a waiting leave request; the
+     same skip applies while a WFH request for that day waits.
+   - j. Migration 022 (CONTRACT 32's 023 is the other 1.15 migration) adds a `leave_requests`
+     table. Portable to MariaDB 10.4 and MySQL 8.4 strict, raw single-statement DDL like 018 to
+     021, names under 64 characters, safe to rerun, `down()`. Deploy before migrate: a guard like
+     `projectTasks/migration021.js`; leave request routes answer 503 `UPDATE_NEEDED` "This needs
+     the latest database update. Ask an Admin."; Today hides the link and Sick today while 022 is
+     missing; the doctor lists 022.
+2. **Blocked notice** (no migration, no reason field).
+   - a. New type `project_task.blocked` (level normal like `project_task.reported_done` unless this
+     section shows a strong reason). When a task's work status (CONTRACT 29 rule)
+     becomes blocked, by the Status control or by a submitted counted report line, notify the
+     task's creator and the project's PM if they can still manage the project; never the actor;
+     once per change (sent again only after the status leaves Blocked and comes back), with the
+     reported-done watch and send pattern and the report submit hook.
+   - b. Text like "Simran is blocked on a task" / "Go live · acme-store. Open it to help." (this
+     section fixes the words). Link like the reported-done notice, to My tasks, Given by me,
+     Blocked tab, with the task window open (or the project board when the viewer has no My tasks).
+   - c. The person page's "Tasks to watch" (in progress only in 1.14) also lists blocked lines.
+   - d. Nothing to Slack or AI. HR never gets it.
+3. **Due today and overdue.**
+   - a. A light worker job, once per working morning (`runOnce`, at office start, the same slot as
+     item 5): one bell to each person with open tasks assigned to them that are due today or
+     overdue ("Due today: Go live", "2 tasks overdue, 1 due today"; this section fixes the words).
+     Skip the person's days off (weekend, holiday, approved leave), deactivated people and anyone
+     with nothing due. Link: Today for people with Today; My tasks (Mine, Overdue first) for PMs and
+     Admins without Today. New type `project_task.due` (normal). Task text never goes to Slack;
+     nothing to AI.
+   - b. Today's Priority tasks card sorts overdue first, then due today, then its current order.
+   - c. Left out: a project deadline line and a giver's overdue line.
+4. **Daily reports page.**
+   - a. A new page for PMs and Admins only (`team.view`; HR never, because HR never sees report
+     content; employees never). This section picks the route, the sidebar label ("Daily reports")
+     and its place for PMs and Admins.
+   - b. One date at a time (default today, a date picker, previous and next day; the address keeps
+     date, grouping and filters). Every submitted report of that date on one scroll, grouped by
+     person (switch: by project), blocked lines first in each group, then in progress, then done;
+     each line as the existing report views show it to that viewer (project, task link, status,
+     time). Filters "My projects" (for PMs; this section decides the default) and "Blocked only". A
+     short "Not in yet" list of people expected to report that day who haven't submitted (the Team
+     board's Missing rule; on past days, that day's attendance).
+   - c. At the top, "Tasks to watch" across the team: every line in progress longer than the
+     stuck-days setting and every blocked line, oldest first, each linking to the task or the
+     person.
+   - d. Same visibility as today: PMs don't see Admins' rows; submitted reports only, never drafts
+     or to-dos; report editing stays where it is.
+   - e. One query per section for the date (the per-person open-task read takes many people in one
+     query). AutoRefresh like `/team` when the date is today.
+5. **Morning nudge for yesterday's missing report.**
+   - a. If someone with `report.self` checked in on their last working day ("Monday looks at
+     Friday"; skip their days off) but didn't submit that day's report, and it can still be
+     submitted (before the lock; `report_lock` 'next_day_12:00' in settings; respect the setting),
+     Today shows a strip at the top: "Your report for Tue, 9 Dec isn't in. It locks at 12:00 PM."
+     with "Write it now" that opens that day's report. The strip goes after submit or the lock.
+   - b. One bell and, when the Slack reminder switch is on (the one the 18:30 reminder uses), one
+     Slack DM with only the date and a link, at office start, once (`runOnce`), only while still
+     open. Skip PMs and anyone without `report.self`. Reuse `report.reminder` or add
+     `report.missing_yesterday` (this section decides; important like `report.reminder`).
+6. **Version '1.15'.** Two migrations: 022, and 023 (CONTRACT 32). No new npm dependency. Items 2
+   to 5 need no migration and work right after deploy, before 022 runs.
+7. **Every new notification type** goes into `ALERT_TYPES` and the CONTRACT 26 table, with the new
+   counts; the bell sound follows the person's Sound setting.
+8. **Privacy stays**: HR never sees report content or screen time; PMs never see leave type, pay,
+   note, a waiting leave request or "WFH approved"; the person never sees HR's leave note; leave
+   details never go to Gemini or Slack; members never see other people's hours, report text,
+   attendance, leave or screen time; notifications never reach someone who can't see the thing.
+9. **Query cost**: each morning job is one or two grouped queries per run (no loop of queries per
+   person); the Daily reports page is one query per section; the every-minute AutoRefresh pages
+   stay cheap. (How the jobs meet this: Query cost, and Choices made.)
+10. **Motion**: calm; 1.13 and 1.14 motion tokens and `src/lib/motion`; transform and opacity only;
+    reduce motion leaves fades only; nothing animates on page load.
+11. **Hosting**: cPanel shared hosting (LiteSpeed, CloudLinux, Node 20, tight process and memory
+    limits; one lean cron worker every minute; deploy = `git pull` of a built deploy branch +
+    Restart; npm commands abort on the host). README "For 1.15" uses the lean lines exactly as "For
+    1.14" does (migrate, unlock, doctor), numbered, one command per code block, plus "To go back to
+    1.14".
+12. **Quality flow** as 1.13 and 1.14: spec, critics, binding prototype, build with several
+    builders, reviews, refute checks, fixes, verify. The UI matches the real app and the binding
+    prototype.
+
+Written against `4d78ca2` (1.14), with `scratch/design-1.15/map-attendance.md`, `map-tasks.md` and
+`map-reports.md` (the code as it is, checked) and the three part drafts
+`scratch/design-1.15/s30-leave.md`, `s30-tasks.md`, `s30-reports.md`, merged here. Where this section
+and a map differ, this section wins. Names marked **new** don't exist yet; every other name is in
+the code. Line numbers are at `4d78ca2`.
+
+**Builders** (Files and owners): **O** the orchestrator (first and last), **LS** leave server,
+**LU** leave screens, **T** tasks (blocked notice, Tasks to watch, the due bell, Today's order),
+**R** the Daily reports page, **N** the missed-report nudge, **F** end to end. Rule ids `L1` to
+`L13` belong to item 1 (leave); the other rules are named by their heading.
+
+**Design:** `docs/design/leave-and-reports-prototype.html` (**new**, standalone, the real tokens, as
+§23 to §29), made after this section by the prototype agent, and binding once its checker passes it.
+`window.proto.go(key, options)` resolves with `proto.state()`; `proto.set({ role, theme,
+reduceMotion, width })`. Roles: `'employee'` Simran Kaur (Vishal Saini and Priya Sharma as other
+employees), `'hr'` Neha Gupta (the demo's HR person; her own requests go to the Admins, so her Today
+shows the `'admin'` words of L13: "Ask an Admin"), `'pm'` Riya Kapoor, `'other-pm'` Sanjay
+Kulkarni, `'admin'` Arvind Menon (the CEO, an Admin who doesn't track attendance), `'admin-tracked'`
+Meera Pillai (an Admin who does). Screen keys:
+
+- `today` `{ role: 'employee' | 'hr' | 'admin-tracked', missed: 'none' | 'open' | 'draft' |
+'other-day', checkin: 'sick' | 'asked' | 'none' | 'checked-in', lines: 'none' | 'mixed',
+priority: 'due-first', step: null | 'ask' | 'ask-blocked' | 'ask-cancel' | 'sick-confirm' |
+'sent' }`: Today with every 1.15 piece: the missed-report strip under the top bar, the check-in
+  card's Sick today line, the help box's leave lines, and Priority tasks overdue first.
+- `attendance` `{ role: 'hr' | 'admin' | 'pm', step: null | 'approve' | 'decline' |
+'everyone-asked' }`: the WFH requests card then the Leave requests card; the Leave dialog in
+  approve mode; Decline leave?; the Everyone row with "Asked for leave". `role: 'pm'` shows neither
+  the card nor the line.
+- `reports` `{ role: 'pm' | 'admin', date: 'today' | 'yesterday' | 'past' | 'day-off', group:
+'person' | 'project', mine: boolean, blocked: boolean, step: null | 'morning' (today, nothing
+submitted yet) | 'busy' (a toolbar press waiting) | 'more' (Show more pressed) | 'no-match'
+(filters leave nothing) | 'loading' }`. The PM view shows no Meera Pillai anywhere; the Admin
+  view shows her report and row. The sidebar shows "Daily reports" after Team.
+- `person` `{ watch: 'blocked' | 'empty' }`: artboard 06's Tasks to watch with a Blocked row first,
+  and the new empty text.
+- `task` `{ mode: 'today', step: 'blocked-told' }`: the task window after Status → Blocked, with
+  the toast that names who was told.
+- `bell` `{ open: true, item: 'leave-created' | 'leave-approved' | 'leave-declined' | 'blocked' |
+'due-one' | 'due-many' | 'missed' }`: the bell list rows and the live preview card.
+- `phone` `{ screen: 'today' | 'ask' | 'sick' | 'attendance' | 'approve' | 'reports' |
+'reports-project' | 'person' }`.
+
+Every key renders at 1440 and 390 px, light and dark, with reduce motion on and off. The part
+drafts' frame names map to these keys: `L-today-links` → `today { lines: 'mixed' }`;
+`L-checkin-sick` → `today { checkin: 'sick' }`; `L-checkin-asked` → `today { checkin: 'asked' }`;
+`L-sick-confirm` → `today { step: 'sick-confirm' }`; `L-ask-dialog` → `today { step: 'ask' }`;
+`L-ask-blocked` → `today { step: 'ask-blocked' }`; `L-ask-cancel` → `today { step: 'ask-cancel' }`;
+`L-hr-card` → `attendance { role: 'hr' }`; `L-approve-dialog` → `attendance { step: 'approve' }`;
+`L-decline-dialog` → `attendance { step: 'decline' }`; `L-everyone-asked` → `attendance { step:
+'everyone-asked' }`; `today-missed { role, state }` → `today { role, missed: state }`; `emp-today {
+priority: 'due-first' }` → `today { priority: 'due-first' }`.
+
+These earlier prototypes **stay binding** for what they show, changed only where this section says:
+
+- `docs/design/my-tasks-prototype.html` (1.14): My tasks (Mine and Given by me, the tabs, the
+  Blocked tab where the blocked and due bells land, the window over a tab), the task window and its
+  Status control (the Blocked toast gains a body here), Today's Priority tasks card (its look,
+  columns and Status column; only the row order and the anchor are new), the home cards, and the
+  bell list and live preview card.
+- `docs/design/hr-tools-prototype.html` (1.10): the Attendance page (KPIs, day table, Everyone card,
+  the WFH requests card the Leave requests card copies), the Mark leave dialog and its fields (the
+  approve mode is built from them), the Leave page, the person month, and Today's check-in card and
+  `.help` box (the leave lines copy the WFH lines' look).
+- `docs/design/todo-and-colours-prototype.html` (1.09): Today's layout (to-do card, report strip),
+  the Daily report page that "Write it now" opens, the Team board (its Missing and Not checked in
+  words, which Not in yet follows) and the Slack settings.
+- The 2026 canvas artboards in `docs/design/` (01 Today, 05 Team dashboard, 06 the person page, 09
+  Attendance) stay binding as before.
+
+Where the new prototype and an earlier one differ on a 1.15 screen, the new one wins. Where the new
+prototype and this section differ, this section wins and the prototype is fixed. Its look, layout
+and copy bind every builder's screens. The Daily reports page has no artboard: it is built from looks
+the app already has (the Team dashboard's top bar and pills, artboard 05; Report history's task
+lines, `team/[userId]/ReportHistory.jsx` `DayDetail`: `ProjectLabel`, title, `StatusCell
+size="cellCompact"`; the person page's Tasks to watch rows, artboard 06; the Attendance day switcher,
+artboard 09; Today's compact notice card, `TodayDayNotice`). The leave screens are built from the WFH
+card (artboard 09 style) and the Mark leave dialog (CONTRACT 25 item 9): no new colours, tokens or
+icons. Build with Daybook's components and tokens only (`TopBar`, `Card`, `CardHeader`, `Button`,
+`Segmented`, `DateSwitcher`, `Input`, `Select`, `Textarea`, `Field`, `Dialog`, `Tag`, `Badge`,
+`StatusCell`, `PriorityTag`, `Avatar`, `ProjectLabel`, `EmptyState`, `Skeleton`, `useToast`),
+lucide icons at `strokeWidth={1.8}`, never raw colours in CSS modules.
+
+**Copy:** as §28 and §29: short, plain, sentence case, no dashes, except the ranges the existing
+helpers write (`formatDayRange` "Mon, 23 – Wed, 25 Nov"). `formatDayShort` "Tue, 9 Dec" in sentences
+and meta lines, `formatDay` "Tuesday, 9 December" in subtitles and arrow names, `formatTimeAmPm`
+"12:00 PM", `formatDuration` "7h 45m". A date outside the company's current year gains its year
+("Wed, 31 Dec 2025", the §29 rule). Example people as above. Tests take names from the demo data.
+
+> **Company rule (overrides §25 item 9 "No employee leave requests and no balances in this
+> release"):** a person who checks in may ask HR for leave from Today, or tap Sick today. HR and
+> Admins approve or decline. There are still no leave balances. PMs never learn that a request
+> exists; they see "On leave" after approval, as before.
+>
+> **Company rule (new):** a task becoming Blocked tells its creator and the project's PM at once,
+> and each person with open tasks due today or overdue hears about them once each working morning.
+>
+> **Company rule (new):** the Daily reports page shows PMs and Admins every **submitted** report of
+> one day on one page. PMs never see Admins' reports, lines or rows on it (the Team board's rule
+> for attendance, applied to this page's report content too). HR and employees never open it. The
+> project Hours tab keeps 1.14's rule (an Admin's submitted hours show there to PMs).
+>
+> **Company rule (new):** a person who checked in yesterday and hasn't submitted yesterday's report
+> hears about it once the next working morning, while that report can still be submitted.
+
+### Words
+
+Item 1, leave requests:
+
+- **Leave request** (code `leave_request`, table `leave_requests`): a person asks for leave on a
+  range of dates. Status `waiting`, `approved`, `declined` or `cancelled`. A waiting request
+  **counts** only while its person can ask (active, `tracks_attendance = 1`, `attendance.self` by
+  role now: `u.status = 'active' AND u.tracks_attendance = 1 AND u.role <> 'pm'`, the rule of
+  `canAsk`). Otherwise it is hidden, not cancelled, as a deactivated person's is: it leaves HR's
+  card, the badge, "Asked for leave", the check-in reminder skip and the morning jobs, and approve
+  or decline answer "That request no longer exists.". It counts again if the person can ask again.
+- **Waiting**: not decided yet and not cancelled. Never expires by itself.
+- **Approver**: who decides. The same people `pickWfhApprovers` picks (`recipients.js`): an
+  employee's request goes to HR, or to every Admin when there is no HR; an HR person's to the
+  Admins, or the other HR people when there is no Admin; an Admin's to the other Admins only. The
+  list is all HR people or all Admins, never both. Anyone with `attendance.correct` who may see the
+  person can decide, never on their own request.
+- **Approver words** (`approverOf(user, approvers)`, L13): `'hr'` when every approver is an HR
+  person ("Ask HR"); `'admin'` when the approvers are Admins and the person isn't one ("Ask an
+  Admin": an HR person, or an employee when the company has no HR person); `'other-admin'` for an
+  Admin's own request ("Ask another Admin"). Today's words always name who really decides.
+- **Sick today**: the one-tap request for today, full day, type sick.
+- **Covers a date**: `from_date <= date <= to_date`.
+- **Company today**: `workDate(settings.timezone)`. Never the browser's date.
+
+Item 2, the blocked notice, and Tasks to watch:
+
+- **Blocked notice** (**new** type `project_task.blocked`) = the bell and desktop notice that an
+  open task's work status (CONTRACT 29 rule) just became `blocked`.
+- **The person** = the task's assignee (`assignee_id`). Anyone tasks (`assignee_id` NULL) have no
+  person and never count for the due bell.
+- **Line** = a `report_tasks` row of a **submitted** report: its title and the **status its author
+  wrote** (`done`, `in_progress`, `blocked`; UI "Done", "In progress", "Blocked"). Never the task's
+  work status (§29): a task set Blocked by hand with no Blocked line has no blocked line.
+- **Blocked line**, **In progress line**, **Done line** = a line with that status, in its own
+  report (the Daily reports page).
+- **Open line** = a line whose latest submitted version (no submitted line was carried from it)
+  says In progress or Blocked, reported in the last 30 days (`TASK_LOOKBACK_DAYS`), not closed from
+  the suggestions (CONTRACT 24), not **replaced** by a later submitted line of the same person on
+  the same project (or project request) with the same title or the same linked task (the
+  suggestions' rule, `reports/suggestions.js`: once such a line exists the suggestion is gone, so
+  the person could never close the old line), and, when it links a task, that task is still open
+  (`project_tasks.status = 'open'`). **Open blocked line** = an open line that says Blocked. These
+  are report lines, not the task's work status. (1.14's `listOpenTasks` knew only the carry and
+  the close; the two new conditions apply to both Tasks to watch cards from 1.15.)
+- **Stuck** = `dashboard.isStuckTask` (build guide 7.5): working days between the line's first
+  report and today, the first day not counted, company holidays skipped, `>= stuck_task_days`.
+- **Tasks to watch** = the card on the person page (`/team/[userId]`, artboard 06), and the card of
+  the same name at the top of the Daily reports page (**Tasks to watch (team)**). Both come from
+  one read, `listOpenLines` (Modules). Since 1.15 both list blocked lines too (build guide 7.5 named
+  stuck in-progress lines only).
+
+Item 3, due today and overdue:
+
+- **Due bell** (**new** type `project_task.due`) = the one morning notice about a person's own open
+  tasks that are due today or overdue.
+- **Due now**, for the due bell = an open task (`project_tasks.status = 'open'`) whose person is the
+  recipient, whose `due_date` is on or before the company's today, on a project the page the bell
+  opens would list (Rules, The due bell, The page rule), and whose work status is **not** `done`
+  (Reported done: the person already said it is done and waits for a manager).
+- **Overdue** = `due_date` before the company's today. **Due today** = `due_date` equal to it. Bell
+  words "Overdue", "Due today". (The Today card's tag keeps its 1.13 words "N days late" and "Due
+  today"; My tasks' group stays "Overdue".)
+- **Opens Today** = the person has `attendance.self` and is not an Admin who doesn't track
+  attendance (the sidebar rule of `navigation.js`: employees, HR, tracked Admins). **Opens My
+  tasks** = otherwise, has `project.manage` (PMs, Admins who don't track attendance). Nobody else
+  gets a due bell.
+
+Item 4, the Daily reports page:
+
+- **Daily reports page** = `/daily-reports` (**new**), sidebar item "Daily reports". UI title
+  "Daily reports".
+- **The date** = the one company date the page shows (`settings.timezone`). Default: today.
+- **Submitted report** = a `daily_reports` row with `status = 'submitted'`. Drafts and to-dos never
+  show on the page (every read filters `r.status = 'submitted'`).
+- **Entry** = a project (or a requested project) in a report, with its minutes. Hours belong to the
+  entry, never to a line.
+- **Planned project** = an entry at 0 minutes with no Done line (CONTRACT 24, `isPlannedEntry`). UI
+  words "no hours".
+- **Requested project** = an entry on a `project_requests` row (no project yet). UI name "Logo
+  refresh (requested)" (the dashboards' word, `dashboard/shared.js` 205-226).
+- **Task link** = a line's `project_task_id` (§13): the P tag of the linked task, a link to
+  `/projects/{projectId}?task={taskId}` (the board with the task window open).
+- **My projects** = projects whose `projects.pm_id` is the viewing PM. A PM-only filter.
+- **Blocked only** = the filter that keeps blocked lines only.
+- **Group by** = "By person" (default) or "By project".
+- **Not in yet** = people who checked in on the date and have no submitted report for it.
+- **Tasks to watch (team)** = open lines across the team that are blocked, or in progress and
+  stuck (Rules). "Now" only: shown on today's page.
+
+Item 5, the missed report:
+
+- **Missed report** = the report of the person's last working day (which can only be yesterday,
+  Rules) that isn't submitted while it can still be submitted.
+- **The lock** = when a report stops being editable: the row's `locks_at` (or `unlocked_until`
+  after an approved edit), or for a day with no row the `report_lock` setting through
+  `locksAtFor(date, reportLock, tz)`. Default `next_day_12:00`.
+- **Office start** = `settings.officeStart` ('HH:mm', company time; default 09:30).
+- **Missed-report strip** = the notice at the top of Today (**new** `MissedReportStrip`).
+- **Missed-report notice** = the new notification `report.missing_yesterday` (bell, desktop push)
+  plus the Slack DM.
+
+Shared by items 1, 3 and 5:
+
+- **Morning slot** = on a company working day, from `settings.officeStart`. The due bell's job and
+  the nudge's job both start there (Rules, The morning slot).
+- **Off this morning** = a leave entry covering today with part `full` or `first_half`, or, from
+  022 on, a **waiting** leave request covering today with part `full` or `first_half`. Second-half
+  leave (approved or asked) is not off this morning: the person works the morning. The due bell and
+  the missed-report bell and DM skip people off this morning; the automatic check-in reminder skips
+  people with such a waiting request (L12). The jobs read it only to stay quiet; they never say why.
+  Leave by hours never makes someone off this morning (CONTRACT 32 H24).
+
+### Who sees and does what
+
+One table for the whole release. "Today rule" and "Mine rule": Rules, The due bell.
+
+| Viewer                                                                             | Leave requests on Today                                                                                                                                                                                      | Leave requests on Attendance, and their bells                                                                                                                                                                                                                             | Blocked notice                                                                                               | Due bell                                                                           | Today's new order                       | Tasks to watch (person page)                         | Daily reports page                                                                                             | Missed report (strip, bell, DM)                                                                                                 |
+| ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------- | --------------------------------------- | ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| Employee who tracks attendance (Simran, Vishal)                                    | "Taking leave? Ask HR" ("Ask an Admin" when the company has no HR person), Sick today, own lines (own type and reason, HR's reply, never HR's note), Cancel while waiting                                    | no Attendance page (unchanged); bells: Approved and Declined about own requests                                                                                                                                                                                           | never gets one (no `project.manage`); setting Blocked tells the creator and the PM, and the toast names them | own tasks, Today rule, link `/today#priority-tasks`; nothing when off this morning | yes                                     | no person page                                       | no: `/no-access`                                                                                               | strip when the rule holds; bell once at office start; Slack DM once when the company switch is on and they have a Slack user ID |
+| Employee with tracking off                                                         | nothing (no link, no button)                                                                                                                                                                                 | as an employee                                                                                                                                                                                                                                                            | as an employee                                                                                               | own tasks, Today rule                                                              | yes                                     | no                                                   | no: `/no-access`                                                                                               | no (no check-ins)                                                                                                               |
+| HR person (tracks; Neha Gupta)                                                     | as an employee, but their request goes to the Admins (or to the other HR people when there is no Admin) and the words say so: "Taking leave? Ask an Admin", "Waiting for an Admin: …" (`'admin'` words, L13) | Leave requests card with everyone's but Admins'; their own shows with "Your own request. Another HR person or an Admin decides." and no buttons; the badge and "N waiting" never count their own (as WFH); HR-only "Asked for leave" line; bell for new requests (as WFH) | never (HR can't manage projects)                                                                             | own tasks, Today rule                                                              | yes                                     | no page (no `team.view`)                             | no: `/no-access` (HR never sees report content)                                                                | yes, as an employee                                                                                                             |
+| The project's PM (role PM, holds `pm_id`; Riya)                                    | no Today (PMs don't check in): no link, no Sick today                                                                                                                                                        | no card, no count, no "Asked for leave"; after approval only "On leave"; never a type, reason or waiting request                                                                                                                                                          | yes, as the PM and as the creator; never for their own change                                                | own tasks, Mine rule, link `/my-tasks`                                             | no Today                                | pages of non-Admins (an Admin's page is 404, as now) | yes: every submitted report but Admins'; My projects (off by default)                                          | never                                                                                                                           |
+| Another PM (not the PM, not an Admin), or a PM taken off a project (`pm_id` moved) | as a PM                                                                                                                                                                                                      | as a PM                                                                                                                                                                                                                                                                   | never (can't manage the project), even for a task they created before `pm_id` moved                          | their own tasks only                                                               | no Today                                | as a PM                                              | as a PM; a project leaves My projects the moment `pm_id` moves                                                 | never                                                                                                                           |
+| Admin who doesn't track (Arvind, the CEO)                                          | no Today                                                                                                                                                                                                     | card with everyone's, Admins' too; their own (a tracked Admin's) shows with "Your own request. Another Admin decides." and no buttons; the badge and "N waiting" never count their own; bell for new requests                                                             | yes, as the task's creator (any project) or as the `pm_id` holder; never for their own change                | yes, Mine rule, link `/my-tasks`                                                   | no Today                                | every person's page, Admins' too                     | yes: every submitted report, other Admins' too; no My projects switch                                          | no (no Today, no check-ins)                                                                                                     |
+| Admin who tracks (Meera)                                                           | "Taking leave? Ask another Admin"; link and Sick today hidden when there is no other active Admin; their request goes to the other Admins                                                                    | as the CEO                                                                                                                                                                                                                                                                | as the CEO                                                                                                   | yes, Today rule, link `/today#priority-tasks`                                      | yes                                     | as the CEO                                           | as the CEO, their own report too                                                                               | yes                                                                                                                             |
+| A member who isn't the task's person                                               | n/a                                                                                                                                                                                                          | n/a                                                                                                                                                                                                                                                                       | never                                                                                                        | never about other people's tasks                                                   | sees Anyone tasks lifted like their own | no page                                              | no                                                                                                             | n/a                                                                                                                             |
+| Deactivated                                                                        | can't sign in; their waiting requests drop off the card, the badge and the morning jobs (hidden, not cancelled; Words, Leave request)                                                                        | hidden; approve or decline answers "That request no longer exists."                                                                                                                                                                                                       | never (inactive people are skipped)                                                                          | never                                                                              | signed out                              | their page still lists their open lines (as now)     | their past submitted reports still show, tagged "Deactivated"; they leave Not in yet and Tasks to watch (team) | never                                                                                                                           |
+| Someone whose role changed, or whose tracking was switched off                     | by the new role, read on every request (a new PM or someone no longer tracked has no link, no button and no lines)                                                                                           | by the new role; their waiting requests stop counting (hidden from the card, the badge, "Asked for leave", the reminder skip and the morning jobs; approve and decline answer NOT_FOUND) until they can ask again                                                         | by the role at send time                                                                                     | by the role at send time                                                           | by the role                             | by the role                                          | by the new role, read on every request                                                                         | by the role at send time                                                                                                        |
+| Gemini, Slack, the HR morning and evening summaries                                | never read or receive anything about a leave request                                                                                                                                                         | never                                                                                                                                                                                                                                                                     | never                                                                                                        | never                                                                              |                                         |                                                      | never (no Slack, no AI)                                                                                        | Slack gets only the nudge DM: the date and a link                                                                               |
+
+- HR never sees an Admin's request (`hideAdmins`, as WFH). The bell for an Admin's request goes to
+  the other Admins only.
+- The person sees their own type and reason, and HR's reply. They never see HR's leave note (the
+  approved entry's note stays HR-only, as today).
+- After approval the entry is ordinary leave: PMs, the Team board and every shared read show
+  "On leave" only (CONTRACT 25 privacy, unchanged).
+- Every blocked-notice recipient can manage the project, so the notice never reaches someone who
+  can't open the task. HR never manages projects, so HR never gets it.
+- The due bell names only tasks whose person is the recipient, on projects the page it opens shows
+  them. Task titles and project names only; nothing about anyone else.
+- Tasks to watch shows report lines to `team.view` holders only (PMs and Admins), as 1.14.
+- The Daily reports page is read-only. It changes nothing; editing a report stays where it is (the
+  report page, edit requests). A person whose report is shown sees nothing new; nothing tells them a
+  PM read it (as today).
+- Waiting leave requests never reach the Daily reports page, Tasks to watch or the due and nudge
+  texts: the page reads no leave at all, and the morning jobs read waiting requests only to stay
+  quiet. Someone off sick with a waiting request simply isn't checked in, so they are not in Not in
+  yet.
+- Nothing in items 2 to 5 shows a leave type, a leave reason, a waiting request or "WFH approved" to
+  anyone.
+
+### Data (migration `022_leave_requests.js`, portable to MySQL 8.4 strict and MariaDB 10.4)
+
+One new table, one statement. `db/migrations/022_leave_requests.js` (O), raw DDL in the 020 style:
+`export const config = { transaction: false }`, `ALREADY_THERE = new Set([1050])`, `runUnlessThere`
+with `ddl.schema.hasTable('leave_requests')`, `onPinnedConnection` with `SET SESSION
+lock_wait_timeout = 30` (copied, not imported). Never edit 001 to 021.
+
+```sql
+CREATE TABLE `leave_requests` (
+  `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `user_id` BIGINT UNSIGNED NOT NULL,
+  `from_date` DATE NOT NULL,
+  `to_date` DATE NOT NULL,
+  `part` ENUM('full','first_half','second_half') NOT NULL DEFAULT 'full',
+  `leave_type` ENUM('casual','sick','other') NOT NULL,
+  `reason` VARCHAR(500) NULL,
+  `status` ENUM('waiting','approved','declined','cancelled') NOT NULL DEFAULT 'waiting',
+  `decided_by` BIGINT UNSIGNED NULL,
+  `decided_at` DATETIME NULL,
+  `reply` VARCHAR(300) NULL,
+  `leave_entry_id` BIGINT UNSIGNED NULL,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `leave_requests_user_id_status_from_date_index` (`user_id`, `status`, `from_date`),
+  KEY `leave_requests_status_from_date_index` (`status`, `from_date`),
+  CONSTRAINT `leave_requests_user_id_foreign` FOREIGN KEY (`user_id`)
+    REFERENCES `users` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `leave_requests_decided_by_foreign` FOREIGN KEY (`decided_by`)
+    REFERENCES `users` (`id`),
+  CONSTRAINT `leave_requests_leave_entry_id_foreign` FOREIGN KEY (`leave_entry_id`)
+    REFERENCES `leave_entries` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+```
+
+- The row keeps what the person asked for. What HR approved lives in the linked leave entry. Every
+  read that shows an approved request joins `leave_entries` for the dates.
+- `leave_entry_id` SET NULL: when HR later removes the leave, the request stays `approved` with no
+  entry. Today's approved line then goes away (it shows only while the entry exists).
+- `decided_by` / `decided_at`: who approved, declined or cancelled (the person, for a cancel), in
+  UTC from `nowDate()`. `reply`: HR's decline reply only.
+- `user_id` CASCADE as `leave_entries`. `decided_by` RESTRICT (users are never deleted).
+- InnoDB adds the keys for `decided_by` and `leave_entry_id` itself (as 019 and 020). The first
+  key serves the `user_id` foreign key.
+- All names are under 64 characters (the longest, `leave_requests_user_id_status_from_date_index`,
+  is 45). No generated columns, no CHECK, no JSON: the same on MariaDB 10.4 and MySQL 8.4 strict.
+- `down()`: `DROP TABLE IF EXISTS \`leave_requests\`` on the pinned connection. Safe to run again.
+  Nothing else points at the table.
+- The foreign key to `leave_entries` (018) means 022 must be down before 018 can go down: every
+  service test that rolls 018 back first runs `await db.migrate.down({ name:
+'022_leave_requests.js' });` (O, Files and owners), and so does the workflow's 018 down step
+  ("Migrate down for 022, then 018"). Without it MySQL 8.4 refuses `DROP TABLE leave_entries`
+  (errno 3730) after 018's down has already dropped its columns and two tables, and leaves 018
+  half undone but recorded.
+- No other table, column, index, setting or permission key changes in 1.15.
+
+Index use:
+
+| Query                                                                                                     | Index                                                   |
+| --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| Overlap read with gap lock (`user_id`, `status='waiting'`, `from_date <= :to`, then `to_date >= :from`)   | `user_id_status_from_date` (narrow gap lock per person) |
+| Person's own list (Today)                                                                                 | `user_id_status_from_date` (prefix `user_id`)           |
+| Mark leave's covered requests (`user_id`, `status='waiting'`, `from_date >= :from`, `to_date <= :to`, L8) | `user_id_status_from_date`                              |
+| HR card, badge count, the reminder skip and the morning jobs' waiting read (`status='waiting'`)           | `status_from_date`                                      |
+| HR card handled list (`status <> 'waiting'`, `decided_at >= :since`)                                      | `status_from_date` per status, tiny rows                |
+
+Reads by items 2 to 5 use existing keys only:
+
+- `project_tasks`: primary key; `(assignee_id, status)` (008); `(assignee_id, status, done_at)`
+  (021). There is **no index on `due_date`** (map-tasks T13): the due job reads the company's open
+  tasks once a working day; a few thousand rows at Daybook's size, well under 50 ms.
+- `projects`, `users`, `project_requests`: primary keys. `project_members`: its `(project_id,
+user_id)` key for the member flag.
+- `daily_reports`: unique `(user_id, work_date)`; `(work_date, status)` (004). `report_entries`: FK
+  index `report_id`; `project_id` (004). `report_tasks`: FK indexes `entry_id`,
+  `carried_from_task_id`, `project_task_id` (004, 008); `(status, first_reported_on)` (004). The 017
+  columns `carry_closed_at` / `carry_closed_reason` are read through `readWithTodoColumns`
+  (`dashboard/todoColumns.js`), so a missing 017 still works (closed lines then count as open, as
+  before 1.09).
+- `attendance`: unique `(user_id, work_date)`; `work_date` (003).
+- `leave_entries` `(user_id, from_date)` and `holidays` (018), through `attendance.loadCalendar`.
+- `notifications`: one multi-row INSERT a morning per job; `slack_outbox`: one multi-row INSERT for
+  the nudge's DMs.
+
+**Notification types (new, six):** `leave_request.created` (important), `leave_request.approved`
+(normal), `leave_request.declined` (normal), `project_task.blocked` (normal), `project_task.due`
+(normal), `report.missing_yesterday` (important). Notifications has the table.
+
+**Audit actions (new):** `leave_request.create`, `leave_request.approve`, `leave_request.decline`,
+`leave_request.cancel` (entityType `leave_request`; dates and part only, never the type, reason or
+reply). The approval also writes the ordinary `leave.create`. Items 2 to 5 write no new audit row
+(the Status control keeps writing `project_task.work_status`; the morning jobs write none, as the
+report reminder).
+
+### Deploy before migrate (errno 1146 on `leave_requests`)
+
+The new code goes live before an Admin runs the migrate line. **New**
+`src/modules/attendance/migration022.js` (O, complete, not a stub) copies
+`projectTasks/migration021.js`:
+
+- `isMissing022(error)` is true only for errno **1146** whose `sqlMessage` (else `message`) names
+  `leave_requests`.
+- `guard022Read(read, fallback)`, `guard022Write(write)` (throws `AppError('UPDATE_NEEDED')` with
+  status 503 and `UPDATE_NEEDED_MESSAGE` "This needs the latest database update. Ask an Admin.",
+  built in the guard as 021's, no `errors.js` entry), one warning per process: `The 1.15 database
+update is missing (run the migrate line); leave requests are off`,
+  `resetMigration022WarningForTests()`.
+- Never wrap 022 reads in a 018 guard (`isMissing018` takes any 1146 as its own). Where a write
+  touches both, guard022 sits inside: `guard018Write('calendar', () => guard022Write(() =>
+repo.transaction(…)))`.
+- Nothing caches "missing": once migrated, everything works without a Restart.
+
+| Place                                             | Before 022                                                                                                                         | After 022                                 |
+| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| Today                                             | No "Taking leave?" line, no Sick today, no request lines; the rest unchanged (the missed-report strip and the Priority order work) | As this section                           |
+| Every `/api/leave-requests` route                 | 503 `UPDATE_NEEDED` "This needs the latest database update. Ask an Admin."                                                         | As this section                           |
+| Attendance                                        | No Leave requests card, no "Asked for leave" line                                                                                  | As this section                           |
+| Sidebar badge                                     | Leave count 0; the other counts unchanged (it is its own query)                                                                    | Counts waiting requests                   |
+| Check-in reminders (worker)                       | Skip only for pending WFH; the job runs as before                                                                                  | Skips both (L12)                          |
+| Mark leave                                        | Works as 1.14 (the covered-request step answers 0 through `guard022Read`; the transaction goes on)                                 | Also closes covered waiting requests (L8) |
+| Due bell and missed-report nudge (worker)         | Work; `attendance.listWaitingLeave` answers `[]`, so only approved leave makes someone off this morning                            | Waiting requests count too                |
+| Blocked notice (Status control and report submit) | Works (needs nothing from 022; the Status control still needs 021, as 1.14)                                                        | Same                                      |
+| Tasks to watch, Daily reports page                | Work (they read no 022 object)                                                                                                     | Same                                      |
+| Doctor                                            | Lists `022_leave_requests.js` as pending (no code change, CONTRACT 25 T24: `migrate.list()`)                                       | Nothing pending                           |
+
+Before 021 and before 015 (a host that skipped updates), items 2 and 3 behave as their parts say:
+
+| Feature                                | Before 021                                                                    | Before 015                                  |
+| -------------------------------------- | ----------------------------------------------------------------------------- | ------------------------------------------- |
+| Blocked notice from the Status control | the route answers 503 `UPDATE_NEEDED` (1.14), so no hand status and no notice | n/a (015 and 021 are live)                  |
+| Blocked notice from a report submit    | works (needs no 021 column)                                                   | works                                       |
+| Tasks to watch with blocked lines      | works (017's columns through `readWithTodoColumns`, as now)                   | works                                       |
+| Due bell                               | works (work status from report lines only)                                    | sends nothing: `guardPlanRead` answers `[]` |
+| Today's new order                      | works                                                                         | no due dates, so the order is 1.14's        |
+
+A 1.14 process still running after the migration never reads the new table.
+
+### Rules
+
+#### The morning slot and off this morning (shared; T, N, LS; O registers the jobs)
+
+- **Two jobs, one slot.** Both are checked every minute and both start at `settings.officeStart`
+  on a company working day:
+  - `missing-report-nudge` (N, `src/worker/jobs/missingReportNudge.js`): run key
+    `report_missing:<date>`; its window ends at yesterday's lock by the setting (Rules, The morning
+    bell and DM).
+  - `task-due-reminders` (T, `src/worker/jobs/taskDueReminders.js`): run key `task_due:<date>`; its
+    window ends 120 minutes after office start (Rules, The due bell).
+  - They stay two jobs: each has its own run key, window and owner, and a failure in one never stops
+    the other. Their windows differ for a reason: the nudge is useful until the lock, a "due today"
+    bell is stale after the morning.
+- **Order.** `src/worker/cron.js` `MINUTE_JOBS` and `src/worker/index.js` `JOBS`: right after
+  `lateAlertsJob`, the nudge first, then the due job, before `cleanupJob` (and in `JOBS` before
+  `aiPmSummaryJob`). Neither is in `SLOW_JOBS`. O adds both lines first, with stub job files.
+- **Two bells at once.** A person due both gets two bells in the same minute; they show as two live
+  preview cards (three or more fold into one summary card, CONTRACT 26). Nothing to change.
+- **Off this morning** (Words) is read the same way by both jobs: the company calendar for today
+  (`attendance.loadCalendar(...).dayFor(person, today).leave?.part`) and `attendance.listWaitingLeave({
+date: today })` (**new**, LS; one query; `[]` before 022 through `guard022Read`; only requests
+  that count, Words, Leave request). A person is off this morning when either gives `full` or
+  `first_half`. PMs and untracked Admins never have leave entries or counted requests (CONTRACT
+  25; a request of someone who became a PM stops counting), so this never skips them.
+
+#### Item 1: leave requests
+
+##### L1. Who can ask (LS)
+
+- A signed-in, active person with `attendance.self` and `tracksAttendance`. Else `FORBIDDEN`
+  "Only people who check in can ask for this." (the WFH sentence).
+- There must be an approver (`pickWfhApprovers(pools, user)` not empty). Else `CONFLICT` "No one
+  else can approve your leave yet." This only happens to the only active Admin (or an HR person when
+  there is no Admin and no other HR). Today hides the link and Sick today for them (L13).
+- Requests are for the person only. Nobody asks for someone else; HR uses Mark leave for that.
+
+##### L2. The days (LS)
+
+`checkAskDays({ fromDate, toDate, part, today })`, in this order, each a `VALIDATION_FAILED` on the
+named field:
+
+1. No first day: "Pick the first day." (`fromDate`)
+2. `toDate` empty: it becomes `fromDate`.
+3. `toDate < fromDate`: "The last day can't be before the first day." (`toDate`)
+4. `fromDate < today`: "Pick today or a later day." (`fromDate`)
+5. `fromDate > today + 365 days`: "Pick a day within the next year." (`fromDate`)
+6. More than 366 days from first to last: "Ask for up to a year at a time." (`toDate`)
+7. Part not one of the four: "Pick full day, first half, second half or hours." (`part`)
+8. A half with `toDate !== fromDate`: "Half days are for one day. Pick the same first and last
+   day." (`part`) Hours with `toDate !== fromDate`: "Hours are for one day. Pick the same first
+   and last day." (`part`); the times are then checked as CONTRACT 32 H2 to H7.
+
+Then the working days of that person (`loadCalendar` for the range, the person's own working days,
+holidays, joined and left dates): only working days count; weekends and holidays are skipped. Zero:
+"No working days in these dates." (`fromDate`). Half a working day counts as 0.5. The approve path
+uses leave.js's own `checkLeaveDays` (past days allowed, one year) and `checkWorkingDays`.
+
+##### L3. Type and reason (LS)
+
+- Type is required: `casual`, `sick` or `other`. The dialog starts on Casual. Else "Pick casual,
+  sick or other."
+- Reason: optional, trimmed, blank becomes null, at most 500 characters: "Keep the reason to 500
+  characters or fewer." It is for HR and Admins only.
+
+##### L4. No overlap (LS)
+
+In one REPEATABLE READ transaction (`repo.transaction(run, { isolationLevel: 'repeatable read' })`,
+deadlocks retried 3 times):
+
+1. `findOverlappingLeave({ userId, fromDate, toDate }, trx, { forUpdate: true })` (calendarWriteRepo):
+   a clash is `CONFLICT` "You already have leave on Mon, 23 Nov." (`fromDate`; the first day of
+   the clash inside the asked range).
+2. `findOverlappingWaiting({ userId, fromDate, toDate }, trx)` (**new**, FOR UPDATE,
+   `status='waiting'`): a clash is `REQUEST_ALREADY_PENDING` "You already asked for leave on Mon, 23
+   Nov." (`fromDate`).
+3. Insert, audit `leave_request.create` (after `{ fromDate, toDate, part }`, never type or reason),
+   notify (L6). Both locking reads come before the insert, so two quick taps make one row; the
+   second answers rule 2.
+
+Overlap counts any part: a half day overlaps any request touching that date. Approved, declined and
+cancelled requests never block (an approved one is its leave entry, which rule 1 checks).
+
+##### L5. Sick today (LS)
+
+`POST /api/leave-requests/sick-today`, body `{ note? }`. The server builds `fromDate = toDate =
+company today`, `part = 'full'`, `leaveType = 'sick'`, `reason = note`. Checks, in order:
+
+1. L1.
+2. Today isn't a working day for the person: `VALIDATION_FAILED` "Today isn't a working day for
+   you."
+3. A leave entry covers today (any part): `CONFLICT` "You're already on leave today."
+4. An attendance row exists for today: `CONFLICT` "You've checked in today. To go home sick, ask
+   for the second half."
+5. Then L4 (a waiting request covering today answers "You already asked for leave on Thu, 10 Dec.").
+
+The server's date wins: a page left open over midnight sends for the new day.
+
+##### L6. Telling the approvers (LS)
+
+Inside the request's transaction, `notifications.notify` once, to `pickWfhApprovers(pools, user)`:
+type `leave_request.created`, title `${user.name} asked for leave on ${days}` (days as
+`leaveDaysText`: "Mon, 23 – Wed, 25 Nov", "Fri, 20 Nov, first half"), body `null`, link
+`/attendance#leave-requests` (`notify` has no related fields: `notifySchema` keeps only `userIds`,
+`type`, `title`, `body`, `link`; the link is the only pointer). Never the type, never the reason
+(both are health data on a lock screen; desktop push sends title and body; the person's own
+approved notice names the type, as `leave.marked` does, L11). Sick today sends the same title. No
+`queueDm`, no Slack setting, no entry in the HR morning summary.
+
+##### L7. Approve (LS)
+
+`approveLeaveRequest({ actor, id, fromDate, toDate, part, paid, leaveType, note, ip })`:
+
+1. Route permission `attendance.correct`.
+2. `checkLeaveDays` and `checkLeaveDetails` on HR's values (leaveRules.js; HR may pick past days).
+3. Read the request (no lock). Missing, an Admin's for a non-Admin, or one whose person can't ask
+   now (inactive, not tracking, or a PM; Words, Leave request): `NOT_FOUND` "That request no longer
+   exists." Own: `FORBIDDEN` "You can't handle your own
+   request." Not waiting: `REQUEST_ALREADY_HANDLED` (default message "Someone already handled this
+   request.").
+4. `checkLeavePerson({ actor, userId })` and `checkWorkingDays(person, days)` from leave.js (same
+   messages as Mark leave).
+5. `guard018Write('calendar', () => guard022Write(() => repo.transaction(…, REPEATABLE)))`:
+   - lock the request row (`FOR UPDATE`); not waiting: `REQUEST_ALREADY_HANDLED`;
+   - `checkNoOverlap` (leave.js): "Priya Sharma already has leave on Mon, 23 Nov." (`CONFLICT`);
+   - another waiting request of the same person overlapping HR's days (excluding this one):
+     `CONFLICT` "Priya also asked for leave on Wed, 25 Nov. Decide that request first.";
+   - `insertLeaveIn(trx, { actor, person, days, extra, scopes, ip, tell: false })` (**new**,
+     extracted from `createLeave`, L8): the same insert, `withDayRules`, audit `leave.create`;
+   - `UPDATE leave_requests SET status='approved', decided_by, decided_at, leave_entry_id WHERE id
+AND status='waiting'` (0 rows: `REQUEST_ALREADY_HANDLED`);
+   - audit `leave_request.approve`, entityType `leave_request`, entityId id, after
+     `{ leaveEntryId, fromDate, toDate, part }` (never type or reason);
+   - notify the person once (`leave_request.approved`, L11).
+6. After commit: `afterCalendarWrite({ scopes, since })` as createLeave.
+7. Returns `{ request, entry }` (`getLeaveEntry(entryId, { viewer: actor })`).
+
+Any failure rolls back the entry, the day rules, both audits, the status and the notice together.
+
+##### L8. Refactor of leave.js (LS)
+
+- Extract `insertLeaveIn(trx, { actor, person, days, extra, scopes, ip, tell = true })` from
+  `createLeave`: `checkNoOverlap`, insert through `withDayRules`, audit `leave.create`, and when
+  `tell` the existing `leave.marked` notice. Returns the new id. `createLeave` calls it inside its
+  own transaction; its behaviour, messages and notice don't change.
+- Approve calls `checkNoOverlap` itself before the other-request check, then
+  `insertLeaveIn(…, { tell: false })`, so the person gets one bell (`leave_request.approved`), not
+  two.
+- Export `insertLeaveIn`, `checkWorkingDays` and `checkNoOverlap` for `leaveAskDecisions.js` only
+  (internal imports, not the facade).
+- **Mark leave answers covered requests.** `createLeave` (Mark leave only, never Approve or Change
+  leave), right after `insertLeaveIn` in its own transaction, calls **new**
+  `closeCoveredWaiting(trx, { actor, userId, fromDate, toDate, part, entryId, ip })`
+  (`leaveAskClose.js`, LS): `SELECT id, from_date, to_date, part FROM leave_requests WHERE
+user_id = ? AND status = 'waiting' AND from_date >= ? AND to_date <= ? [AND part = ?] FOR
+UPDATE`, the window test of CONTRACT 32 H14 only when the new leave is a half day (a half-day
+  leave covers only a request for that same half of that day; a full-day leave covers any request
+  inside its days),
+  then `UPDATE leave_requests SET status = 'approved', decided_by, decided_at, leave_entry_id
+WHERE id IN (…) AND status = 'waiting'`, then audit `leave_request.approve` per closed row
+  (after `{ leaveEntryId, fromDate, toDate, part }`). Wrapped in `guard022Read(…, 0)`: before 022 the failed statement (errno 1146)
+  ends only that statement, never the transaction, so Mark leave works as in 1.14. No extra bell:
+  Mark leave's `leave.marked` is the answer. A waiting request that only partly overlaps the new
+  leave stays waiting; its Approve then answers the overlap `CONFLICT` and HR changes the days or
+  declines it. Approve never needs this: its "Decide that request first." check (L7) already
+  refuses any other waiting request inside HR's days, and its own request is updated by L7.
+  `leave.js` imports `closeCoveredWaiting` only (no table name in `leave.js`).
+- `leavePreview.js`: extract `previewDays({ person, fromDate, toDate, part, excludeId })` (the
+  working days, split, off days, check-ins, leave overlap). `previewLeave` keeps its person check
+  and calls it. `previewMyLeave` (L10) calls it with the viewer as person.
+- Update leave.js's file comment ("No employee requests…") to name CONTRACT 30, item 1.
+
+##### L9. Decline and cancel (LS)
+
+- `declineLeaveRequest({ actor, id, reply, ip })`: steps 1 and 3 of L7, then one transaction: lock,
+  still waiting, `status='declined'`, `decided_by`, `decided_at`, `reply` (trimmed, blank null, at
+  most 300: "Keep the reply to 300 characters or fewer."), audit `leave_request.decline` (after
+  `{ fromDate, toDate, part }`, never the reply), notify the person (`leave_request.declined`).
+- `cancelLeaveRequest({ user, id, ip })`: route `attendance.self`. Not theirs or missing:
+  `NOT_FOUND` "That request no longer exists." Not waiting: `REQUEST_ALREADY_HANDLED`. One
+  transaction: lock, `status='cancelled'`, `decided_by = user.id`, `decided_at`, audit
+  `leave_request.cancel`. Nobody is told. HR's earlier bell stays; its link lands on the card, where
+  the handled list says "They cancelled it today".
+- After approval there is no cancel. The person asks HR; HR uses Change or Remove leave.
+
+##### L10. The person's preview (LS)
+
+`GET /api/leave-requests/preview?fromDate=&toDate=&part=` (`attendance.self`, one of the 120
+calendar reads a minute). `previewMyLeave({ user, fromDate, toDate, part })` runs L1 (without the
+approver check) and every shape check of L2, 1 to 8, before any calendar read (`checkAskDays`; the
+dialog's `min` doesn't stop a typed date or a long span, and a range over 400 days would otherwise
+reach `loadCalendar` and its Mark leave words). A `VALIDATION_FAILED` from the preview shows under
+its field (`fromDate`, `toDate`, `part`) and disables Send request. Returns:
+
+```json
+{
+  "workingDays": 2,
+  "split": "14:00",
+  "offDays": [{ "date": "2026-12-12", "why": "not_working", "name": null }],
+  "checkedInToday": false,
+  "overlap": { "kind": "leave", "firstDay": "2026-12-14" }
+}
+```
+
+`overlap` is `null`, or `kind` `'leave'` (a leave entry) or `'request'` (a waiting request).
+`checkedInToday` is true only when the range covers today and the person has an attendance row
+today. It never writes and never locks. The preview gains `hours` (CONTRACT 32 API).
+
+##### L11. Telling the person (LS)
+
+| Type                     | When              | To         | Title                                                         | Body                                                                                                                                               | Link                                                                                              | Important |
+| ------------------------ | ----------------- | ---------- | ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | --------- |
+| `leave_request.created`  | A request is sent | Approvers  | `Priya Sharma asked for leave on Mon, 23 – Wed, 25 Nov`       | none                                                                                                                                               | `/attendance#leave-requests`                                                                      | yes       |
+| `leave_request.approved` | HR approves       | The person | `Leave approved for Mon, 23 – Wed, 25 Nov` (the entry's days) | `Casual, paid.` (`leaveKindText` of the entry); when HR's days or part differ from the request: `Casual, paid. The days differ from your request.` | `/today` when the entry's last day is today or later, else `/log?month=YYYY-MM` (leave.js's rule) | no        |
+| `leave_request.declined` | HR declines       | The person | `Leave declined for Mon, 23 – Wed, 25 Nov` (the asked days)   | HR's reply, or none                                                                                                                                | `/today`                                                                                          | no        |
+
+- The approved body gains "{Type}, {pay}. The hours differ from your request." (CONTRACT 32
+  H29), for example `Casual, paid. The hours differ from your request.`
+- Never HR's leave note, never the asker's reason to anyone but HR and Admins.
+- Dedupe: each notice follows one status change of one row, guarded by `WHERE status='waiting'`,
+  so it can't repeat. No dedupe key needed.
+- The bell sound follows each person's Sound setting (CONTRACT 28). `leave_request.created` chimes
+  under "Important only" like `wfh_request.created`.
+- `ALERT_GROUPS` gains `leave_request: 'calendar'` (icon as leave and WFH) (O).
+
+##### L12. The check-in reminder skip (LS)
+
+`checkinReminders.js` `duePeople`: after the existing skips (no `attendance.self`, checked in,
+already sent today), skip anyone in `waitingAskUserIds(workDate)`: the union of
+
+- people with a waiting leave request covering `workDate` with part `full` or `first_half`
+  (`listWaitingLeave`, `guard022Read`, empty before 022), and
+- people with a pending WFH request covering `workDate` (`wfh_requests.status='pending'`).
+
+Both reads run once per job run, only when at least one person is otherwise due (no cost on most
+minutes). A waiting **second-half** request doesn't skip (the person works the morning, as with
+approved second-half leave; Choices made). Declined, cancelled and approved requests never skip
+(approved leave already makes the day "on leave"; approved WFH keeps today's reminder as before).
+HR's manual Remind is unchanged: HR chooses. The HR morning and evening summaries are unchanged.
+A waiting hours request skips the reminder only while the clock is inside its hours (CONTRACT 32
+H24).
+
+##### L13. Today's lines and Sick today (LU)
+
+`loadLeaveAsk({ user, today, mine })` (`today/todayLeave.js`) returns `null` (nothing shows) when
+the person doesn't check in, lacks `attendance.self`, has no approver (L1), or 022 is missing.
+Otherwise:
+
+- `approver`: `'hr'`, `'admin'` or `'other-admin'` (Words, Approver words) from
+  `attendance.leaveApproverOf(user)` (LS): `loadRecipientPools()` (two tiny `users` reads by role,
+  the pools the WFH bell uses), `pickWfhApprovers(pools, user)`, then
+  `approverOf(user, approvers)`; `null` when the list is empty (no approver: `loadLeaveAsk`
+  answers null). Picks every role-dependent sentence on Today (`askWords(approver)`, Screens).
+- `nextDay`: the next working day after today (`nextWorkingDay`, as `todayWfh.js`). The dialog
+  opens on it.
+- `lines`: the person's requests, at most 10: every waiting one (soonest first), then approved ones
+  whose entry still exists and whose decision is under 3 days old, then declined ones under 3 days
+  old (newest first). Cancelled ones never show. An approved line is left out when its entry is
+  `mine.upcoming.leave` (same `fromDate`, `toDate` and `part`) or covers today: "Leave coming up"
+  or the day notice ("You're on leave today…") already says it, so the dates never show twice.
+- `sickToday`: true when `day.isWorkingDay && day.employed && !day.leave && !mine.row` and no
+  waiting request covers today.
+- `askedToday`: `null`, or the part of the waiting request that covers today (`'full'`,
+  `'first_half'` or `'second_half'`) when there is no attendance row (the check-in card shows its
+  muted line instead of Sick today, worded by the part, Screens). `split`:
+  `formatClockShort(day.split)` ("2:00") for the half-day words.
+
+#### Item 2: the blocked notice and Tasks to watch
+
+##### The blocked notice (T: `reportedDone.js`, `reportedDoneCopy.js`, `workStatus.js`; O: `alerts.js`)
+
+| Type                             | When                                                                                                                  | To                                                                                                                                                                                                   | Title                                                                                                                                            | Body                                                                                                                           | Link               | Important |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ | ------------------ | --------- |
+| `project_task.blocked` (**new**) | an **open** task's work status changes to `blocked` (from anything else), by the Status control or by a report submit | the creator and the project's PM (`pm_id`), each only if active and able to manage the project now; never the person who made the change; never the person behind the new status; one row per person | "Simran Kaur says a task is blocked" (`{byName} says a task is blocked`, the full name of the person behind the new status; cut to 200 by `fit`) | "Stock sync with the warehouse · acme-store. Open it to help." (`{task title} · {project name}. Open it to help.`; cut to 500) | per person (below) | no        |
+
+- **Who is behind it**: from the Status control, the setter (`effective.byName`); from a report
+  submit, the submitter (the line's author). "says a task is blocked" is true for both, a manager
+  who sets Blocked on someone's task included.
+- **Recipients**: exactly the reported-done rule (`recipientsOf`): the ids `created_by` and
+  `project.pmId`, deduplicated, minus the actor and `effective.byId`, then only people for whom
+  `projects.canManage(person, project)` is true now (active, `project.manage`, Admin or the
+  `pm_id`). A PM who set Blocked on a task they created on their own project tells nobody.
+- **Link**, per recipient (mirrors `reportedDoneLink`, tab `blocked`):
+  - the recipient is the task's person (`assignee_id`) → `/my-tasks?tab=blocked&task=88`
+  - the recipient is the creator (and not the person) → `/my-tasks?view=given&tab=blocked&task=88`
+  - anyone else (the PM who didn't create it) → `/projects/12?task=88` (the board, window open).
+    Every recipient is a PM or Admin, so all have My tasks; the board link is for a task they don't
+    find in their own views. When the task has left Blocked by the time they click, the window still
+    opens (`deepLink` opens any task by id) over the Blocked tab; closing it puts focus on the
+    selected tab (CONTRACT 29).
+- **Once per change** (DECIDED 2a): a notice only on a **transition** worked out in the same
+  transaction as the change: not `blocked` before, `blocked` after.
+  - Status control: after the same-status early return (`changed: false`, nothing written),
+    `values.status === 'blocked' && before?.status !== 'blocked'`.
+  - Report submit: the watched task is open, now `blocked`, was not `blocked` before, and the new
+    status comes from the submitter's own line (`after.source === 'report' &&
+Number(after.byId) === Number(actor.id)`), as `newlyDone`.
+  - Blocked → In progress → Blocked sends again each time (a new change). A hand Blocked followed by
+    a report line that also says Blocked sends once (the second is no transition). Done (Reported
+    done) → Blocked sends the blocked notice. Re-submitting a report whose line already said
+    Blocked sends nothing; a re-submit that only adds or moves other lines keeps that line's time
+    (CONTRACT 29 rule step 2), so it can't make an old Blocked new again.
+  - There is no time-based guard (as 1.14). The route's 60 a minute per person bounds toggling.
+- **Nothing for**: a done task; Pending, In progress or Done (Done has its own notice); Mark done,
+  Mark complete, Reopen, Undo; a reassign; drafts and to-do ticks; a 0-minute (planned) line, a line
+  whose author doesn't count (CONTRACT 29 Words, Counted line); an unlink that brings back someone
+  else's older Blocked line (the chip changes quietly); a recipient who can't manage the project
+  now; an inactive person.
+- **Toast** (the Status control): Blocked now names who was told, like Done: "Status changed to
+  Blocked." with the body "Riya Kapoor gets a notification." / "Riya Kapoor and Arvind Menon get a
+  notification." (no body when nobody was told). In progress and Pending stay without a body.
+- **Errors**: an error in the notice step from a report submit other than errno 1213 or 1205 is
+  logged (`logger.warn({ err, reportId }, 'reported-done notice failed')`, the 1.14 words, kept so
+  the log search still works) and the submit goes on; 1213 and 1205 are thrown again.
+- **Sound and desktop**: level normal; the bell chimes as the person's Sound setting says (default
+  All, CONTRACT 28). Desktop push as every type. **Nothing to Slack, email or AI.**
+
+##### The report submit hook stays as it is (T)
+
+`src/modules/reports/submit.js` already calls `projectTasks.watchReportedDone` before its lines are
+written and `projectTasks.sendReportedDone` after `recordSubmit`, inside `lineTransaction`. Both
+functions keep their names and now handle both notices with the same `before` and `after` maps (one
+linked-ids query, then CONTRACT 29's queries 2 and 3 twice, as 1.14; no extra query when no line is
+linked). `submit.js` and its test mocks don't change.
+
+##### Tasks to watch with blocked lines, on the person page (T: `openLinesRepo.js`, `employeeTasks.js`, `employee.js`)
+
+- **The read** (**new** `listOpenLines`, replacing `repo.listOpenTasks`; one read for the person
+  page and the Daily reports page, Modules): open lines of the given people (Words),
+  `r.work_date >= since` (today − 30 calendar days, `TASK_LOOKBACK_DAYS`), statuses `in_progress`
+  and `blocked`, one query, oldest `first_reported_on` first, then the latest version's day, then the
+  line id. Planned (0-minute) entries' open lines are kept (as 1.09); project-request entries show
+  the request's name (as now). The person page passes `{ userIds: [userId], since }` (no active
+  filter: a deactivated person's page still lists their lines, as now).
+- **The person page's list** (`tasksToWatch`):
+  1. Every **open blocked line**, whatever its age (DECIDED 2c), in the read's order (oldest first
+     report first). Label "Blocked", tone `red`.
+  2. Then the **in progress** lines exactly as 1.14: listed from `min(2, stuckTaskDays)` working
+     days, flagged stuck at `stuckTaskDays` (`isStuckTask`), most days first, then id; label "In
+     progress 6 days" (`daysInProgress`, the first day counted), tone `marigold` when stuck, else
+     `neutral`.
+  3. Company holidays never age a line (CONTRACT 25); leave doesn't change a line's age.
+- **No "blocked for N days"**: the time a line became Blocked isn't stored (map-tasks T32). The tag
+  says "Blocked" only.
+- **A task set Blocked by hand without a Blocked line is not listed** (Tasks to watch is about
+  report lines, DECIDED 2c). The board's Blocked filter and My tasks' Blocked tab show those.
+- A blocked line carried into a later submitted report as In progress is no longer blocked (the
+  later version counts). A line closed from the suggestions ("Done already", "Not needed") leaves
+  the list (017). A line replaced by a later submitted line with the same title or the same linked
+  task (typed again, or linked again, instead of carried), and a line whose linked task is
+  completed, leave it too (Words, Open line): Ankit's "Schema markup" Blocked on Monday, typed
+  again as Done on Tuesday, is gone on Tuesday; it never stays red for 30 days.
+- Words: subtitle "Blocked first. In progress for 5 days or more are flagged" (`stuckTaskDays`; "1
+  day" when 1); empty state title "Nothing to watch." (unchanged) with the body "Nothing is blocked,
+  and no task has been in progress for 3 working days or more." (`min(2, stuckTaskDays) + 1`).
+- Privacy: as 1.14. PMs never open an Admin's page (404); HR and employees have no person page.
+
+#### Item 3: due today and overdue
+
+##### The due bell (T: `dueReminders.js`, `dueRules.js`, `dueCopy.js`, `dueRepo.js`, job `taskDueReminders.js`; O: `alerts.js`, `notifyEach`)
+
+**When.** The **new** worker job `task-due-reminders` ticks every minute. It sends only when:
+
+- today is a company working day (`companyNow().workingDay`: the weekday rule and holidays), and
+- the company time is inside the morning window: at or after `settings.officeStart` and before
+  `officeStart + 120` minutes (`DUE_WINDOW_MINUTES`, capped at 23:59), and
+- the run key `task_due:<YYYY-MM-DD>` (company date) has no `job_runs` row (`runOnce`).
+
+So it runs once per working day, at office start (09:30 by default), the morning slot it shares
+with the nudge. A worker that was down all morning, or a deploy after 11:30, sends nothing that day
+(no afternoon "due today"). A failed run is logged and not retried (`runOnce`, as the report
+reminder); because every row is written in one transaction, a failed run leaves nothing half sent.
+
+**Who.** For each active person with at least one due-now task:
+
+1. **The page rule** (pure, `dueRules.js`):
+   - Opens Today → the **Today rule** (the rule of Today's Priority card, `repo.openForUser`): the
+     project is **Active**, and the person is a member of it (`project_members` row) or is an
+     Admin.
+   - Opens My tasks → the **Mine rule** (the rule of `/my-tasks` and the "due now" badge,
+     `mine.js mineBase` and `mineQuery`): the project is **Active or On hold**, and the person is an
+     Admin, or holds its `pm_id`, or is a member.
+   - Neither → nobody (no such role today; the rule says so for safety).
+   - Completed projects never count. Anyone tasks never count (no person).
+2. **Not Reported done**: tasks whose work status (CONTRACT 29, `workStatusMap`) is `done` are
+   dropped. Blocked, In progress and Pending ones count.
+3. **Not off this morning** (Words; Rules, The morning slot): skip the person when a leave entry
+   covering today has part `full` or `first_half`
+   (`attendance.loadCalendar(...).dayFor(person, today).leave`), or, from 022 on, a waiting leave
+   request covering today has part `full` or `first_half` (`attendance.listWaitingLeave`).
+   Second-half leave gets the bell (they work the morning). PMs and untracked Admins never have
+   leave entries (CONTRACT 25), so this never skips them.
+4. **Not before they joined**: skip a person whose `joined_on` is after today.
+5. Deactivated people never count (`users.status = 'active'` in the read).
+6. After 1 to 5, a person with no task left gets nothing.
+
+**What.** One row per person, type `project_task.due`, level normal:
+
+| Due now                  | Title                                                          | Body                                                                                               |
+| ------------------------ | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| 1 task, due today        | "Due today: Go live"                                           | "On acme-store."                                                                                   |
+| 1 task, overdue          | "Overdue: Login page"                                          | "On acme-store. It was due Mon, 7 Dec." ("Fri, 5 Dec 2025" when the due date's year isn't today's) |
+| 2 or more, all due today | "3 tasks due today"                                            | "Due today: Go live, Cart and Order emails."                                                       |
+| 2 or more, all overdue   | "2 tasks overdue"                                              | "Overdue: Login page and Stock sync."                                                              |
+| both                     | "2 tasks overdue, 1 due today" / "1 task overdue, 2 due today" | "Overdue: Login page and Stock sync. Due today: Go live."                                          |
+
+- Titles in a body use the existing `titleList` ("A", "A and B", "A, B and C", then "A, B, C and 2
+  more"), per group. Overdue titles oldest due date first, then P1 to P3, then oldest created;
+  due-today titles P1 to P3, then oldest created (the read's order).
+- Title cut to 200, body to 500 (`fit`, the projectTasks helper).
+- **Link**: Opens Today → `/today#priority-tasks` (Today's Priority tasks card, which lists every
+  task the bell counts); Opens My tasks → `/my-tasks` (Mine, All, grouped by When, so "Overdue"
+  comes first).
+- **Once a day per person** (the run key). A task that becomes due later that day, or a task added
+  after the run, gets no bell until the next working morning (Today and My tasks show it at once).
+- **Never** to Slack (the job lives in `projectTasks`, which may not import Slack: the scan test) and
+  never to AI. Desktop push as every type (titles and project names, as the other task notices).
+- The bell chimes as the person's Sound setting says (normal level: only with "All", the default).
+- The nudge may arrive in the same minute (Rules, The morning slot).
+
+##### Today's Priority tasks order (T: `priorityOrder.js`, `priorityRows.js`)
+
+DECIDED 3b, so an overdue P3 is not hidden below the six rows shown:
+
+1. **Overdue** rows (`dueDate < today`), then
+2. **Due today** rows (`dueDate === today`), then
+3. every other row,
+
+each band keeping the order `listOpenForUser` gives (P1, P2, P3, then oldest first). A row whose
+work status is `done` (Reported done) is not lifted: it stays in band 3 at its usual place (the
+person already said it is done; it waits for a manager). Rows without a due date are band 3. Anyone
+tasks are lifted like the person's own (the card shows them; the bell doesn't count them). The sort
+is stable and runs on the server in `priorityRows` over rows already read: no query. "Show 4 more
+priority tasks" works as 1.13 on the new order. `today` is the company date the card already gets.
+
+The card gains **`id="priority-tasks"`** (`tabIndex={-1}`, `scroll-margin-top:
+var(--main-padding-y)`, as the WFH card's `#wfh`), the due bell's anchor. The card shows only when
+it has rows (as now); if it has none, the link lands at the top of Today.
+
+#### Item 4: the Daily reports page
+
+##### The page address (R: `dailyReportsKeys.js`, pure)
+
+| Key       | Values                                            | Default (left out of the address) | Invalid                                                          |
+| --------- | ------------------------------------------------- | --------------------------------- | ---------------------------------------------------------------- |
+| `date`    | a real company date `YYYY-MM-DD`, not after today | today                             | today (not a real date, or a future date)                        |
+| `group`   | `person`, `project`                               | `person`                          | `person`                                                         |
+| `mine`    | `1` (on)                                          | off                               | off; also off (and dropped from links) for anyone who isn't a PM |
+| `blocked` | `1` (on)                                          | off                               | off                                                              |
+
+- Next 16: the page reads `await searchParams`; a value given twice (an array) counts by its first
+  item. Invalid values are ignored (no error page) and left out of every link the page writes.
+  Key order in links: `date`, `group`, `mine`, `blocked`. Example:
+  `/daily-reports?date=2026-12-09&group=project&blocked=1`.
+- A real date: `^\d{4}-\d{2}-\d{2}$` and `dayjs(value, 'YYYY-MM-DD', true).isValid()`
+  ("2026-02-30" is invalid). A future date is shown as today (as `attendance.resolveDate`). There is
+  no earliest date (an old date just has no reports).
+- **Previous and next** step one **calendar** day (weekends included, as Attendance) and keep
+  `group`, `mine`, `blocked`. There is no next day after today.
+- **The date picker** is a plain GET form (works without JavaScript, as `CustomRange.jsx`): a date
+  input `<Input key={date} type="date" name="date" defaultValue={date} max={today} />`
+  (`defaultValue` as `CustomRange.jsx`, never `value`, which would make a server-rendered input
+  read-only; `key` resets it on every date change, so after an arrow it shows the new date) and the
+  current `group`, `mine`, `blocked` as hidden inputs (only those that aren't defaults).
+- **Toolbar changes** (Group by, My projects, Blocked only) build the new address in the browser
+  from the current state with `dailyReportsHref` and go to the server with `router.replace(href,
+{ scroll: false })` inside one `startTransition` (**new** `ReportsUrlProvider`). The pressed state
+  uses React 19 `useOptimistic(state)`, set inside that same transition: it shows at once and gives
+  way to the server's `state` prop when the transition ends, so it never needs to be put back by
+  hand (`router.replace` returns nothing in Next 16, `use-router.md`; a failed render goes to the
+  error boundary). Every link on the page is rendered from the server's answer, so the date links
+  and the form always carry the current filters once the transition ends.
+- `AutoRefresh` (60 s, while visible; `today/AutoRefresh.jsx`) only when the date is today, as
+  `/attendance` does. `router.refresh()` uses the current address.
+
+##### What a date shows (R: `dailyReports.js`, `dailyReportsRepo.js`, `dailyReportsView.js`)
+
+- **Reports**: every submitted report whose `work_date` is the date, with its entries and lines.
+  For a PM viewer, reports of people whose **role is admin now** are left out
+  (`showsAdmins(viewer)`, `dashboard/shared.js` 41-43; an Admin viewer sees everyone). Reports of
+  people deactivated since still show (their name gets a "Deactivated" tag; the name links to their
+  page, which works for any status).
+- **Lines** keep their author's status and are never merged with the task's work status. A blank
+  title (only spaces) is never shown.
+- **Entries**: hours are shown per entry, never per line: on the person's head (By person: the
+  hours per project) or on the project's head (By project: the hours per person). A planned project
+  shows "no hours" instead of a number; its lines show like any other (they are part of the
+  submitted report, as in Report history) and count for Blocked only.
+- **Requested projects**: an entry on a project request shows as "Name (requested)" with no colour
+  and no link. Under My projects requested projects are left out (they have no PM).
+- **Line extras** (muted, under the title, one line each, in this order):
+  1. "First reported Mon, 8 Dec" when the line is In progress or Blocked and its
+     `first_reported_on` is before the date (the carried chain's start; the words never say
+     "blocked since" or "blocked for N days": no such date is stored).
+  2. "Marked done on Thu, 12 Nov" / "Marked not needed on Thu, 12 Nov" for a line the person later
+     closed from the suggestions (`dashboard/history.js` `closedNoteOf`, already exported, reused).
+- **Task link**: when `project_task_id` is set and the task still exists, the line ends with the
+  task's `PriorityTag` as a link to `/projects/{pt.project_id}?task={pt.id}`. Every `team.view`
+  holder can open every project page (`projects/[id]/projectHead.js` 25-41, access `team`), so the
+  link never leads to a page the viewer can't open.
+- **Submitted time** on the person's head: "Submitted 6:42 PM" from `first_submitted_at` (or
+  `submitted_at` when that is null), company time; when that moment's company date isn't the
+  report's date: "Submitted Wed, 10 Dec, 9:40 AM". A report with `revision > 1` also shows the
+  violet "Edited" tag (as Report history).
+- **No lines**: a submitted report whose entries have no lines shows "No tasks in this report."
+  (Report history's words) under its hours (default filters only).
+
+##### Groups and order (R: `dailyReportsView.js`)
+
+- **By person** (default): one group per submitted report, people A to Z by name
+  (`localeCompare(b, 'en', { sensitivity: 'base' })`), then by user id. Inside: the hours per entry
+  in the report's own order (`sort_order`, `id`); then the lines sorted **Blocked, In progress,
+  Done** (rank 0, 1, 2), then the report's order (entry, then line). Each line shows its project.
+- **By project**: one group per project with at least one entry that day (minutes > 0 or a line),
+  projects A to Z by name, then requested projects A to Z. Inside: the hours per person, people A
+  to Z; then the lines sorted Blocked, In progress, Done, then person A to Z, then the report's
+  order. Each line shows its person.
+- Empty groups (after filters) are left out.
+
+##### Filters (R)
+
+- **My projects** (PMs only; off by default): keeps entries whose project's `pm_id` is the viewer
+  now; requested projects are left out. By person: a person shows when they have at least one such
+  entry; their hours list shows only those entries; their head still shows the day's total
+  (`total_minutes`). By project: only those projects.
+- **Blocked only** (off by default): keeps blocked lines only; a group shows only when it keeps at
+  least one. Hours lists stay as they are.
+- Both filters also apply to **Tasks to watch (team)**. **Not in yet is never filtered** (people
+  aren't tied to one project).
+- The pill reads "Blocked only (3)": the number of blocked lines of the date's reports after My
+  projects (before Blocked only), so the viewer knows what the switch will show.
+
+##### Not in yet (R)
+
+People come from `repo.listTrackedPeopleDay(date, { withAdmins: showsAdmins(viewer) })` (the Team
+board's read: active now, tracking attendance now, joined by the date or checked in on it). A
+person is **in the list** when they **checked in on the date** (`attendanceId` set) and their report
+for it isn't submitted (none, or a draft). People who didn't check in are never listed (not
+expected to report; the Team board shows them as Not checked in or Off today).
+
+| Date                                                                                 | Tag                                                                 |
+| ------------------------------------------------------------------------------------ | ------------------------------------------------------------------- |
+| today, before the report time (`settings.reportReminderAt`, `reportDue(ctx).before`) | "Draft" (neutral) when a draft exists, else "Due 6:30 PM" (neutral) |
+| today, from the report time                                                          | "Missing" (red), a draft too                                        |
+| a past date                                                                          | "Missing" (red), a draft too                                        |
+
+- So the red "Missing" appears at exactly the moment the Team board's Missing filter counts the
+  person (`teamBoard.js` 46-51), and the list is useful all day.
+- Order: A to Z by name. No cap (at most the tracked team). Each row links the name to
+  `/team/{id}`.
+- People deactivated since a past date, or whose tracking was switched off, drop out of a past
+  date's list (the read uses their status now); their submitted reports still show.
+
+##### Tasks to watch across the team (R: `watchLines.js`; the read is T's `listOpenLines`)
+
+- Shown **only when the date is today** (it is "now": a later carry or close already changed it);
+  on any other date the card isn't drawn and its read doesn't run.
+- **Rows**: every open line (Words) of an **active** person, whose latest version's report day is
+  within the last 30 calendar days (`TASK_LOOKBACK_DAYS`, as the person page), Admins' lines left
+  out for a PM. One call: `listOpenLines({ userIds: null, since: addDays(today,
+-TASK_LOOKBACK_DAYS), withAdmins: showsAdmins(viewer), activeOnly: true, inProgressBy:
+addDays(today, -stuckTaskDays), limit: 501 })`.
+- **Kept** (pure, `watchList`, through T's `watchLine`): every open blocked line; an in-progress
+  line only when it is stuck (`watchLine(...).stuck`, that is `isStuckTask(first, today,
+workingDays, stuckTaskDays, holidays)`). Holidays from `holidaysSince(rows, today)` (one query).
+  Then My projects (`projectPmId === viewer.id`) and Blocked only, as above.
+- **Order**: blocked lines first, then the stuck in-progress lines; inside each band oldest first:
+  `first_reported_on` ascending, then the latest version's day, then line id (the read's order).
+  Owner's orchestrator edit (10 Dec): same "blocked first" order as the person page.
+- **Tag**: blocked → red "Blocked"; in progress → marigold `In progress ${days} ${plural(days,
+'day')}` with `days = daysInProgress(first, today, workingDays, holidays)` (the first day counted,
+  so a line stuck at the 5-day setting reads "In progress 6 days", exactly as the person page).
+  Both come from `watchLine` (`label`, `tone`), so the two cards can't drift.
+- **Meta line**: `Reported Tue, 9 Dec` when the first and the latest day are the same, else
+  `Reported Mon, 1 Dec to Tue, 9 Dec` (the "X to Y" form of the project page's `TasksCard`).
+- **Links**: the title links to the task (`/projects/{projectId}?task={projectTaskId}`) when the
+  line has a task link, else to the person's page (`/team/{userId}`). The person's name links to
+  their page too, except when the title already does (no two links to one place in a row).
+
+#### Item 5: the missed report
+
+##### The missed report rule (N: `missedReportRule.js`, pure)
+
+For a person at a moment `now` on the company date `today`:
+
+1. The person is **active**, **tracks attendance** and has **`report.self`** (so never a PM, never
+   the untracked CEO). Else: nothing.
+2. The day looked at is **yesterday** (`addDays(today, -1)`). Why only yesterday: the lock is at
+   most one **calendar** day after the report's date (`locksAtFor`: `same_day_*` or `next_day_*`),
+   so a report of any earlier day has already locked before today starts. "Monday looks at Friday"
+   (DECIDED 5a) therefore never fires with the lock setting as it works: Friday's report locks
+   Saturday at 12:00 (map-tasks T1). The lock rule stays as it is (Choices made, Risks).
+3. Yesterday must be a **working day for the person**: a company working day (weekday in
+   `working_days`, not a holiday: `PersonDay.isWorkingDay`), the person employed then
+   (`PersonDay.employed`), and **not full-day leave** (`PersonDay.leave?.part === 'full'`). A half
+   day counts as a working day. Weekend or holiday work is never nudged (the 18:30 reminder doesn't
+   run on those days either).
+4. The person **checked in** yesterday (an `attendance` row for yesterday).
+5. Yesterday's report is **not submitted** (no row, or `draft`).
+6. It can **still be submitted**: `now` is before the setting's lock for yesterday
+   (`locksAtFor(yesterday, settings.reportLock, tz)`), **and**, when a row exists, `isEditable(row,
+now)` (`reports/view.js` 50-54: before its stored `locks_at`, or before `unlocked_until`).
+7. Answer `{ date: yesterday, locksAt }` where `locksAt` = the row's `locks_at` when `now` is before
+   it, else its `unlocked_until`; without a row, the setting's lock.
+
+Everything is company time (`settings.timezone`); `now` comes from `@/lib/time` (`setNowForTests`
+in tests).
+
+##### The Today strip (N: `missedReport.js` `missedReportFor`, `today/MissedReportStrip.jsx`; O wires it into Today)
+
+- Today shows the strip while the rule holds, read on every render (the page refreshes every
+  minute). It goes as soon as the report is submitted, or at the lock.
+- It shows on any day the person opens Today, a day off or a leave day included (Saturday morning
+  shows Friday's report until Saturday 12:00 under the default lock).
+- Text: `Your report for ${day} isn't in. It locks at ${time}.` When the lock's company date isn't
+  today (an approved edit that runs to another day): `… It locks at ${time} on ${dayShort}.`
+  The same words for a draft (a draft isn't in).
+- Button "Write it now" opens `/report?date=YYYY-MM-DD` (the report page creates the draft while
+  the day is open, `drafts.js` `openForDate`).
+- Cheap: no query at all unless the person has `report.self` and tracks, yesterday is a company
+  working day (`attendance.companyDay`, cached 30 s) and `now` is before the setting's lock; then
+  two point reads in parallel (yesterday's attendance row and report row, both by their unique
+  `(user_id, work_date)` key). From the lock on (12:00 by default) nothing is read.
+- The person's leave yesterday comes from the calendar `todayData.js` already loads for the week;
+  its range starts at yesterday when yesterday is before the week's Monday (Mondays), so no new
+  query.
+
+##### The morning bell and DM (N: `missedReport.js` `sendMissedReportNudges`, job `missing-report-nudge`)
+
+- **When**: a **new** worker job `missing-report-nudge`, checked every minute, claims its day
+  through `runOnce('missing-report-nudge', 'report_missing:<today>', …)` only when **all** hold:
+  today is a company working day (`companyNow().workingDay`); the company time is at or after
+  `settings.officeStart`; `now` is before the setting's lock for yesterday; yesterday is a company
+  working day (`attendance.companyDay(yesterday).isWorkingDay`). Outside that window the tick
+  returns `null` **without** a `job_runs` insert. So: once a day; a worker that was down until
+  10:40 still sends at 10:40 if the report is still open; deploying at 15:00 sends nothing
+  (locked); a Monday sends nothing (yesterday was Sunday); with `office_start` after the lock
+  (13:00 and `next_day_12:00`) or a `same_day_*` lock it never sends.
+- **Who**: everyone for whom the rule (1 to 7) holds at send time, **and** who is not **off this
+  morning** (Words; Rules, The morning slot: approved leave today with part `full` or
+  `first_half`, or a waiting request today with part `full` or `first_half`). The strip still shows
+  if they open Today.
+- **What**: one bell row each (Notifications), all in one statement through
+  `notifications.notifyEach(items, trx)` (O). Then the Slack DMs in one statement through **new**
+  `slack.queueDms(dms, { settingKey: 'slackRemind' }, trx)` (N; each item `{ slackUserId, text,
+relatedType: 'report_missing', relatedId: person.id }`): nothing when Slack or the switch is off;
+  a person with no Slack user ID is skipped (their bell still arrives). All in **one** transaction:
+  either everyone is told or, on an error, no one (`runOnce` records the failure; it is not
+  retried, as every daily job).
+- **Once**: the `runOnce` key is per company date. Nothing else is stored; the strip on Today needs
+  no notice.
+- The 18:30 `report.reminder` is unchanged.
+
+#### Nothing to Slack or AI (all builders)
+
+- **Leave requests** (LS's `leaveAskPrivacy.test.js` checks each sentence of this bullet):
+  - No leave-request file imports `@/modules/slack`, `queueDm` or `@/modules/ai*`.
+  - The strings `leave_requests` and `leaveRequests` (case as written) appear under `src/` only in
+    `src/modules/attendance/{leaveAsk*,migration022}.js`, `src/app/api/leave-requests/**` and the
+    Today and Attendance leave files (LU's list in Files and owners). Outside `src/` they appear
+    only in `db/migrations/022_leave_requests.js`, `db/demo/*`, tests, the workflow and the README.
+  - The pattern `/leave_?[Rr]equest|LeaveRequest|leaveAsk|listWaitingLeave|waitingAskUserIds|countWaitingLeave|leaveApproverOf/`
+    matches no file under `src/modules/ai*`, `src/modules/slack` or `src/worker/jobs`, no
+    `src/modules/attendance/hrSummary*.js`, no file under `src/` that imports `@/modules/slack` or
+    `@/modules/ai*`, and no attendance file that imports `./reminders` or `./reminderMessages`
+    (at `4d78ca2`: `checkinReminders`, `corrections`, `decisions`, `hrSummary`, `hrSummaryText`,
+    `reminderExports`, `reminderMessages`, `reminders`, `wfh`, `wfhDecisions`). So a waiting request
+    can't reach the HR summaries' Slack DMs, a copy of the WFH flow's Slack DM, or the AI, even
+    through the facade.
+  - Two exceptions, each by file name: `attendance/checkinReminders.js` may contain
+    `waitingAskUserIds` and its import path `./leaveAskReads` (ids only); `reports/missedReport.js`
+    may contain `listWaitingLeave` (`{ userId, part }` only). The test removes exactly those words
+    from those two files before matching. (`projectTasks/dueReminders.js` also calls
+    `listWaitingLeave`; it imports no Slack, and the projectTasks scan already keeps Slack out.)
+- No `@/modules/slack` import in the new task files (`dueReminders.js`, `dueRules.js`, `dueCopy.js`,
+  `dueRepo.js` sit under `src/modules/projectTasks`, which the scan already covers; the test lists
+  them by name).
+- `aiAsk` and `aiSummaries` never read the new types: the scan adds
+  `/project_task\.(?:blocked|due)|dueReminders|sendDueReminders/` to the patterns it checks those
+  folders for. (The PM summary's existing reading of Blocked report lines is unchanged.)
+- The Daily reports page and its module files import nothing from `@/modules/slack` or
+  `@/modules/ai*`; the new `reports` files import no `@/modules/ai*`.
+- The only Slack text in 1.15 is the nudge DM: the date and a link, never report content or the
+  lock time.
+
+### Notifications
+
+Every new type of 1.15. Recipients are always people who can see the thing; the bell sound follows
+each person's Sound setting (CONTRACT 28: "All" by default chimes for every type; "Important only"
+chimes for the important ones). Desktop push as every type (title and body).
+
+| Type                       | Level     | Group    | When                                                                                                        | To                                                                                                                                               | Title                                                                                                                   | Body                                                                                                                                                                  | Link                                                                                                                                       |
+| -------------------------- | --------- | -------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `leave_request.created`    | important | calendar | a leave request or Sick today is sent (L6)                                                                  | the approvers (`pickWfhApprovers`, as `wfh_request.created`)                                                                                     | `Priya Sharma asked for leave on Mon, 23 – Wed, 25 Nov` (`Fri, 20 Nov, first half` for a half)                          | none (never the type or reason)                                                                                                                                       | `/attendance#leave-requests`                                                                                                               |
+| `leave_request.approved`   | normal    | calendar | HR approves (L7)                                                                                            | the person                                                                                                                                       | `Leave approved for Mon, 23 – Wed, 25 Nov` (the entry's days)                                                           | `Casual, paid.`; `Casual, paid. The days differ from your request.` when HR changed the days or part                                                                  | `/today` when the entry's last day is today or later, else `/log?month=YYYY-MM`                                                            |
+| `leave_request.declined`   | normal    | calendar | HR declines (L9)                                                                                            | the person                                                                                                                                       | `Leave declined for Mon, 23 – Wed, 25 Nov` (the asked days)                                                             | HR's reply, or none                                                                                                                                                   | `/today`                                                                                                                                   |
+| `project_task.blocked`     | normal    | task     | an open task's work status becomes Blocked (Rules, The blocked notice)                                      | the creator and the project's PM, if they can manage the project now; never the actor or the person behind the status                            | `Simran Kaur says a task is blocked`                                                                                    | `Stock sync with the warehouse · acme-store. Open it to help.`                                                                                                        | the person `/my-tasks?tab=blocked&task=88`; the creator `/my-tasks?view=given&tab=blocked&task=88`; another manager `/projects/12?task=88` |
+| `project_task.due`         | normal    | task     | once a working morning at office start (Rules, The due bell)                                                | each active person with due-now tasks, not off this morning                                                                                      | `Due today: Go live` / `Overdue: Login page` / `3 tasks due today` / `2 tasks overdue` / `2 tasks overdue, 1 due today` | `On acme-store.` / `On acme-store. It was due Mon, 7 Dec.` / `Due today: Go live, Cart and Order emails.` / `Overdue: Login page and Stock sync. Due today: Go live.` | `/today#priority-tasks` (Opens Today) or `/my-tasks` (Opens My tasks)                                                                      |
+| `report.missing_yesterday` | important | report   | once a working morning, from office start while yesterday's report is open (Rules, The morning bell and DM) | each person the missed report rule holds for (never PMs, never anyone without `report.self`, never the inactive, never someone off this morning) | `Your report for Tue, 9 Dec isn't in. It locks at 12:00 PM.` (the strip's words; under 200)                             | none                                                                                                                                                                  | `/report?date=2026-12-09`                                                                                                                  |
+
+- **`ALERT_TYPES` after 1.15: 52 types, 21 important, 31 normal** (1.14: 46, 19, 27). Important
+  gains `leave_request.created` (after `wfh_request.created`) and `report.missing_yesterday` (after
+  `report.reminder`). Normal gains `leave_request.approved`, `leave_request.declined` (after
+  `wfh_request.declined`) and `project_task.blocked`, `project_task.due` (after
+  `project_task.reported_done`). The file comment names "CONTRACT 30 leave_request.*,
+  project_task.blocked, project_task.due, report.missing_yesterday". O owns `alerts.js` and its
+  test.
+- **`ALERT_GROUPS`** gains `leave_request: 'calendar'` (the calendar icon, as leave and WFH). The
+  others take their group from existing prefixes (`project_task` → task, `report` → report).
+- **Slack DM** (only for `report.missing_yesterday`, only when `slack_enabled` and `slack_remind`
+  are on and the person has a Slack user ID): `Your report for Tue, 9 Dec isn't in yet.
+<https://{app origin}/report?date=2026-12-09|Write it now>` (`env.appOrigin`). Only the date and
+  the link: a DM can be retried for up to 24 hours (`slack/outbox.js` `DM_EXPIRES_HOURS`), so it
+  never states the lock time. No other new type ever goes to Slack, email or AI.
+- **Why a new type for the missed report** instead of `report.reminder`: one type keeps one meaning
+  and one link (the 18:30 reminder links `/report`, this one `/report?date=`), and tests can tell
+  them apart. Level important like `report.reminder`, so "Important only" chimes too.
+- **Why `leave_request.approved`** instead of `leave.marked`: one bell, worded as the answer to the
+  person's own request; approval calls `insertLeaveIn(…, { tell: false })` so `leave.marked` is not
+  also sent (L8).
+- **Dedupe**: leave notices follow one status change of one row (`WHERE status='waiting'`); the
+  blocked notice is a transition in the same transaction as the change; the due bell and the nudge
+  are once per company date (`runOnce`).
+- **The source scan** (CONTRACT 26) flags every quoted `x.y` string on a line that has `type:` or
+  `TYPE =`. Audit action strings (`leave_request.approve` and the rest) stay off such lines.
+- The push job drops rows older than 60 minutes, so a late desktop push of the nudge never pops up
+  after the lock.
+
+### Screens
+
+#### Today, all together (`/today`; O wires the page, LU, N and T own the pieces)
+
+Top to bottom, after 1.15:
+
+1. `TopBar` (unchanged).
+2. **Notices slot**: `TodayDayNotice` (holiday or leave), then the **missed-report strip** (N),
+   then the "Still working?" card when it applies. (The strip and "Still working?" never show
+   together in practice: the strip is gone by the lock, "Still working?" comes after office hours.)
+3. "Your day" row: `CheckInCard` (with the Sick today line or the asked-today line, LU) or
+   `YourDayCard`; `WeekCard`.
+4. `TimerCard`; the urgent and to-do row (unchanged).
+5. `PriorityCard` (T): overdue first, then due today, then the rest; `id="priority-tasks"`.
+6. `ReportStrip` (unchanged).
+7. The `.help` box: `MissingCheckoutPrompt`, `CorrectionLinks`, `WfhLinks`, then **`LeaveLinks`**
+   (LU), then the "Next holiday" and "Leave coming up" lines.
+
+`page.module.css` isn't touched (it is near its cap): each new piece brings its own CSS module.
+`todayData.js` gains three things (O, complete): the week calendar read starts at `min(week.from,
+addDays(today, -1))`; `safe(loadLeaveAsk({ user, today, mine }), null)` joins `loadToday`'s card
+`Promise.all`; `safe(reports.missedReportFor({ user, today, day: calendar.dayFor(user,
+addDays(today, -1)) }), null)` joins the second `Promise.all`. The answer gains `leaveAsk` and
+`missedReport` (each null when nothing). `page.js` gains (O, complete): `{data.missedReport ?
+<MissedReportStrip missed={data.missedReport} /> : null}` after `<TodayDayNotice …/>`;
+`leaveAsk={data.leaveAsk}` on `CheckInCard`; `{data.leaveAsk ? <LeaveLinks {...data.leaveAsk} /> :
+null}` right after the `WfhLinks` line, with its own condition (never tied to `wfhLinks`: HR has no
+WFH link but has this one).
+
+#### Today: the missed-report strip (`today { missed: 'open' | 'draft' | 'other-day' }`; N: `today/MissedReportStrip.jsx`)
+
+- **Place**: the notices slot, after `TodayDayNotice`, before the "Still working?" card.
+- **Look**: `Card padding="compact" role="status"` with its own module (`--card-pad: 14px 20px`;
+  flex row, 12 px gap, `align-items: center`): lucide `FileClock` 18 px in `--marigold-text`
+  (`aria-hidden`); the text (14 px / 20 px `--ink`); at the right a `Button variant="marigold"
+size="small"` "Write it now" (`href` the report link) with a visually hidden ": your report for
+  Tue, 9 Dec" after the visible words (the name keeps the visible words first).
+- **Words**: "Your report for Tue, 9 Dec isn't in. It locks at 12:00 PM."; when the lock is on
+  another day: "Your report for Tue, 9 Dec isn't in. It locks at 6:00 PM on Thu, 11 Dec.".
+- **Phone (under 640 px)**: a column: icon and text on one row, the button full width (44 px)
+  under them.
+- `MissedReportStrip.module.css` (N), tokens only.
+
+#### Today: the check-in card (`today { checkin: 'sick' | 'asked' }`; LU: `CheckInCard.jsx`, `SickToday.jsx`)
+
+`CheckInCard` gets one prop, `leaveAsk` (or null). Under the check-in form (note and Check in), one
+muted line, left aligned, 14 px, `margin-top: 12px`:
+
+- `leaveAsk.sickToday`: `Not feeling well? [Sick today]` (text button, `SickToday.jsx`).
+- `leaveAsk.askedToday` (a `<p id="leave-asked-today" tabIndex={-1}>`, no button), worded by the
+  part (as `TodayDayNotice` words approved halves, `todayDay.js` 51-56; `split` "2:00"):
+  - `'full'`: `You asked for leave today. Check in only if you're working.`
+  - `'first_half'`: `You asked for the first half of today off, until 2:00. Check in when you start.`
+  - `'second_half'`: `You asked for the second half of today off, from 2:00. Check in for the morning.`
+- Otherwise nothing.
+
+**Outside the form.** `<SickToday>` and the asked-today line render after `</form>`, inside the
+`Card`, where `WfhRequestDialog` already sits (`CheckInCard.jsx` 155-260), never inside
+`<form onSubmit={checkIn}>`. Reason: `Dialog` portals to `document.body`, but React events follow
+the React tree, so a submit in the Sick today dialog would bubble to `checkIn()` and check the
+person in at the same moment. `SickToday`'s submit handler also calls `event.preventDefault()` and
+`event.stopPropagation()`.
+
+Checking in on a waiting day stays allowed and asks nothing more. HR sees the check-in in the
+approve preview ("Priya checked in on Thu, 10 Dec. The check-in stays.") and decides.
+
+Phone 390 (the card's column layout below 640 px): the line sits under the full-width Check in
+button. The 44 px target is real CSS, not the Button's (its `.text` variant is `height: auto;
+padding: 0`, about 19 px): `SickToday.module.css` has `@media (max-width: 640px), (pointer: coarse)
+{ .line { min-height: 44px; align-items: center; } .hit { min-height: 44px; display: inline-flex;
+align-items: center; } }`, `.line` on the line's `<p>` and `className={styles.hit}` on the text
+Button.
+
+#### Today: the help lines (`today { lines: 'mixed' }`; LU: `LeaveLinks.jsx`)
+
+Place: in the `.help` box, right after `WfhLinks` and before the "coming up" lines. Its own
+condition (`data.leaveAsk`).
+
+1. `Taking leave? [Ask HR]`: `.helpText` line, muted text, text button `size="small"`,
+   `id="leave-ask-button"`, `aria-label="Ask HR for leave"` (WfhLinks' button above is also named
+   "Ask HR"; the label starts with the visible words). By approver (L13): `'admin'` `Taking leave?
+[Ask an Admin]` (`Ask an Admin for leave`); `'other-admin'` `Taking leave? [Ask another Admin]`
+   (`Ask another Admin for leave`).
+2. One line per request (L13), each a `.helpText` line:
+   - waiting: `Waiting for HR: Leave on Mon, 23 – Wed, 25 Nov.` then `[Cancel]` with
+     `aria-label="Cancel your leave request for Mon, 23 – Wed, 25 Nov"`. `'admin'`: `Waiting for an
+Admin: Leave on …`; `'other-admin'`: `Waiting for another Admin: Leave on …`.
+   - approved: `Leave approved for Mon, 23 – Wed, 25 Nov.` (the entry's days and part; no button);
+     left out when "Leave coming up" or the day notice already shows those days (L13).
+   - declined: `Leave declined for Mon, 23 Nov.` and, with a reply, ` Neha Gupta said: “We need you
+on the release day.”` (the decider's full name; curly quotes; the reply as written).
+   - half days end with `, first half` or `, second half` before the full stop.
+3. After a cancel or a send the page refreshes. If the focus fell to the body, it goes to
+   `#leave-ask-button` (the WfhLinks pattern).
+
+Phone 390: lines wrap (`flex-wrap`, `overflow-wrap: anywhere` for long replies). The 44 px target is
+real CSS in `LeaveLinks.module.css` (the Button's `.text` variant has none): `@media (max-width:
+640px), (pointer: coarse) { .line { min-height: 44px; align-items: center; } .hit { min-height:
+44px; display: inline-flex; align-items: center; } }`, `.line` on each line's `<p>` and
+`className={styles.hit}` on Ask and each Cancel. The prototype shows it at 390 px.
+
+#### Today: Ask for leave dialog (`today { step: 'ask' | 'ask-blocked' }`; LU: `LeaveAskDialog.jsx`)
+
+Dialog width 520, `onSubmit` form.
+
+- Title: `Ask for leave`
+- Description: `HR approves or declines it. You get a notification either way.` `'admin'`: `An
+Admin approves or declines it. You get a notification either way.` `'other-admin'`: `Another
+Admin approves or declines it. You get a notification either way.`
+- Fields, in order (LeaveFields' layout and `.row` grid, without Person, Pay and Note):
+  1. `First day` (date input, `min` = today from the page, starts on `nextDay`)
+  2. `Last day` (date input, `min` = First day; follows First day until picked, `withFromDate` /
+     `withToDate` from `attendance/leaveForm.js`)
+  3. `Part of the day` Segmented: `Full day`, `First half`, `Second half`; the halves are disabled
+     while the days differ; help from `partHelp` ("Half days are for one day." or "First half:
+     until 2:00. Second half: from 2:00.").
+  4. `Type` Select: `Casual`, `Sick`, `Other` (LEAVE_TYPE_LABELS), starts on Casual.
+  5. `Reason (optional)` Textarea, 3 rows, `maxLength` 500, help `Only HR and Admins see this.`
+     (`'other-admin'`: `Only other Admins see this.`: HR never sees an Admin's request)
+- Preview box (`role="status"`, LeaveFields' PreviewBox look), lines from `selfPreviewLines`:
+  - waiting for the answer: `Counting working days…` (muted)
+  - main: `1 working day.`, `Half a working day.` or `2 working days: Mon, 23 – Wed, 25 Nov.`
+  - off days (muted, at most 3): `Sat, 12 Dec isn't a working day and isn't counted.`, `Fri, 25 Dec
+is a holiday (Christmas) and isn't counted.`, then `and 2 more days off`
+  - checked in today and the part isn't second half (marigold): a one-day range `You checked in
+today. To go home early, ask for the second half.`; a longer range that starts today (halves
+    are off there) `You checked in today. To go home early today, ask for today's second half on
+its own, then the other days.`
+  - overlap (red, blocks): `You already have leave on Mon, 14 Dec.` or `You already asked for
+leave on Mon, 14 Dec.`
+  - zero (red, blocks): `No working days in these dates.`
+  - preview error (muted): `Couldn't check these dates. Sending checks them again.`
+  - a `VALIDATION_FAILED` from the preview (L10, for example a two-year span: `Ask for up to a
+year at a time.`) shows under its field (`fromDate`, `toDate`, `part`), not in the box, and
+    blocks Send.
+- Footer: `Cancel` (secondary) and `Send request` (primary, disabled while blocked or sending).
+- Success: toast `Request sent to HR`, body `You'll get a notification when they decide.`
+  (`'admin'` and `'other-admin'`: title `Request sent`). The dialog closes, the page refreshes, the
+  new waiting line fades in.
+- Errors: a field the API names shows under that field (`fromDate`, `toDate`, `part`, `leaveType`,
+  `reason`); anything else in the dialog's `.formError` (`role="alert"`). `REQUEST_ALREADY_PENDING`
+  and the overlap `CONFLICT` show under First day.
+- Focus: First day on open; Esc and Cancel close and return focus to the Ask button
+  (`#leave-ask-button`).
+
+Phone 390: the Dialog's phone layout (a bottom sheet at 520 px and below, §24); the two dates share
+a row (`minmax(150px, 1fr)`), the rest one column. Buttons full width, 44 px tall.
+
+#### Today: Cancel this request? (`today { step: 'ask-cancel' }`; LU: `LeaveAskCancelDialog.jsx`)
+
+Tone danger, width 420.
+
+- Title: `Cancel this request?`
+- Description: `You asked for leave on Mon, 23 – Wed, 25 Nov. HR won't need to decide on it.`
+  (`'admin'` and `'other-admin'`: `… No one will need to decide on it.`)
+- Footer: `Keep it` (secondary, autofocus) and `Cancel request` (danger).
+- Success: toast `Request cancelled`. Stale (`REQUEST_ALREADY_HANDLED`, `CONFLICT`, 404): toast the
+  server's sentence, close, refresh (the line then shows the decision).
+
+#### Today: Sick today dialog (`today { step: 'sick-confirm' }`; LU: `SickToday.jsx`)
+
+Button and dialog, Dialog width 420.
+
+- Title: `Sick today?`
+- Description: `HR will be told.` (`'admin'`: `An Admin will be told.`; `'other-admin'`: `Another
+Admin will be told.`)
+- Field: `Note (optional)`, Textarea 3 rows, `maxLength` 500, help `Only HR and Admins see this.`
+  (`'other-admin'`: `Only other Admins see this.`)
+- Footer: `Not now` (secondary) and `Tell HR` (primary, `data-autofocus`; `'admin'` and
+  `'other-admin'`: `Send`).
+- Success: toast `HR has been told` (`'admin'` and `'other-admin'`: `Request sent`), body `Get well
+soon. You'll get a notification when they decide.` Then refresh. If focus fell (the Sick today
+  button is gone), it goes to the check-in card's asked-today line `#leave-asked-today`, which now
+  sits where the button was (never `#leave-ask-button` at the bottom of Today, which would scroll
+  the page away from the card).
+- Errors: the server's sentence in `.formError` (`role="alert"`); `note` errors under the field.
+- Focus: the `Tell HR` (`Send`) button on open (`data-autofocus`, `useModal`'s rule), so a phone
+  keyboard doesn't open over the bottom sheet's button; Shift+Tab reaches the note. Not now and Esc
+  return focus to the Sick today button.
+- The dialog's form submit calls `event.preventDefault()` and `event.stopPropagation()`, and the
+  component renders outside the check-in form (Screens, the check-in card).
+
+#### Today: the Priority tasks card (`today { priority: 'due-first' }`; T: `priorityRows.js`, **new** `priorityOrder.js`, `PriorityCard.jsx`, `PriorityCard.module.css`)
+
+- Same columns, words, sizes and stacking as 1.14 (`stackBelow={1280}`). Only the row order
+  changes (Rules) and the card gets `id="priority-tasks"` and `tabIndex={-1}`.
+- `PriorityCard.module.css`: `.priority { scroll-margin-top: var(--main-padding-y); }` (one rule
+  added to the existing `.priority` block). No focus ring change: the card is focused only by a
+  fragment jump, never by Tab.
+- Example (Simran, company today Thu, 10 Dec): "Fix the cart total" P3, due Tue, 8 Dec ("2 days
+  late", red) first; "Product page copy" P2, due today ("Due today", marigold) second; then "Go
+  live" P1 (due later), and the rest P1 first.
+- Comments that say "P1 first" (`priorityRows.js` 12 to 14, `PriorityCard.jsx` 3 and 217) say
+  "overdue first, then due today, then P1 first".
+
+#### Attendance: Leave requests card (`attendance { role: 'hr' | 'admin' }`; LU: `LeaveRequestsCard.jsx`)
+
+Only for `attendance.correct`, right under the Work from home requests card, full width, before the
+grid. Left out when it has no waiting and no handled requests (as WFH's). A server component, the
+WFH card's CSS module plus `LeaveRequestsCard.module.css` for its own lines.
+
+- Card: `<section id="leave-requests" tabIndex={-1} aria-labelledby=…>`, title `Leave requests`,
+  Badge `2 waiting` when above 0 (`countWaitingLeave`: never the viewer's own, as WFH). Only
+  requests that count show as waiting (Words, Leave request: a person who became a PM, stopped
+  tracking or was deactivated is left out).
+- Nothing waiting but handled rows to show: the WFH card's `.empty` line, `No requests waiting.
+People ask from their Today page.` (no Badge).
+- Waiting tiles (the WFH tile grid, oldest sent first within soonest first day):
+  1. Avatar 30, name, and on the right a Tag: blue `Today` when it covers today, neutral `Past` when
+     its last day is before today, else none.
+  2. Days (15 px, 600): `Mon, 23 – Wed, 25 Nov` or `Fri, 20 Nov, first half`.
+  3. Kind (muted 13 px): `Sick leave`, `Casual leave` or `Other leave`.
+  4. Reason, 3 lines then `Show all` (the `WfhReason` component, reused as is). None when empty.
+  5. Sent: `Sent today at 10:12` (`sentLabel` from `wfhCard.js`).
+  6. Own request: `ownRequestNote(viewer)` from `wfhCard.js` (`Your own request. Another Admin
+decides.` for an Admin, else `Your own request. Another HR person or an Admin decides.`), with
+     no buttons; else `[Decline] [Approve]` in the `.buttons` grid. aria-labels: `Decline leave for Priya
+Sharma, Mon, 23 – Wed, 25 Nov` and `Approve leave for Priya Sharma, Mon, 23 – Wed, 25 Nov`.
+- `Handled in the last 7 days` (rows as WFH's, StatusCell pill `Approved`, `Declined` or
+  `Cancelled`), line:
+  - `Approved by Neha Gupta today` / `Approved by you yesterday`
+  - `Declined by Neha Gupta today: We need you on the release day.` (no quotes, as WFH's
+    `handledLine` right above it; no colon part without a reply)
+  - `They cancelled it today`
+- `{n} more after these.` when the list was cut at 30.
+- Foot (muted): `Approving marks the leave, as Mark leave does.`
+
+Phone 390: one tile per row; `.buttons` stay two columns, each at least 44 px tall (`min-height:
+44px` below 640 px in `LeaveRequestsCard.module.css`).
+
+#### Attendance: Approve (Leave dialog, approve mode) (`attendance { step: 'approve' }`; LU: `LeaveDialog.jsx`, `LeaveFields.jsx`, `leaveForm.js`)
+
+`LeaveDialog` gains a `request` prop: `{ id, user: { id, name }, fromDate, toDate, part, leaveType,
+reason } | null`. With it:
+
+- Title: `Approve leave`. Description: `Priya Sharma asked for this. Change the days or the type if
+needed, and pick paid or unpaid.`
+- `Their reason` box (the WFH Decline dialog's `.asked` box) when the request has one.
+- Person: read-only (`Person` label, the name as text; LeaveFields `lockedPerson`). No people fetch.
+- First day, Last day, Part of the day, Type, Pay, Note: as Mark leave, prefilled from the request,
+  Pay `Paid`, Note empty (help `Only HR and Admins see the note.`). No date minimum.
+- The live preview is the HR one (`/api/leave/preview?userId=…`), unchanged.
+- Footer: `Cancel` and `Approve` (disabled when the preview blocks). No Delete.
+- POST `/api/leave-requests/:id/approve` with `leaveBody(form)` without `userId`.
+- Success: toast `Leave approved`, body `Priya Sharma, Mon, 23 – Wed, 25 Nov` (the entry's days).
+  Close, refresh, focus to `#leave-requests`.
+- Stale (`REQUEST_ALREADY_HANDLED`, 404): toast the server's sentence, close, refresh. Other errors
+  as Mark leave (under fields or `.formError`).
+
+#### Attendance: Decline leave? (`attendance { step: 'decline' }`; LU: `LeaveDeclineDialog.jsx`)
+
+Tone danger, width 460.
+
+- Title: `Decline leave?`
+- Description: `Priya Sharma asked for leave on Mon, 23 – Wed, 25 Nov.`
+- `Their reason` box when there is one.
+- Field: `Reply (optional)`, Textarea 3 rows, `maxLength` 300, help `Priya sees this.` (first name).
+- Footer: `Cancel` and `Decline` (danger).
+- Success: toast `Request declined`, body `Priya Sharma gets a notification.` Close, refresh, focus
+  to `#leave-requests`.
+- Stale: as Approve.
+
+#### Attendance: Everyone table (`attendance { step: 'everyone-asked' }`; LU: `dayRows.js`, `attendanceData.js`)
+
+For `attendance.correct` viewers only: under `Not checked in`, the muted line `Asked for leave` when
+a waiting request of that person covers the shown date (after the existing "WFH approved" line,
+which wins). `dayRows.js` `whereOf` reads `ctx.askedLeave` (a Set of user ids, built from the card's
+waiting list; no extra query). PMs never get the Set.
+
+#### Sidebar badge and bell (O wires the count; LS counts)
+
+- The Attendance badge that counts corrections and WFH requests also counts waiting leave requests:
+  `corrections = counts.corrections + counts.wfh + leave` in `dashboard/service.js approvalCounts`
+  (O), with `leave` from `attendance.countWaitingLeave({ viewer: user })` (LS) run next to
+  `repo.countNavBadges` in a `Promise.all`, never inside its single SELECT (a missing table there
+  wipes every badge). `navigation.js` needs no badge change (the badge already shows `corrections`).
+- Bell items of the three leave types use the calendar icon (group `calendar`).
+
+#### The task window: Blocked tells who was told (`task { mode: 'today', step: 'blocked-told' }`; T: `src/components/task/workStatusView.js`)
+
+- `statusToast('blocked', toldNames)` → `{ title: 'Status changed to Blocked.', body }` with `body =
+toldBody(toldNames)` when it isn't null; else `{ title: 'Status changed to Blocked.' }`.
+  Pending and In progress unchanged; Done unchanged.
+- Nothing else in the window changes (no new line under the Status control).
+
+#### Person page, Tasks to watch (`person { watch: 'blocked' | 'empty' }`; T: `src/app/(app)/team/[userId]/page.js`, one line)
+
+Artboard 06's card, unchanged in layout. Each item: `ProjectLabel`, title, then the `Tag` (size
+`lg`) whose tone comes from the item: **`tone={task.tone}`** instead of `task.stuck ? 'marigold' :
+'neutral'`.
+
+- Blocked rows first: tag "Blocked", tone `red`.
+- Then in progress rows as now: "In progress 6 days" marigold when stuck, neutral otherwise.
+- Header: "Tasks to watch", subtitle "Blocked first. In progress for 5 days or more are flagged".
+- Empty: `EmptyState compact` "Nothing to watch." with "Nothing is blocked, and no task has been in
+  progress for 3 working days or more."
+- No links are added (Choices made: the Daily reports page has the links).
+
+#### Daily reports page (`reports {…}`; R: `src/app/(app)/daily-reports/**`)
+
+`requirePage('team.view')` (HR and employees go to `/no-access`). `export const metadata = { title:
+'Daily reports' }`. Wide layout (1440 px; content 1136 px), top to bottom:
+
+1. **TopBar**: title "Daily reports"; subtitle today `${formatDay(date)}, ${formatTimeAmPm(now)}`
+   ("Wednesday, 10 December, 9:52 AM"), any other date `formatDay(date)` ("Tuesday, 9 December");
+   `bell` and `avatar` as `/team`. **Actions**, left to right:
+   - `DateSwitcher`: label "Today", "Yesterday", or `formatDayShort` ("Mon, 8 Dec"); previous arrow
+     named `formatDay(prev)`; next arrow named `formatDay(next)`, or disabled "No later days" on
+     today.
+   - **Day picker** (**new** `DayPicker.jsx`, server, a GET form to `/daily-reports`): `<Input
+key={date} type="date" name="date" defaultValue={date} max={today} />` (visually hidden label
+     "Pick a date") and a secondary `Button` "Show", both at the default 44 px size at every width,
+     the DateSwitcher's height (Attendance's top bar keeps everything at 44 px).
+2. **Toolbar row** (**new** `ReportsToolbar.jsx`, client; no card; 12 px gaps; wraps): the visible
+   muted label "Group by" (13 px 500, `--muted`) then `Segmented` (`label="Group by"`): "By person",
+   "By project"; then a group `role="group" aria-label="Filters"` of **toggle pills** (**new**
+   `FilterToggle.jsx`: a `<button type="button" aria-pressed>` with the `FilterPills` look: 36 px,
+   pill radius, `--line-strong` border, pressed = `--ink` fill and `--surface` text, 600): "My
+   projects" (PMs only), "Blocked only (3)".
+3. **Tasks to watch** card (today only; **new** `WatchCard.jsx`, client for "Show more"), full
+   width. `CardHeader` title "Tasks to watch", subtitle "Blocked first, then in progress for 5 days
+   or more. Oldest first." (the number is `stuck_task_days`, the person page's words for the same
+   rule), actions muted "7 tasks" / "1 task". Rows (a `<ul id=…>`, 1 px `--line` dividers, 12 px
+   22 px padding), a grid `148px minmax(0, 1fr) 220px auto` (the tag column fits "In progress 100
+   days", about 141 px in Figtree at Tag `lg`; "In progress 12 days" is 133 px):
+   - the tag (`Tag size="lg"`: red "Blocked", marigold "In progress 6 days");
+   - the title (14 px 500 `--ink`, a link) with the meta line under it (13 px `--muted`);
+   - the person (`Avatar` 24, name 13 px, a link to `/team/{id}` unless the title links there);
+   - the project (`ProjectLabel size="sm"`, or "Name (requested)").
+     The first **8** rows show; then one text compact Button that stays (PriorityCard's toggle):
+     `Show ${n} more` shows all (up to 500), then reads `Show fewer`; `aria-expanded` and
+     `aria-controls` (the list's id); focus stays on it. Past 500, a muted line "Showing the oldest
+     500.". Empty: `EmptyState compact` title "Nothing to watch." body "Nothing is blocked, and no
+     task has been in progress for 5 days or more.".
+4. **The main grid** (wrapped by **new** `ReportsBusy.jsx`, client: `aria-busy`, the 0.6 fade and
+   the live region), `grid-template-columns: minmax(0, 1fr) 340px; gap: 18px; align-items: start`:
+   - **Reports** card (left; **new** `ReportsCard.jsx`, server; `padding="none"`): `CardHeader`
+     title "Reports", subtitle (below), `divider`. Then one `<section aria-labelledby>` per group,
+     18 px 22 px padding, 1 px `--line` between groups.
+     - **Person head** (By person): `Avatar` 36; name (h3, 15 px 600, a link to `/team/{id}`) and
+       under it the designation (13 px `--muted`; left out when empty); a "Deactivated" neutral
+       `Tag size="sm"` after the name when the person isn't active now. On the right: the day's
+       total (15 px 600, tabular figures, `formatDuration(total_minutes)` "7h 45m") and under it
+       the muted "Submitted 6:42 PM" with the violet "Edited" `Tag size="sm"` after it when edited.
+     - **Hours list** (By person, 10 px under the head, wraps; 8 px between rows, 14 px between
+       entries, 6 px between a label and its hours): per entry a
+       `ProjectLabel size="sm"` (or "Name (requested)") followed by muted 13 px "4h 30m", or "no
+       hours" for a planned project.
+     - **Project head** (By project): `ProjectLabel size="md"` as a link to `/projects/{id}` (a
+       requested project: the label, no link) as the h3; on the right the project's total that
+       day (15 px 600, "9h 15m") and muted "3 people" / "1 person" under it. **Hours list**:
+       `Avatar` 22 + full name + muted "4h 30m" (or "no hours") per person.
+     - **Lines** (a `<ul>`, 12 px under the hours, 8 px between rows), each a grid `112px
+minmax(0, 1fr) auto auto`, aligned to the first line of text: `StatusCell
+size="cellCompact"` (Done green, In progress primary, Blocked red, as Report history); the
+       title (14 px `--ink`, wraps) with its extras under it (13 px `--muted`); By person the line's
+       `ProjectLabel size="sm"`, By project the line's person (`Avatar` 22 + name 13 px, a link);
+       last, the task link: `PriorityTag size="sm"` inside a `Link` (name below; the hit area is 44
+       x 44 px through a transparent `::before`).
+     - "No tasks in this report." (13 px `--muted`) for a report without lines.
+     - Over 3,000 lines: a muted line under the last group "Showing the first 3,000 tasks of this
+       day.".
+     - **Empty states** (`EmptyState`, inside the card): the table under Every message.
+   - **Not in yet** card (right; **new** `NotInYetCard.jsx`, server): `CardHeader` title "Not in
+     yet", subtitle (below), actions muted "3 people" / "1 person" (left out at 0). Rows (8 px
+     between): `Avatar` 30, name (14 px 500, a link to `/team/{id}`), on the right its `Tag
+size="md"` ("Due 6:30 PM", "Draft" neutral, "Missing" red). Empty: one muted 13 px line
+     (Every message).
+5. **Breakpoints and order**: `NotInYetCard` comes **before** `ReportsCard` in the DOM. From 1180 px
+   the grid places it with `grid-column: 2; grid-row: 1` (the side column); below, one column in
+   DOM order: Not in yet first, then Reports. No CSS `order` (it would change only what people
+   see, not the Tab or reading order). The Tasks to watch grid drops the project column into the
+   person cell under 1180 px and stacks under 640 px (tag and project on one row; then the title;
+   the meta; the person).
+
+`loading.js` + `loading.module.css` (**new**): the top bar (title 250 x 30, subtitle 240 x 16, the
+switcher 180 x 44, the picker 150 x 44 and 70 x 44), the toolbar (220 x 44 and two 110 x 36
+pills), a full-width card of 3 rows, then the grid: the side card with 4 rows first (the DOM order
+of the page), then a card with 3 group skeletons (a 36 px circle, two text bars, three line bars);
+`aria-busy="true"`, visually hidden "Loading daily reports".
+
+**Subtitles (Reports card)**: `${reports} ${plural(reports, 'report')}`, plus " on your projects"
+with My projects, plus ` · ${blocked} blocked ${plural(blocked, 'task')}` when blocked > 0.
+`reports` = person groups after My projects (before Blocked only); `blocked` = the pill's number.
+Examples: "21 reports · 3 blocked tasks", "8 reports on your projects · 1 blocked task", "1 report".
+(Report lines are "tasks" wherever people see them: "Write your tasks first.", "No tasks in this
+report.", artboard 06's "Tasks to watch". "Line" stays a word of this section only.)
+
+**Subtitles (Not in yet)**: today before the report time "Checked in, report not sent yet. Due at
+6:30 PM."; today from the report time "Checked in, report not sent."; a past date "Checked in on
+Tue, 9 Dec, no report sent.".
+
+**Sidebar**: "Daily reports" (`ClipboardList`) after "Team" for PMs and Admins (R:
+`navigation.js`; the `NavIcon` shape too). HR and employees never get it.
+
+#### Settings, Slack (N: `settings/SlackSection.jsx`)
+
+The `slackRemind` switch's help text changes from "Sent as a direct message at the report reminder
+time." to "Sent as a direct message at the report reminder time, and the next morning if the report
+is still missing.". Its label is unchanged. (No prototype frame: a text change only.)
+
+#### The bell (`bell { open: true, item }`; no new UI)
+
+The bell list and the live preview card show the six types like the others of their group:
+
+- `leave_request.created` (calendar icon): "Priya Sharma asked for leave on Mon, 23 – Wed, 25 Nov";
+  clicking opens `/attendance#leave-requests` (the card, focusable).
+- `leave_request.approved`: "Leave approved for Mon, 23 – Wed, 25 Nov" · "Casual, paid.".
+- `leave_request.declined`: "Leave declined for Mon, 23 – Wed, 25 Nov" · "We need you on the
+  release day.".
+- `project_task.blocked` (task icon): "Simran Kaur says a task is blocked" · "Stock sync with the
+  warehouse · acme-store. Open it to help."; on My tasks the window opens over Given by me (or
+  Mine), Blocked, with no entrance animation (CONTRACT 29).
+- `project_task.due`: "2 tasks overdue, 1 due today" · "Overdue: Login page and Stock sync. Due
+  today: Go live."; on Today the page scrolls to the Priority tasks card.
+- `report.missing_yesterday` (report icon): "Your report for Tue, 9 Dec isn't in. It locks at 12:00
+  PM."; clicking opens `/report?date=2026-12-09` (`isInAppLink`). After the lock that page shows the
+  locked day with "Request an edit" (1.14, unchanged).
+
+#### Phone (390 px)
+
+- **Today**: the strip as a column (button full width, 44 px); the check-in card's Sick today line
+  under the full-width Check in button; the leave lines wrap; the Ask, Cancel and Sick today dialogs
+  are bottom sheets with full-width 44 px buttons and the two dates on one row; the Priority card's
+  stacked rows as 1.14, in the new order. A fragment jump puts the card under the phone top bar
+  (`--main-padding-y`).
+- **Attendance**: one leave tile per row; Decline and Approve two columns, each 44 px tall.
+- **Person page**: the Tasks to watch items stack as now; the red "Blocked" tag is the size of the
+  marigold one (no new width).
+- **Daily reports**: TopBar actions wrap under the title: the DateSwitcher full width (44 px); then
+  the date input and "Show" on one row (the input grows, the button 44 px tall). Toolbar: "Group
+  by" and the Segmented on one row, the Segmented full width below 400 px (two 44 px halves); the
+  toggle pills on the next row, each 44 px tall (`min-height: 44px` under 640 px in the page's CSS
+  module). Cards stack: Tasks to watch (today), Not in yet, Reports. Group heads wrap: avatar and
+  name on one row, the total and "Submitted …" under the name. Lines become two rows: the status and
+  the project (or person) and the task tag on the first, the title and its extras under it.
+- Every target 44 px (links in rows have `min-height: 44px` or the `::before` hit area). The text
+  buttons (Sick today, Ask HR, each Cancel, Show N more) get theirs from the `.line` and `.hit`
+  rules of `SickToday.module.css`, `LeaveLinks.module.css` and `WatchCard.module.css` (`@media
+(max-width: 640px), (pointer: coarse)`), since the Button's `.text` variant has none. No page
+  scrolls sideways (`no-sideways-scroll.spec.js`).
+- Toast and bell: as now.
+
+#### Look and accessibility
+
+- Only existing tokens. Marigold and red preview lines use LeaveFields' tones. Tags use the existing
+  tones (`blue`, `neutral`, `red`, `marigold`, `violet`). Light and dark both come from the tokens;
+  check both in the prototype. No raw colours.
+- Every action is a real `<button>` or link. Text buttons have at least a 44 px target on a phone
+  and on touch through the `.line` / `.hit` rule above (real CSS in each new module; the Button's
+  `.text` variant is `height: auto; padding: 0`, so it gives none). No meaning by colour alone: "Blocked", overlap and zero lines, and every
+  status chip say what they mean in words. Contrast 4.5:1 in both themes for the tags
+  (`--red-soft`/`--red-text`, `--marigold-soft`/`--marigold-text`, primary, green, violet) and for
+  muted text on `--surface`.
+- **Dialogs** trap focus (Dialog component). Initial focus: First day (Ask), the `Tell HR` /
+  `Send` button (Sick today, `data-autofocus`: no phone keyboard over the sheet; Shift+Tab reaches
+  the note), `Keep it` (Cancel), Reply (Decline), First day (Approve). Close returns focus to the
+  opener, or the page's fallback after a refresh: `#leave-asked-today` after Sick today (it sits
+  where the button was), `#leave-ask-button` after Ask or Cancel, `#leave-requests` on
+  Attendance.
+- **Live regions**, word for word: the Ask preview box (`role="status"`) with its lines; form errors
+  (`role="alert"`) with the server's sentence; toasts through ToastProvider (the Blocked toast reads
+  "Status changed to Blocked. Riya Kapoor gets a notification."); the missed-report strip
+  (`role="status"`, as `TodayDayNotice`); the Daily reports live region (`role="status"`, polite,
+  `aria-atomic="true"`, visually hidden, in `ReportsBusy`), said once the new page is drawn after
+  the viewer's **own** toolbar press (never on load, a date change or the minute's refresh). No
+  other new live region.
+- The leave tiles are a `<ul>`; each tile names the person in its buttons' aria-labels.
+- `#priority-tasks`, `#leave-requests` and `#leave-asked-today` have `tabIndex={-1}` so a fragment
+  jump or a refocus can place focus there; they are never in the Tab order.
+- Today's two "Ask HR" buttons have different names: WfhLinks' stays "Ask HR", the leave one is
+  `aria-label="Ask HR for leave"` (`Ask an Admin for leave`, `Ask another Admin for leave`).
+- **Daily reports headings**: h1 "Daily reports" (TopBar); h2 card titles "Tasks to watch",
+  "Reports", "Not in yet"; h3 each group's name (person name or project name).
+- **Daily reports toolbar**: Segmented buttons are `aria-pressed` (the component); toggle pills are
+  buttons with `aria-pressed="true|false"`; their group is named "Filters". Focus stays on the
+  pressed control through the navigation (the toolbar is a client component that keeps its keys,
+  so React keeps the element). Tab and reading order at every width, the DOM order: TopBar actions,
+  toolbar, Tasks to watch, Not in yet, Reports (Screens, Breakpoints and order). "Show N more" /
+  "Show fewer" keeps focus (one toggle, `aria-expanded`).
+- **Daily reports links**: the task link's name is `Open the ${P1} task ${task title}` (it contains
+  the visible "P1"); a watch row's title link is the line's title; person and project links are
+  their names.
+- **Today strip**: the button reads "Write it now: your report for Tue, 9 Dec".
+
+#### Every message (exact copy)
+
+| Where                                       | Words                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Today leave link                            | `Taking leave?` `Ask HR` / `Ask an Admin` / `Ask another Admin` (by approver, L13); aria-labels `Ask HR for leave` / `Ask an Admin for leave` / `Ask another Admin for leave`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| Today waiting line                          | `Waiting for HR: Leave on Mon, 23 – Wed, 25 Nov.` / `Waiting for an Admin: …` / `Waiting for another Admin: …`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Today approved line                         | `Leave approved for Mon, 23 – Wed, 25 Nov.` (left out when "Leave coming up" or the day notice shows the same days)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| Today declined line                         | `Leave declined for Mon, 23 Nov.` + ` Neha Gupta said: “…”`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Cancel aria-label                           | `Cancel your leave request for Mon, 23 – Wed, 25 Nov`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Check-in card                               | `Not feeling well?` `Sick today`; asked today: `You asked for leave today. Check in only if you're working.` / `You asked for the first half of today off, until 2:00. Check in when you start.` / `You asked for the second half of today off, from 2:00. Check in for the morning.`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Ask dialog                                  | `Ask for leave`; `HR approves or declines it. You get a notification either way.` (`'admin'`: `An Admin approves or declines it. You get a notification either way.`; `'other-admin'`: `Another Admin approves or declines it. You get a notification either way.`); `First day`, `Last day`, `Part of the day`, `Full day`, `First half`, `Second half`, `Type`, `Casual`, `Sick`, `Other`, `Reason (optional)`, `Only HR and Admins see this.` (`'other-admin'`: `Only other Admins see this.`); `Cancel`, `Send request`                                                                                                                                                                                                                                                                         |
+| Ask preview (`role="status"`)               | `Counting working days…`; `1 working day.`; `Half a working day.`; `2 working days: Mon, 23 – Wed, 25 Nov.`; `Sat, 12 Dec isn't a working day and isn't counted.`; `Fri, 25 Dec is a holiday (Christmas) and isn't counted.`; `and 2 more days off`; `You checked in today. To go home early, ask for the second half.` (one day) / `You checked in today. To go home early today, ask for today's second half on its own, then the other days.` (a longer range from today); `You already have leave on Mon, 14 Dec.`; `You already asked for leave on Mon, 14 Dec.`; `No working days in these dates.`; `Couldn't check these dates. Sending checks them again.`; under a field: L2's sentences (for example `Ask for up to a year at a time.`)                                                   |
+| Ask toast                                   | `Request sent to HR` (`'hr'`) / `Request sent` (`'admin'`, `'other-admin'`); `You'll get a notification when they decide.`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| Cancel dialog                               | `Cancel this request?`; `You asked for leave on Mon, 23 – Wed, 25 Nov. HR won't need to decide on it.` (`'admin'` and `'other-admin'`: `… No one will need to decide on it.`); `Keep it`, `Cancel request`; toast `Request cancelled`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Sick today dialog                           | `Sick today?`; `HR will be told.` (`'admin'`: `An Admin will be told.`; `'other-admin'`: `Another Admin will be told.`); `Note (optional)`; `Only HR and Admins see this.` (`'other-admin'`: `Only other Admins see this.`); `Not now`, `Tell HR` (`'admin'` and `'other-admin'`: `Send`); toast `HR has been told` (`'admin'` and `'other-admin'`: `Request sent`), `Get well soon. You'll get a notification when they decide.`                                                                                                                                                                                                                                                                                                                                                                   |
+| HR card                                     | `Leave requests`; `2 waiting`; `Today`; `Past`; `Sick leave`, `Casual leave`, `Other leave`; `Show all`; `Sent today at 10:12`; `Your own request. Another HR person or an Admin decides.` / `Your own request. Another Admin decides.` (an Admin viewer; `ownRequestNote`); `Decline`, `Approve`; `Decline leave for Priya Sharma, Mon, 23 – Wed, 25 Nov`; `Approve leave for Priya Sharma, Mon, 23 – Wed, 25 Nov`; `Handled in the last 7 days`; `Approved`, `Declined`, `Cancelled`; `Approved by Neha Gupta today`; `Approved by you yesterday`; `Declined by you yesterday: We need you on the release day.` (no quotes, as WFH); `They cancelled it today`; `3 more after these.`; `No requests waiting. People ask from their Today page.`; `Approving marks the leave, as Mark leave does.` |
+| Approve dialog                              | `Approve leave`; `Priya Sharma asked for this. Change the days or the type if needed, and pick paid or unpaid.`; `Their reason`; `Person`; `Only HR and Admins see the note.`; `Approve`; toast `Leave approved`, `Priya Sharma, Mon, 23 – Wed, 25 Nov`; HR preview line `Priya checked in on Thu, 10 Dec. The check-in stays.`                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| Decline dialog                              | `Decline leave?`; `Priya Sharma asked for leave on Mon, 23 – Wed, 25 Nov.`; `Their reason`; `Reply (optional)`; `Priya sees this.`; `Decline`; toast `Request declined`, `Priya Sharma gets a notification.`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Everyone table                              | `Asked for leave`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Leave server errors                         | L1 to L10 (every sentence there), plus `UPDATE_NEEDED` "This needs the latest database update. Ask an Admin." and `RATE_LIMITED` (default)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| Blocked notice                              | "Simran Kaur says a task is blocked" · "Stock sync with the warehouse · acme-store. Open it to help."                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Blocked toast                               | "Status changed to Blocked." with "Riya Kapoor gets a notification." / "Riya Kapoor and Arvind Menon get a notification." (no body when nobody was told)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| Due bell, one task                          | "Due today: Go live" · "On acme-store."; "Overdue: Login page" · "On acme-store. It was due Mon, 7 Dec." ("It was due Fri, 5 Dec 2025." in another year)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| Due bell, more                              | "3 tasks due today"; "2 tasks overdue"; "2 tasks overdue, 1 due today"; "1 task overdue, 2 due today"; bodies "Due today: Go live, Cart and Order emails.", "Overdue: Login page and Stock sync.", "Overdue: Login page and Stock sync. Due today: Go live.", "Overdue: A, B, C and 2 more."                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Person page                                 | "Tasks to watch", "Blocked first. In progress for 5 days or more are flagged" ("for 1 day or more" when the setting is 1), "Blocked", "In progress 6 days", "Nothing to watch.", "Nothing is blocked, and no task has been in progress for 3 working days or more."                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| Sidebar                                     | "Daily reports"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| Daily reports top bar                       | "Daily reports"; subtitles "Wednesday, 10 December, 9:52 AM" (today), "Tuesday, 9 December"; switcher "Today", "Yesterday", "Mon, 8 Dec"; arrow names "Tuesday, 9 December", "Thursday, 11 December", "No later days"; picker "Pick a date" (hidden), "Show"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Daily reports toolbar                       | "Group by", "By person", "By project", "Filters" (hidden), "My projects", "Blocked only (3)"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Tasks to watch (team)                       | "Tasks to watch"; "Blocked first, then in progress for 5 days or more. Oldest first."; "7 tasks" / "1 task"; tags "Blocked", "In progress 6 days" / "In progress 1 day"; meta "Reported Tue, 9 Dec", "Reported Mon, 1 Dec to Tue, 9 Dec"; "Show 6 more", "Show fewer"; "Showing the oldest 500."; empty "Nothing to watch." with "Nothing is blocked, and no task has been in progress for 5 days or more."                                                                                                                                                                                                                                                                                                                                                                                         |
+| Reports card                                | "Reports"; "21 reports · 3 blocked tasks", "8 reports on your projects · 1 blocked task", "1 report"; "Submitted 6:42 PM", "Submitted Wed, 10 Dec, 9:40 AM", "Edited", "Deactivated"; hours "4h 30m", "no hours"; "Logo refresh (requested)"; "3 people" / "1 person"; "No tasks in this report."; extras "First reported Mon, 8 Dec", "Marked done on Thu, 12 Nov", "Marked not needed on Thu, 12 Nov"; status words "Blocked", "In progress", "Done"; task link name "Open the P1 task Go live"; "Showing the first 3,000 tasks of this day."                                                                                                                                                                                                                                                     |
+| Empty (Reports)                             | today, none submitted: "No reports in yet today." / "Reports come in at the end of the day." / button "Show Tue, 9 Dec" (the last working day before today); a past working day, none: "No reports for Tue, 9 Dec." / "Nobody submitted a report for this day."; a day off, none: "No reports for Sat, 13 Dec." / "Not a working day." or "Holiday: Diwali."; My projects leaves none: "No reports on your projects." / "Turn off My projects to see everyone's."; Blocked only leaves none: "Nothing blocked." / "No task in these reports is marked Blocked."; both leave none: "Nothing blocked on your projects." / "Turn off My projects to see everyone's."                                                                                                                                   |
+| Not in yet                                  | "Not in yet"; "3 people" / "1 person"; subtitles "Checked in, report not sent yet. Due at 6:30 PM.", "Checked in, report not sent.", "Checked in on Tue, 9 Dec, no report sent."; tags "Due 6:30 PM", "Draft", "Missing"; empty: today "Everyone who checked in has sent their report." or, with nobody checked in yet, "Nobody has checked in yet."; a past working day "Everyone who checked in sent their report."; a day off "Not a working day. Nobody is expected in." or "Holiday: Diwali. Nobody is expected in."                                                                                                                                                                                                                                                                           |
+| Daily reports live region                   | By person "21 reports shown." / "1 report shown."; By project "9 projects shown." / "1 project shown."; Blocked only "3 blocked tasks shown." / "1 blocked task shown."; nothing left "No reports match." (Blocked only: "Nothing blocked.")                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Daily reports loading                       | "Loading daily reports" (hidden)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| Today strip                                 | "Your report for Tue, 9 Dec isn't in. It locks at 12:00 PM."; "Your report for Tue, 9 Dec isn't in. It locks at 6:00 PM on Thu, 11 Dec." (another day's lock); button "Write it now", hidden ": your report for Tue, 9 Dec"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Missed-report notification                  | "Your report for Tue, 9 Dec isn't in. It locks at 12:00 PM." (no body)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| Slack DM                                    | "Your report for Tue, 9 Dec isn't in yet. <https://…/report?date=2026-12-09\|Write it now>"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Settings                                    | "Sent as a direct message at the report reminder time, and the next morning if the report is still missing."                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Log (once per process, not shown to people) | `The 1.15 database update is missing (run the migrate line); leave requests are off`; `'reported-done notice failed'` (unchanged words, both task notices); `'due reminders read was capped'`; the Daily reports capped-read warning                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+
+The Daily reports page, the nudge and the due bell add no toast and no server error message beyond
+the above (the page has no API; the jobs write no message a person sees beyond their notices).
+
+### Motion
+
+1.13's tokens (`globals.css` 130-154, `src/lib/motion/tokens.js`) and `src/lib/motion`; no new
+token. Only `transform` and `opacity` move. Nothing animates on page load, on the minute's refresh
+(AutoRefresh) or on a date change.
+
+| Moment                                                                  | Motion                                                                                                                                                                                                                                                                                               | Reduce motion                             |
+| ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| A Today request line that wasn't there before (LU)                      | `play()` (`src/lib/motion/animate.js`): opacity 0 to 1 and translateY(4px) to 0, `DUR.in` (220 ms), `EASE.decelerate`. Only for ids missing from the previous render, so never on page load                                                                                                          | opacity only, `DUR.fade`                  |
+| Dialogs (LU)                                                            | The Dialog component's own                                                                                                                                                                                                                                                                           | Its own fade                              |
+| A cancelled line, a decided HR tile (LU)                                | None: the refresh removes it, focus moves (Screens)                                                                                                                                                                                                                                                  | None                                      |
+| Preview lines, badge numbers (LU)                                       | None (text swaps)                                                                                                                                                                                                                                                                                    | None                                      |
+| A Daily reports toolbar press (Group by, My projects, Blocked only) (R) | the pressed control's colours change (the components' own `--dur-press`); the lists stay until the new page arrives (`aria-busy="true"`), and after 200 ms of waiting they fade to 0.6 opacity (`--dur-fade`, `--ease-out`); when the answer arrives they go back to 1 and the new lists simply show | same (a fade)                             |
+| "Show 6 more" / "Show fewer" in Tasks to watch (team) (R)               | Show more: the new rows fade in, `--dur-in`, `--ease-decelerate`; Show fewer: the extra rows go at once (no motion)                                                                                                                                                                                  | Show more: `--dur-fade`; Show fewer: none |
+| The missed-report strip appears or goes (N)                             | nothing (it comes and goes with a page render)                                                                                                                                                                                                                                                       | nothing                                   |
+| Today's new Priority order (T)                                          | nothing: the server draws it; a refresh never animates (CONTRACT 28, 29). A jump to `#priority-tasks` is instant (no `scroll-behavior: smooth`)                                                                                                                                                      | nothing                                   |
+| The Blocked toast, the bell list, the live preview card                 | as 1.11 to 1.14                                                                                                                                                                                                                                                                                      | as 1.11 to 1.14                           |
+
+### Modules
+
+Every file under 300 lines and every function under 50 (CONTRACT 3). Files at or over the cap get no
+new code: `attendance/repo.js` (436 lines) and `attendance/service.js` (301), `projectTasks/repo.js`
+(300), `dashboard/repo.js` (723; only `listOpenTasks` leaves it), `reports/repo.js` (533). New code
+goes in new files. Modules reach each other only through their facades (§4); the cycle
+projectTasks → timers → attendance → reports → projectTasks already exists, so `dueReminders.js`
+uses `attendance` inside functions only (nothing at module top level).
+
+#### `@/modules/attendance` (LS; O first: `migration022.js` complete, the `leaveAskExports.js` stub and its `index.js` line)
+
+All in `src/modules/attendance/`, spread into the facade by `leaveAskExports.js` (one line in
+`index.js`: `...leaveAskExports`).
+
+```js
+// migration022.js (O, complete)
+export const UPDATE_NEEDED_MESSAGE; // 'This needs the latest database update. Ask an Admin.'
+export function isMissing022(error); // errno 1146 and sqlMessage names leave_requests
+export async function guard022Read(read, fallback);
+export async function guard022Write(write); // AppError UPDATE_NEEDED, 503
+export function updateNeededError(); // the same AppError, for a read route whose module answered null (as 021's)
+export function resetMigration022WarningForTests();
+
+// leaveAskRules.js (pure, no DB)
+export const ASK_REASON_MAX = 500, REPLY_MAX = 300, ASK_AHEAD_DAYS = 365, ASK_MAX_DAYS = 366;
+export function checkAskDays({ fromDate, toDate, part, today }); // → { fromDate, toDate, part }
+export function canAsk(user); // active && tracksAttendance && can(user, 'attendance.self')
+export function approverOf(user, approvers); // 'other-admin' (asker is an Admin), 'hr' (every approver is HR), else 'admin'; null for none
+export function askNotice({ user, days }); // { title, body: null }
+export function approvedNotice({ request, entry }); // { title, body }
+export function declinedNotice({ request }); // { title, body }
+export function askSnapshot(row); // { fromDate, toDate, part } for audit
+export function offThisMorning(part); // true for 'full' and 'first_half'
+
+// leaveAskRepo.js (knex, camelCase as the rest)
+export function insertRequest(row, trx); // → id
+export function findRequest(id, trx = db); // joined: user name, role, status, designation; decider name; entry from/to/part
+export function lockRequest(id, trx); // FOR UPDATE, no join
+export function findOverlappingWaiting({ userId, fromDate, toDate, excludeId }, trx); // FOR UPDATE
+export function updateRequestStatus(id, changes, trx); // WHERE id AND status='waiting' → rows
+export function listForPerson({ userId, decidedSince, limit }); // waiting + decided since
+export function listForHr({ hideAdmins, handledSince, limit }); // { items, total, waiting }; waiting ones only of people who can ask now
+export function countWaiting({ exceptUserId, hideAdmins }); // people who can ask now only
+export function listWaitingOn(date); // [{ userId, part }]: waiting, covering date, people who can ask now
+// "Can ask now" (Words, Leave request): JOIN users u, u.status = 'active' AND u.tracks_attendance = 1
+// AND u.role <> 'pm'. Handled rows on HR's card show whatever the person's state.
+export function pendingWfhUserIdsOn(date); // user ids, wfh_requests pending, covering date
+
+// leaveAskClose.js (Mark leave's answer to covered requests, L8; imports leaveAskRepo, audit, migration022)
+export async function closeCoveredWaiting(trx, { actor, userId, fromDate, toDate, part, entryId, ip }); // → number closed (0 before 022, guard022Read); a half-day part closes only that half
+
+// leaveAsks.js (the person)
+export async function requestLeave({ user, fromDate, toDate, part, leaveType, reason, ip }); // → LeaveRequest
+export async function sickToday({ user, note, ip }); // → LeaveRequest
+export async function cancelLeaveRequest({ user, id, ip }); // → LeaveRequest
+
+// leaveAskDecisions.js (HR and Admins)
+export async function approveLeaveRequest({ actor, id, fromDate, toDate, part, paid, leaveType, note, ip }); // → { request, entry }
+export async function declineLeaveRequest({ actor, id, reply, ip }); // → LeaveRequest
+
+// leaveAskReads.js
+export async function previewMyLeave({ user, fromDate, toDate, part }); // → AskPreview (L10)
+export async function listMyLeaveRequests({ user, today }); // → LeaveRequest[] | null (null before 022)
+export async function listLeaveRequests({ viewer, handledSince, limit = 30 }); // → { items, total, waiting } | null; handledSince defaults to company today − 7 (HANDLED_DAYS)
+export async function countWaitingLeave({ viewer }); // → number (0 without attendance.correct or before 022)
+export async function leaveApproverOf(user); // → 'hr' | 'admin' | 'other-admin' | null (no approver): loadRecipientPools() (two tiny role reads), pickWfhApprovers, approverOf
+export async function listWaitingLeave({ date }); // → Array<{ userId, part }>; one query; [] before 022 (guard022Read, never guard018)
+export async function waitingAskUserIds(date); // → Set<number> (L12): listWaitingLeave with offThisMorning(part), plus pending WFH
+```
+
+`LeaveRequest` (own view; HR's list adds `user: { id, name, designation, role }`):
+
+```json
+{
+  "id": 12,
+  "fromDate": "2026-12-14",
+  "toDate": "2026-12-16",
+  "part": "full",
+  "leaveType": "casual",
+  "reason": "Family wedding",
+  "status": "waiting",
+  "createdAt": "2026-12-10T04:42:00.000Z",
+  "decidedAt": null,
+  "decidedBy": null,
+  "reply": null,
+  "entry": null
+}
+```
+
+`decidedBy` is `{ id, name }`; `entry` is `{ id, fromDate, toDate, part }` while the linked entry
+exists. Never `paid` or `note` of the entry in the person's view.
+
+Facade additions: `requestLeave`, `sickToday`, `cancelLeaveRequest`, `approveLeaveRequest`,
+`declineLeaveRequest`, `previewMyLeave`, `listMyLeaveRequests`, `listLeaveRequests`,
+`countWaitingLeave`, `leaveApproverOf`, `listWaitingLeave`, `waitingAskUserIds`. O's stub of
+`leaveAskExports.js` answers: the five writes and `previewMyLeave` throw `UPDATE_NEEDED`;
+`listMyLeaveRequests` and `listLeaveRequests` → null; `countWaitingLeave` → 0; `leaveApproverOf`
+→ null; `listWaitingLeave` → `[]`; `waitingAskUserIds` → an empty Set. So every caller starts
+green.
+
+Changed by LS: `leave.js` (L8 extract and exports, `createLeave` calls `closeCoveredWaiting`, file
+comment), `leavePreview.js` (`previewDays`), `checkinReminders.js` (L12).
+
+#### Leave client files (LU)
+
+| File                                                                             | What                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/app/(app)/today/todayLeave.js`                                              | `loadLeaveAsk({ user, today, mine })` (L13), server only (O's stub → null first)                                                                                                                                                                                                                                                                                                                                                                                           |
+| `src/app/(app)/today/leaveAskOptions.js`                                         | Pure: `askWords(approver)` (every approver-dependent sentence for `'hr'`, `'admin'` and `'other-admin'`: link, aria-label, waiting line, Ask description, reason and note help, toasts, Sick description and button, Cancel description), `askedTodayText(part, split)`, `leaveAskLines(requests, { today, approver, upcomingLeave })` → `{ id, status, days, text, cancelLabel }[]` (an approved line is left out when its entry is `upcomingLeave` or covers today, L13) |
+| `src/app/(app)/today/leaveAskForm.js`                                            | Pure: `initialAskForm(nextDay)`, `askPreviewQuery(form)`, `selfPreviewLines({ status, preview, form })` → `{ lines, blocked }`, `askBody(form)`. Reuses `dayRange`, `withFromDate`, `withToDate`, `partItems`, `partHelp`, `isOneDay` from `@/app/(app)/attendance/leaveForm`                                                                                                                                                                                              |
+| `src/app/(app)/today/LeaveLinks.jsx`                                             | The link, the lines, Cancel, the entry fade, refocus (O's stub → null first)                                                                                                                                                                                                                                                                                                                                                                                               |
+| `src/app/(app)/today/LeaveAskDialog.jsx`                                         | The Ask for leave dialog                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `src/app/(app)/today/LeaveAskCancelDialog.jsx`                                   | Cancel this request?                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `src/app/(app)/today/SickToday.jsx`                                              | The check-in card line and its dialog (rendered after `</form>`; its submit stops propagation)                                                                                                                                                                                                                                                                                                                                                                             |
+| `src/app/(app)/today/CheckInCard.jsx`, `CheckInCard.module.css`                  | Changed: `leaveAsk` prop; `<SickToday>` or the asked-today line after `</form>`, inside the `Card`, next to `WfhRequestDialog`                                                                                                                                                                                                                                                                                                                                             |
+| `src/app/(app)/attendance/useLeavePreview.js`                                    | Changed: `useLeavePreview({ query, userId, path = '/api/leave/preview' })`; the Ask dialog passes `/api/leave-requests/preview`                                                                                                                                                                                                                                                                                                                                            |
+| `src/app/(app)/attendance/leaveRequestsCard.js`                                  | Pure builder: `leaveRequestsCard(list, { viewer, tz, today })` → `{ waiting, pending, handled, more, askedOn(date) }`                                                                                                                                                                                                                                                                                                                                                      |
+| `src/app/(app)/attendance/LeaveRequestsCard.jsx`, `LeaveRequestsCard.module.css` | The card (server)                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `src/app/(app)/attendance/LeaveRequestActions.jsx`                               | Decline and Approve buttons; opens LeaveDeclineDialog or LeaveDialog (approve mode)                                                                                                                                                                                                                                                                                                                                                                                        |
+| `src/app/(app)/attendance/LeaveDeclineDialog.jsx`                                | Decline leave?                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `src/app/(app)/attendance/LeaveDialog.jsx`                                       | Changed: `request` prop (approve mode)                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `src/app/(app)/attendance/LeaveFields.jsx`                                       | Changed: `lockedPerson` prop                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `src/app/(app)/attendance/leaveForm.js`                                          | Changed: `initialLeaveForm({ request })` branch                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `src/app/(app)/attendance/page.js`, `attendanceData.js`, `dayRows.js`            | Changed: the card under the WFH card (only for `attendance.correct`), its data (`listLeaveRequests`), `ctx.askedLeave`                                                                                                                                                                                                                                                                                                                                                     |
+
+Shared components reused: Dialog, Field, Textarea, Select, Segmented, Button (text variant), Card,
+CardHeader, Badge, Tag, Avatar, StatusCell, ToastProvider, and the attendance folder's `WfhReason`.
+No new shared component.
+
+#### `@/modules/projectTasks` (T; O first: the `dueReminders.js` stub and its `service.js` export)
+
+- **`reportedDoneCopy.js`** (changed, pure): adds
+  `blockedText({ name, taskTitle, projectName })` → `{ title, body }` (through `fit`, 200 and 500)
+  and `blockedLink({ task, recipientId })` → string. `reportedDoneLink` and `blockedLink` share one
+  private `linkFor(tab)` (tab `reported-done` or `blocked`); words and links of 1.14 unchanged.
+- **`reportedDone.js`** (changed): one private `noticeOf(kind, { task, project, effective, actor,
+trx })` with `KINDS = { done: { type: 'project_task.reported_done', text: reportedDoneText, link:
+reportedDoneLink }, blocked: { type: 'project_task.blocked', text: blockedText, link: blockedLink
+} }`; `noticeReportedDone(args)` → `noticeOf('done', args)` (unchanged signature);
+  **`noticeBlocked(args)`** (**new**) → `noticeOf('blocked', args)` → `string[]` full names told.
+  `newlyBecame(status, watch, after, actor)` replaces `newlyDone` (same rule, any status).
+  **`sendReportedDone({ watch, actor, trx })`** now sends, per watched task, the done notice for a
+  new Done and the blocked notice for a new Blocked; returns how many notices were sent (both
+  kinds). `watchReportedDone` unchanged. JSDoc and the file comment say both notices.
+- **`workStatus.js`** (changed): in `setWorkStatus`, after the audit:
+
+  ```js
+  const toldNames =
+    values.status === 'done' && before?.status !== 'done'
+      ? await noticeReportedDone({ task, project, effective: after, actor: user, trx })
+      : values.status === 'blocked' && before?.status !== 'blocked'
+        ? await noticeBlocked({ task, project, effective: after, actor: user, trx })
+        : [];
+  ```
+
+  The answer's shape is unchanged (`toldNames` now also for Blocked).
+
+- **New `dueRepo.js`**: **`listDueAssigned(today, { limit = DUE_SAFETY_LIMIT + 1 } = {}, trx =
+db)`** → rows `{ id, title, priority, dueDate, createdAt, projectId, projectName, projectStatus,
+pmId, isMember: 0 | 1, person: { id, name, role, status, tracksAttendance, joinedOn } }`, one
+  query (Query cost) through `guardPlanRead` (`[]` before 015). `DUE_SAFETY_LIMIT = 5000`.
+- **New `dueRules.js`** (pure, no imports but `@/lib/permissions`):
+  - `duePageOf(person)` → `'today' | 'mine' | null` (Words, Opens Today / Opens My tasks).
+  - `countsOnPage(page, { person, row })` → boolean (Rules, The page rule).
+  - `offThisMorning(part)` → true for `'full'` and `'first_half'` (the same rule as attendance's;
+    kept local so projectTasks reads no attendance internals).
+  - `splitDue(rows, today)` → `{ overdue: row[], dueToday: row[] }` (keeps the read's order).
+  - `notYetJoined(person, today)` → true when `person.joinedOn > today`.
+- **New `dueCopy.js`** (pure): `DUE_LINKS = { today: '/today#priority-tasks', mine: '/my-tasks' }`;
+  **`dueText({ overdue, dueToday, today })`** → `{ title, body }` (Rules table; `formatDayShort` plus
+  the year outside today's year; `plural` from `@/lib/text`; `fit` and `titleList` from
+  `./messages`); `dueLink(page)` → `DUE_LINKS[page]`.
+- **`dueReminders.js`** (T replaces O's stub): **`sendDueReminders(today)`** → `{ told: number,
+tasks: number, capped: boolean }`:
+  1. `today` must match `YYYY-MM-DD`, else `VALIDATION_FAILED` (a programming error). Not a company
+     working day (`attendance.companyDay(today)`) → `{ told: 0, tasks: 0, capped: false }`.
+  2. `rows = await dueRepo.listDueAssigned(today)`; none → zeros. More than `DUE_SAFETY_LIMIT` →
+     keep the first 5000 rows in the read's order (by person id: `pt.assignee_id` first), then
+     drop the rows of the last person read (their list may be cut, so their bell would count
+     short), `capped: true`, one `logger.warn({ rows: 5000 }, 'due reminders read was capped')`
+     per process. So past the cap the people with the highest ids get no bell that day.
+  3. Keep rows where `duePageOf(row.person)` is not null and `countsOnPage(...)` is true, and the
+     person hasn't `notYetJoined`.
+  4. `calendar = await attendance.loadCalendar({ from: today, to: today, userIds, withWfh: false })`
+     and `waiting = await attendance.listWaitingLeave({ date: today })` (LS; `[]` before 022) in
+     `Promise.all`; drop people `offThisMorning` by either.
+  5. `statuses = await workStatusMap(taskIds)`; drop tasks whose `status` is `'done'`.
+  6. Per person: `splitDue`, `dueText`, `dueLink(page)` → one item `{ userId, type:
+'project_task.due', title, body, link }`.
+  7. `await db.transaction((trx) => notifications.notifyEach(items, trx))`; answer `{ told:
+items.length, tasks: <tasks named>, capped }`.
+     Split into helpers so each function stays under 50 lines.
+- **`service.js`** (changed): `export { sendDueReminders } from './dueReminders';` (O first) and the
+  header comment's "Order everywhere but My tasks" gains "and Today's card (overdue first, CONTRACT
+  30)" (T).
+
+#### `@/modules/notifications` (O, complete, first)
+
+- **`notifyEach(items, trx = db)`** (**new**, `service.js`): `items = Array<{ userId, type, title,
+body?, link? }>`. Drops items whose `userId` isn't a positive whole number; keeps the first item
+  per `userId` **and type** (so two jobs' rows for one person never clash, and one job never writes
+  two of its own); parses each with `notifySchema` (`{ ...item, userIds: [userId] }`), so titles cut
+  to 200, bodies to 500, links to 300; `checkClassified(type)` once per distinct type (throws under
+  Vitest for an unlisted type, as `notify`); inserts with `repo.insertMany` in chunks of 500 rows
+  inside the caller's transaction; one `createdAt` for all. Returns how many rows were written (0
+  and no query for an empty list). `notify` is unchanged. Used by the due job (T) and the nudge
+  (N).
+- **`alerts.js`**: the six types and the `leave_request` group (Notifications).
+
+#### `@/modules/dashboard` (T: `openLinesRepo.js`, `employeeTasks.js`, `employee.js`, `repo.js`; R: the `dailyReports*` files and `watchLines.js`; O first: `service.js` complete and the stubs)
+
+- **New `openLinesRepo.js`** (T; O's stub `listOpenLines` → `[]` first): the one open-lines read for
+  the person page and the Daily reports page:
+
+  ```js
+  /**
+   * Open lines (CONTRACT 30 Words): the latest submitted version of a report task line says
+   * In progress or Blocked, reported on or after `since`, not closed from the suggestions (017),
+   * not replaced by a later submitted line of the same person on the same project (or request)
+   * with the same title or the same linked task, and, when it links a task, that task is open.
+   * @param {{ userIds?: number[] | null, since: string, withAdmins?: boolean,
+   *   activeOnly?: boolean, inProgressBy?: string | null, limit?: number | null }} input
+   * @returns {Promise<Array<{ id, title, status: 'in_progress' | 'blocked', firstReportedOn,
+   *   workDate, projectTaskId: number | null, userId, userName, avatarUrl,
+   *   projectId: number | null, requestId: number | null, projectName, color,
+   *   projectPmId: number | null }>>}
+   */
+  export function listOpenLines({ userIds = null, since, withAdmins = true, activeOnly = false,
+    inProgressBy = null, limit = null })
+  ```
+
+  - `userIds`: `null` = everyone (the Daily reports page); an array of 1 to 1,000 positive ids (the
+    person page passes one); an empty array, or one with no valid id, answers `[]` with no query.
+  - `withAdmins: false` adds `u.role <> 'admin'` (a PM viewer); `activeOnly: true` adds
+    `u.status = 'active'` (the team card); `inProgressBy` (a date) adds `AND (t.status = 'blocked'
+OR t.first_reported_on <= inProgressBy)` (a superset of "stuck", so the limit never cuts a stuck
+    line in favour of a fresh one); `limit` adds `LIMIT limit` (null: none, the person page as now).
+  - Always `JOIN users u` (name and avatar), `LEFT JOIN project_tasks pt ON pt.id =
+t.project_task_id`, `r.status = 'submitted'`, `t.status IN ('in_progress', 'blocked')`,
+    `r.work_date >= since`, `NOT EXISTS` a submitted line carried from it (as `carriedLater`),
+    `t.carry_closed_at IS NULL` (017, through `readWithTodoColumns`), `(t.project_task_id IS NULL
+OR pt.status = 'open')`, and `NOT EXISTS` a **replacing** line (Query cost has the SQL: a later
+    submitted report of the same person, an entry on the same project or request, and a line with
+    the same title, compared as `LOWER(TRIM(…))` so it doesn't depend on the column's collation,
+    or the same `project_task_id`); selects `COALESCE(p.name, pr.name) AS project_name` and
+    `p.pm_id`; ordered `t.first_reported_on, r.work_date, t.id`. No `GROUP BY`, no window
+    function. (The suggestions also squeeze inner spaces, `normalizeTitle`; titles that differ only
+    there are rare and stay open, as before.)
+
+- **`repo.js`** (T): `listOpenTasks` is removed (its only caller moves to `listOpenLines`).
+- **`employeeTasks.js`** (O first adds `TASK_LOOKBACK_DAYS` and `watchLine` for real; T owns it
+  afterwards):
+  - `export const TASK_LOOKBACK_DAYS = 30` (moved from `employee.js`, which imports it).
+  - **`watchLine(row, ctx, holidays)`** (**new**, pure) → `{ id, title, status, blocked, stuck,
+days, passed, label, tone, project: { id, name, color }, projectTaskId, userId,
+firstReportedOn, lastReportedOn }`: `blocked = status === 'blocked'`; `days` =
+    `daysInProgress`; `passed` = working days since the first report (first day not counted);
+    `stuck` = `!blocked && isStuckTask(...)`; `label` "Blocked" or "In progress N days"; `tone`
+    `'red'` (blocked), `'marigold'` (stuck) or `'neutral'`. R's `watchList` builds on it.
+  - **`tasksToWatch(rows, ctx, holidays)`** (T) → `{ stuckTaskDays, subtitle, stuckCount,
+blockedCount, emptyText, items }` (Rules); `items` drop `passed`.
+  - `daysInProgress`, `isStuckTask`, `holidaysSince` unchanged.
+- **`employee.js`** (T): `loadDetail` reads `listOpenLines({ userIds: [userId], since })` (import
+  from `./openLinesRepo`) instead of `repo.listOpenTasks`; `TASK_LOOKBACK_DAYS` from
+  `./employeeTasks`; the rest unchanged.
+- **New `dailyReportsKeys.js`** (R; pure, browser-safe; imports only zod and `@/lib/time`'s
+  `dayjs`): `DAILY_REPORTS_PATH = '/daily-reports'`; `REPORT_GROUPS = ['person', 'project']`;
+  `dailyReportsQuerySchema` (zod, every key `.catch()` to its default, Rules: the page address);
+  **`parseDailyReportsParams(params)`** → `{ date: string | null, group: 'person' | 'project',
+mine: boolean, blocked: boolean }` (takes `URLSearchParams` or the page's plain `searchParams`;
+  `date` null when missing or not a real date); **`dailyReportsHref({ date, group, mine, blocked },
+today)`** → the address with defaults left out.
+- **New `dailyReportsRepo.js`** (R; read-only, part of the dashboard read model, §4):
+  **`listDayLines({ date, withAdmins, limit = 3001 })`** → one row per line (an entry without
+  lines once, with null line columns), through `readWithTodoColumns`:
+
+  ```sql
+  SELECT r.id AS report_id, r.user_id, u.name, u.designation, u.avatar_url, u.status AS user_status,
+         r.total_minutes, r.first_submitted_at, r.submitted_at, r.revision,
+         e.id AS entry_id, e.minutes, e.project_id, p.name AS project_name, p.color AS project_color,
+         p.pm_id AS project_pm_id, e.project_request_id AS request_id, pr.name AS request_name,
+         t.id AS task_id, t.title, t.status, t.first_reported_on, t.project_task_id,
+         pt.priority AS task_priority, pt.title AS task_title, pt.project_id AS task_project_id
+         -- 017: , t.carry_closed_at, t.carry_closed_reason
+  FROM daily_reports r
+  JOIN users u ON u.id = r.user_id
+  JOIN report_entries e ON e.report_id = r.id
+  LEFT JOIN projects p ON p.id = e.project_id
+  LEFT JOIN project_requests pr ON pr.id = e.project_request_id
+  LEFT JOIN report_tasks t ON t.entry_id = e.id
+  LEFT JOIN project_tasks pt ON pt.id = t.project_task_id
+  WHERE r.work_date = ? AND r.status = 'submitted' [AND u.role <> 'admin']
+  ORDER BY r.id, e.sort_order, e.id, t.sort_order, t.id
+  LIMIT 3001
+  ```
+
+  Written with knex (camelCase), no `GROUP BY`. Index `daily_reports (work_date, status)`, then
+  foreign-key and primary-key joins.
+
+- **New `watchLines.js`** (R; pure): **`watchList(rows, { today, settings, holidays, viewerId,
+mine, blocked })`** → `{ items: WatchItem[], total, subtitle, emptyBody, capped }` (Rules: Tasks to
+  watch across the team). Maps each row through `watchLine` (T's, `employeeTasks.js`) for
+  `blocked`, `stuck`, `days`, `label`, `tone`; keeps blocked or stuck; adds the links, meta and
+  person. `WatchItem = { id, status: 'blocked' | 'in_progress', tag: { label, tone }, title, href,
+meta, person: { id, name, initials, avatarUrl, href, linked: boolean }, project: { name, color,
+requested: boolean } }`.
+- **New `dailyReportsView.js`** (R; pure): **`dailyReportsView({ lines, people, day, watch, ctx,
+state, viewer, capped, previousWorkingDay })`** → `DailyReportsData` (below): groups, order,
+  filters, counts, Not in yet, empty states, `liveText`, links. Uses `closedNoteOf` from
+  `history.js`, `reportDue` from `shared.js`, `initials`, `plural`.
+- **`dailyReports.js`** (R replaces O's stub, which answers an empty `DailyReportsData` for the
+  date): **`getDailyReports({ viewer, date, group, mine, blocked })`** → `Promise<DailyReportsData>`:
+  1. `ctx = await loadContext()`; the state: `date` (null, invalid or future → `ctx.today`),
+     `group`, `mine` (only when `viewer.role === 'pm'`), `blocked`; `withAdmins =
+showsAdmins(viewer)`; `isToday = date === ctx.today`.
+  2. In parallel: `listDayLines({ date, withAdmins })`, `repo.listTrackedPeopleDay(date, {
+withAdmins })`, `attendance.companyDay(date)`, and when `isToday`: `listOpenLines({ userIds:
+null, since: addDays(today, -TASK_LOOKBACK_DAYS), withAdmins, activeOnly: true, inProgressBy:
+addDays(today, -stuckTaskDays), limit: 501 })`.
+  3. When `isToday` and the watch read has rows: `holidaysSince(rows, today)`.
+  4. When `isToday` and the date has no submitted report: `attendance.lastWorkingDayBefore(today)`
+     (the empty state's button).
+  5. `dailyReportsView(...)`. A capped read (3,001 or 501 rows) logs one warning per process.
+- **`service.js`** (O, complete, first): `export { getDailyReports } from './dailyReports';` and
+  `approvalCounts` adds the leave count (Screens, Sidebar badge and bell). No one else edits it.
+
+```js
+/**
+ * @typedef {{ id: number, title: string, status: 'done' | 'in_progress' | 'blocked',
+ *   extras: string[],
+ *   project: { id: number | null, name: string, color: string | null, requested: boolean,
+ *     href: string | null },
+ *   person: { id: number, name: string, initials: string, avatarUrl: string | null,
+ *     href: string },
+ *   task: { priority: 'p1' | 'p2' | 'p3', title: string, href: string, label: string } | null
+ * }} ReportLineView
+ * @typedef {{ key: string, kind: 'person' | 'project', title: string, href: string | null,
+ *   person: { id, name, initials, avatarUrl, designation, inactive: boolean } | null,
+ *   project: { id, name, color, requested } | null,
+ *   total: string, meta: string | null, edited: boolean,
+ *   parts: Array<{ key: string, label: { name: string, color: string | null, requested: boolean }
+ *     | { name: string, initials: string, avatarUrl: string | null }, hours: string }>,
+ *   lines: ReportLineView[], noLines: boolean }} ReportGroupView
+ * @typedef {{ date: string, today: string, isToday: boolean, isWorkingDay: boolean,
+ *   holidayName: string | null,
+ *   state: { date: string, group: 'person' | 'project', mine: boolean, blocked: boolean },
+ *   canMine: boolean,
+ *   links: { prev: string, next: string | null, today: string },
+ *   counts: { reports: number, blocked: number, submittedAll: number },
+ *   subtitle: string, groups: ReportGroupView[], capped: boolean,
+ *   empty: { title: string, body: string, action: { label: string, href: string } | null } | null,
+ *   notInYet: { subtitle: string, count: string | null,
+ *     items: Array<{ id, name, initials, avatarUrl, href, tag: { label: string,
+ *       tone: 'neutral' | 'red' } }>, emptyText: string },
+ *   watch: { items: WatchItem[], subtitle: string, countText: string, emptyBody: string,
+ *     capped: boolean } | null,
+ *   liveText: string }} DailyReportsData
+ */
+```
+
+`isWorkingDay` and `holidayName` come from `attendance.companyDay(date)` (`{ isWorkingDay, holiday
+}`).
+
+#### `@/modules/reports` (N; O first: the `missedReport.js` stub and its `service.js` export)
+
+- **New `missedReportRule.js`** (pure): `MISSED_REPORT_TYPE = 'report.missing_yesterday'`;
+  **`missedReportOf({ person, today, now, settings, day, checkedIn, report })`** → `{ date, locksAt:
+Date } | null` (Rules 1 to 7; `day` is the person's `PersonDay` for yesterday; `report` is `{
+status, locksAt, unlockedUntil } | null`); **`missedReportText({ date, locksAt, today, tz })`** →
+  the strip and bell words; **`missedReportHref(date)`** → `/report?date=${date}`;
+  **`missedReportDmText({ date, origin })`** → the DM text; **`offThisMorning(part)`** → true for
+  `'full'` and `'first_half'`. Uses `can`, `addDays`, `locksAtFor`, `formatDayShort`,
+  `formatTimeAmPm`, `workDate`, and `isEditable` from `./view`.
+- **New `missedRepo.js`**: **`listDayReports(userIds, workDate, trx = db)`** → `[{ userId, status,
+locksAt, unlockedUntil }]` (`WHERE user_id IN (…) AND work_date = ?`; the unique key; nothing
+  when `userIds` is empty).
+- **`missedReport.js`** (N replaces O's stub, which answers `missedReportFor` → null and
+  `sendMissedReportNudges` → `{ nudged: 0, dms: 0 }`):
+  - **`missedReportFor({ user, today, day })`** → `Promise<{ date, locksAt, text, href, hiddenText }
+| null>` for Today: the cheap gates first (Rules: the Today strip), then
+    `attendance.getForUserOnDate(user.id, yesterday)` and `repo.findByUserAndDate(user.id,
+yesterday)` in parallel, then `missedReportOf`. `hiddenText` = `: your report for Tue, 9 Dec`.
+  - **`sendMissedReportNudges(today)`** → `Promise<{ nudged: number, dms: number }>` for the job:
+    yesterday's attendance rows (`attendance.listForDate`), the people (`users.findByIds`, then
+    active, tracking, `report.self`), their reports (`listDayReports`), and, only when someone is
+    left, `attendance.loadCalendar({ from: yesterday, to: today, userIds, withWfh: false })` and
+    `attendance.listWaitingLeave({ date: today })` in parallel; then the rule per person in memory,
+    the off-this-morning skip, then one `db.transaction`: `notifications.notifyEach(items, trx)` and
+    `slack.queueDms(dms, { settingKey: 'slackRemind' }, trx)`.
+- **`service.js`**: `export { missedReportFor, sendMissedReportNudges } from './missedReport';` (O
+  first; N owns the file afterwards).
+- `reminders.js`, `view.js`, `drafts.js`, `repo.js`, `submit.js` unchanged.
+
+#### `@/modules/slack` (N)
+
+- **New `queueDms.js`**, re-exported from `service.js` (one line):
+
+  ```js
+  /**
+   * Queues many Slack direct messages in one statement (CONTRACT 30), with queueDm's rules: nothing
+   * when Slack is off or the named setting is off; people without a Slack user ID are skipped (one
+   * info log with the count); their in-app notification still arrives.
+   * @param {Array<{ slackUserId?: string | null, text: string, relatedType?: string | null,
+   *   relatedId?: number | null }>} items
+   * @param {{ settingKey?: string }} [options]
+   * @param {import('knex').Knex} [trx]
+   * @returns {Promise<number>} how many rows were queued
+   */
+  export async function queueDms(items, { settingKey } = {}, trx = db)
+  ```
+
+  One `settings.getAll()` (cached), `enqueueSchema.parse` per row (kind `dm`, channel the Slack
+  user ID), one multi-row `INSERT` into `slack_outbox` per 500 rows inside the caller's
+  transaction, the same columns `enqueue` writes. `queueDm` is unchanged.
+
+#### Worker (O registers both jobs first with stub files; T and N own their job files)
+
+- **`src/worker/jobs/taskDueReminders.js`** (T replaces O's stub):
+
+  ```js
+  // task-due-reminders: checked every minute; on company working days, from office start for two
+  // hours, once a day (run key task_due:<date>), each person with open tasks due today or overdue
+  // gets one bell (CONTRACT 30). Never to Slack.
+  import { clockToMinutes } from '@/lib/time';
+  import { projectTasks } from '@/modules/projectTasks';
+  import { companyNow } from '../clock';
+  import { runOnce } from '../runOnce';
+
+  export const DUE_WINDOW_MINUTES = 120;
+
+  export const taskDueRemindersJob = {
+    name: 'task-due-reminders',
+    cron: '0 * * * * *',
+    async tick() {
+      const { settings, date, minutes, workingDay } = await companyNow();
+      const from = clockToMinutes(settings.officeStart);
+      if (!workingDay || minutes < from || minutes >= Math.min(from + DUE_WINDOW_MINUTES, 1440)) {
+        return null;
+      }
+      return runOnce('task-due-reminders', `task_due:${date}`, () =>
+        projectTasks.sendDueReminders(date),
+      );
+    },
+  };
+  ```
+
+- **`src/worker/jobs/missingReportNudge.js`** (N replaces O's stub):
+
+  ```js
+  // missing-report-nudge: checked every minute; on company working days, from office start until
+  // yesterday's lock (by the setting), once a day (run key report_missing:<date>), people who
+  // checked in yesterday and haven't sent yesterday's report get a bell and, with the company's
+  // slack_remind on, a Slack DM with the date and a link (CONTRACT 30).
+  export const missingReportNudgeJob = {
+    name: 'missing-report-nudge',
+    cron: '0 * * * * *',
+    async tick() {
+      const { settings, date, minutes, workingDay } = await companyNow();
+      if (!workingDay || !isAtOrAfter(minutes, settings.officeStart)) return null;
+      const yesterday = addDays(date, -1);
+      const lock = locksAtFor(yesterday, settings.reportLock, settings.timezone);
+      if (!now().isBefore(dayjs(lock))) return null;
+      if (!(await attendance.companyDay(yesterday)).isWorkingDay) return null;
+      return runOnce('missing-report-nudge', `report_missing:${date}`, () =>
+        reports.sendMissedReportNudges(date),
+      );
+    },
+  };
+  ```
+
+- `src/worker/cron.js` `MINUTE_JOBS` and `src/worker/index.js` `JOBS` (O): `missingReportNudgeJob`,
+  then `taskDueRemindersJob`, right after `lateAlertsJob`; not in `SLOW_JOBS`. Both file comments
+  name them ("the missed-report nudge and the due bell, CONTRACT 30").
+
+#### Daily reports, Today and other client files (R, N, T)
+
+- R, `src/app/(app)/daily-reports/`:
+  - **New `page.js`** (server): `requirePage('team.view')`; `parseDailyReportsParams(await
+searchParams)`; `dashboard.getDailyReports({ viewer: user, ...parsed })`; renders `{isToday ?
+<AutoRefresh /> : null}`, `ReportsUrlProvider` around the TopBar, toolbar and lists (Screens).
+  - **New `ReportsUrlProvider.jsx`** (client): props `{ state, today, children }`; context `{
+state, pending, update(patch) }`; `const [shown, setShown] = useOptimistic(state)`; `update`
+    builds `dailyReportsHref`, marks the change as the viewer's own (for the live region) and, in
+    one `startTransition`, calls `setShown(next)` and `router.replace(href, { scroll: false })`.
+    The context's `state` is `shown`: the pressed state shows at once and gives way to the server's
+    `state` prop when the transition ends (no reset code, no timeout).
+  - **New `ReportsToolbar.jsx`** (client): `{ canMine, blockedCount }`; `Segmented` with buttons
+    (no `href`), two `FilterToggle`s.
+  - **New `FilterToggle.jsx`** (+ `FilterToggle.module.css`): `{ pressed, onToggle, children }`.
+  - **New `ReportsBusy.jsx`** (client): `{ liveText, children }`; `aria-busy` while pending, the
+    0.6 fade after 200 ms (a class with `transition: opacity var(--dur-fade) var(--ease-out)`), the
+    live region (says `liveText` after the viewer's own change has rendered).
+  - **New `DayPicker.jsx`** (server): `{ date, today, state }`; `<Input key={date} type="date"
+name="date" defaultValue={date} max={today} />` and a secondary `Button type="submit"` "Show",
+    both 44 px.
+  - **New `WatchCard.jsx`** (client): `{ watch }`; local `showAll`; one toggle Button ("Show 6
+    more" / "Show fewer", `aria-expanded`, `aria-controls` the list id, `className={styles.hit}`).
+  - **New `ReportsCard.jsx`**, **`ReportGroup.jsx`**, **`ReportLine.jsx`** (server): render
+    `DailyReportsData.groups`.
+  - **New `NotInYetCard.jsx`** (server): `{ notInYet }`.
+  - CSS modules for each (`page.module.css`, `ReportsToolbar.module.css`, `WatchCard.module.css`,
+    `ReportsCard.module.css`, `NotInYetCard.module.css`, `DayPicker.module.css`), tokens only. The
+    page renders `NotInYetCard` before `ReportsCard` (Screens, Breakpoints and order).
+  - **New `loading.js`**, **`loading.module.css`**.
+- R, navigation: `src/config/navigation.js`: `NAV_ITEMS.dailyReports = { label: 'Daily reports',
+href: '/daily-reports', icon: 'ClipboardList', permission: 'team.view' }` (no badge);
+  `NAVIGATION.pm` gains `'dailyReports'` after `'team'`; `NAVIGATION.admin` gains it after `'team'`.
+  HR and employees never get it (`team.view`). `src/components/NavIcon.jsx`: a hand-traced
+  `ClipboardList` shape drawn like the others on lucide's 24-unit grid (lucide's clipboard-list: an
+  8 x 4 clip at the top, the board, two short bullet lines with dots); until it lands the item
+  shows the plain circle (the component's fallback). `activeNavHref`: `/daily-reports` lights only
+  its own item (`'/daily-reports'.startsWith('/report/')` is false, so Today's `matches:
+['/report']` never catches it).
+- N: **`src/app/(app)/today/MissedReportStrip.jsx`** (server; replaces O's stub) + new
+  `MissedReportStrip.module.css`: `{ missed }`. **`src/app/(app)/settings/SlackSection.jsx`**: the
+  help text.
+- T: `src/components/task/workStatusView.js` (`statusToast` gains the Blocked body); **new
+  `src/app/(app)/today/priorityOrder.js`** (pure, browser-safe, no imports):
+
+  ```js
+  /** 0 overdue, 1 due today, 2 the rest; a Reported done row (work status done) is never lifted. */
+  export function bandOf(row, today) {
+    if (!today || !row?.dueDate || row.workStatus?.status === 'done') return 2;
+    if (row.dueDate < today) return 0;
+    return row.dueDate === today ? 1 : 2;
+  }
+
+  /** Today's order: overdue, then due today, then the rest, each in the given order. A new array. */
+  export function todayOrder(rows, today) {
+    return rows
+      .map((row, index) => ({ row, index, band: bandOf(row, today) }))
+      .sort((a, b) => a.band - b.band || a.index - b.index)
+      .map(({ row }) => row);
+  }
+  ```
+
+  `today/priorityRows.js`: `priorityRows` returns `rows: todayOrder(rows, today)`.
+  `today/PriorityCard.jsx`: the `Card` gets `id="priority-tasks"` and `tabIndex={-1}`; comments.
+  `today/PriorityCard.module.css`: `scroll-margin-top` on `.priority`. `team/[userId]/page.js`:
+  `tone={task.tone}`.
+
+- O: `today/page.js` and `today/todayData.js` (Screens, Today all together), complete.
+
+### API
+
+All leave routes (LS) are under `src/app/api/leave-requests/`. Each counts against the calendar
+buckets of `holidays/calendarRoute.js` (`countWrite`/`countRead`: 60 writes and 120 reads a minute
+per person, holidays and leave together). `:id` goes through `idFrom(params, 'That request no longer
+exists.')`.
+
+| Route                                                               | Permission                                               | Body or query → returns                                                                                                                                                                                                                                                    | Errors and limits                                                                                                                      |
+| ------------------------------------------------------------------- | -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/leave-requests` (**new**)                                 | `attendance.correct`                                     | `?limit=` (1 to 30, default 30) → `{ items: LeaveRequest[], total, waiting }` (HR's view: waiting first, then those handled in the last 7 days; `listLeaveRequests({ viewer, limit })`, whose `handledSince` defaults to company today − 7, the WFH card's `HANDLED_DAYS`) | VALIDATION_FAILED, UPDATE_NEEDED (the module's `null` before 022 → `updateNeededError()` of `migration022.js`); read                   |
+| `POST /api/leave-requests` (**new**)                                | `attendance.self`                                        | `{ fromDate, toDate?, part?, leaveType, reason? }` → 201 `LeaveRequest`                                                                                                                                                                                                    | FORBIDDEN, VALIDATION_FAILED, CONFLICT (leave overlap, no approver), REQUEST_ALREADY_PENDING, UPDATE_NEEDED; write                     |
+| `GET /api/leave-requests/mine` (**new**)                            | `attendance.self`                                        | → `{ items: LeaveRequest[] }` (L13's window)                                                                                                                                                                                                                               | UPDATE_NEEDED; read                                                                                                                    |
+| `GET /api/leave-requests/preview` (**new**)                         | `attendance.self`                                        | `?fromDate=&toDate=&part=` → AskPreview (L10)                                                                                                                                                                                                                              | FORBIDDEN, VALIDATION_FAILED, UPDATE_NEEDED; read                                                                                      |
+| `POST /api/leave-requests/sick-today` (**new**)                     | `attendance.self`                                        | `{ note? }` → 201 `LeaveRequest`                                                                                                                                                                                                                                           | as POST, plus L5's; write                                                                                                              |
+| `POST /api/leave-requests/:id/cancel` (**new**)                     | `attendance.self`                                        | `{}` → `LeaveRequest`                                                                                                                                                                                                                                                      | NOT_FOUND, REQUEST_ALREADY_HANDLED, UPDATE_NEEDED; write                                                                               |
+| `POST /api/leave-requests/:id/approve` (**new**)                    | `attendance.correct`                                     | `{ fromDate, toDate?, part, paid, leaveType, note? }` → `{ request, entry }`                                                                                                                                                                                               | NOT_FOUND, FORBIDDEN, REQUEST_ALREADY_HANDLED, CONFLICT (overlap, other request, not tracked), VALIDATION_FAILED, UPDATE_NEEDED; write |
+| `POST /api/leave-requests/:id/decline` (**new**)                    | `attendance.correct`                                     | `{ reply? }` → `LeaveRequest`                                                                                                                                                                                                                                              | NOT_FOUND, FORBIDDEN, REQUEST_ALREADY_HANDLED, VALIDATION_FAILED, UPDATE_NEEDED; write                                                 |
+| `POST /api/project-tasks/[id]/work-status` (1.14, T)                | unchanged                                                | `toldNames` is now filled for `blocked` too (who the blocked notice reached)                                                                                                                                                                                               | body, permission, errors (400, 403, 404, 409, 429, 503) and the 60 a minute limit unchanged                                            |
+| `GET /daily-reports?date=&group=&mine=&blocked=` (page, **new**, R) | `team.view` (PM, Admin); others redirect to `/no-access` | Rules: the page address                                                                                                                                                                                                                                                    | the query is parsed by `dailyReportsQuerySchema`, which never errors: invalid values fall back to their defaults                       |
+| `GET /report?date=YYYY-MM-DD` (page, unchanged)                     | `report.self`, own report                                | the strip's and the notice's link                                                                                                                                                                                                                                          |                                                                                                                                        |
+
+Every code exists already (`REQUEST_ALREADY_PENDING`, `REQUEST_ALREADY_HANDLED` from the WFH flow);
+`UPDATE_NEEDED` is built in the guard (no `errors.js` change). The due job and the nudge have no
+route (worker only). The Daily reports page and Tasks to watch are read on the server; nothing is
+added to `src/app/api/**` for items 2 to 5.
+
+`src/modules/attendance/leaveAskSchemas.js` (LS; zod v4, every string length-checked):
+
+```js
+import { z } from 'zod';
+import { LEAVE_PARTS, LEAVE_TYPES } from './calendar';
+import { leaveCreateSchema } from './calendarSchemas';
+import { dateString } from './schemas';
+
+const blank = (schema) =>
+  z.preprocess((value) => (value === '' || value === null ? undefined : value), schema);
+const optionalText = (max, message) =>
+  z
+    .string({ error: 'This must be text.' })
+    .trim()
+    .max(max, message)
+    .nullable()
+    .optional()
+    .transform((value) => value || null);
+const part = z.enum(LEAVE_PARTS, { error: 'Pick full day, first half or second half.' });
+
+/** POST /api/leave-requests */
+export const leaveAskSchema = z.object({
+  fromDate: dateString('Pick the first day.'),
+  toDate: blank(dateString('Pick the last day.').optional()),
+  part: part.default('full'),
+  leaveType: z.enum(LEAVE_TYPES, { error: 'Pick casual, sick or other.' }),
+  reason: optionalText(500, 'Keep the reason to 500 characters or fewer.'),
+});
+
+/** POST /api/leave-requests/sick-today */
+export const sickTodaySchema = z
+  .object({ note: optionalText(500, 'Keep the note to 500 characters or fewer.') })
+  .default({});
+
+/** GET /api/leave-requests/preview */
+export const leaveAskPreviewSchema = z.object({
+  fromDate: dateString('Pick the first day.'),
+  toDate: blank(dateString('Pick the last day.').optional()),
+  part: blank(part.optional()).transform((value) => value ?? 'full'),
+});
+
+/** POST /api/leave-requests/:id/approve: Mark leave's fields without the person */
+export const leaveAskApproveSchema = leaveCreateSchema.omit({ userId: true });
+
+/** POST /api/leave-requests/:id/decline */
+export const leaveAskDeclineSchema = z
+  .object({ reply: optionalText(300, 'Keep the reply to 300 characters or fewer.') })
+  .default({});
+
+/** POST /api/leave-requests/:id/cancel (no fields) */
+export const leaveAskActionSchema = z.object({}).default({});
+
+/** GET /api/leave-requests (calendarSchemas' and schemas' limit and offset aren't exported) */
+const listLimit = z.coerce
+  .number({ error: 'Pick a number from 1 to 30.' })
+  .int({ error: 'Pick a number from 1 to 30.' })
+  .min(1, { error: 'Pick a number from 1 to 30.' })
+  .max(30, { error: 'Pick a number from 1 to 30.' })
+  .default(30);
+export const leaveAskListSchema = z.object({ limit: listLimit });
+```
+
+### Query cost (DECIDED 4e and 9)
+
+**Today** (every 60 s AutoRefresh for everyone who tracks):
+
+- Leave (LU): 1 indexed read of the person's requests (at most 10 rows) and the approver pools
+  (`leaveApproverOf`: two tiny `users` reads by role, `loadRecipientPools`, so the words name who
+  really decides, L13), in the card `Promise.all`. Sick today and the lines use data Today already
+  loads.
+- Missed-report strip (N): zero queries unless the person writes reports, tracks, yesterday was a
+  company working day and it is before the setting's lock; then two primary-key-like reads
+  (`attendance` and `daily_reports` by `(user_id, work_date)`), in parallel with the page's other
+  reads. From the lock on (12:00 by default) nothing is read. The week calendar read is the same two
+  queries over one more day on Mondays.
+- Priority order (T): no query; the order is computed over the rows already read.
+
+**Attendance, HR or Admin** (LU, LS): 2 reads (list up to 30, count); the "Asked for leave" Set
+comes from the list. PMs: none.
+
+**Every page, HR or Admin**: 1 indexed count for the badge (`status_from_date`), run alongside the
+existing one.
+
+**Ask dialog**: 1 preview read 300 ms after the last change (the Mark leave pattern).
+
+**Leave writes**: one short transaction each; approve adds the leave entry's own work (day rules as
+Mark leave). Mark leave gains two small statements on the `(user_id, status, from_date)` key
+(`closeCoveredWaiting`: the locking read, then the update only when a row was found), plus one
+audit row per closed request.
+
+**Check-in reminders (worker, each minute)**: 2 tiny reads (`listWaitingLeave`, pending WFH) only
+when at least one person is due a check-in reminder.
+
+**Blocked notice** (T):
+
+- Status control: as 1.14 (lock, `effectiveMap` twice). Only when the status becomes Blocked: one
+  `findPeople` and one or two notification inserts, as Done.
+- Report submit: **no new query**. `watchReportedDone` and `sendReportedDone` already read the
+  linked ids (1) and CONTRACT 29's queries 2 and 3 twice; the blocked check uses the same maps. Per
+  task that newly became Done or Blocked: `findById`, `projects.findById`, `findPeople` and the
+  inserts (only tasks that changed).
+
+**Tasks to watch, person page** (T): one query, 1.14's `listOpenTasks` plus the two conditions of
+Words, Open line (the linked task is open; no replacing line):
+
+```sql
+SELECT t.id, t.title, t.status, t.first_reported_on, t.project_task_id, r.work_date, r.user_id,
+       u.name, u.avatar_url, e.project_id, e.project_request_id, p.pm_id,
+       COALESCE(p.name, pr.name) AS project_name, p.color
+FROM report_tasks t
+JOIN report_entries e ON e.id = t.entry_id
+JOIN daily_reports r ON r.id = e.report_id
+JOIN users u ON u.id = r.user_id
+LEFT JOIN projects p ON p.id = e.project_id
+LEFT JOIN project_requests pr ON pr.id = e.project_request_id
+LEFT JOIN project_tasks pt ON pt.id = t.project_task_id
+WHERE r.user_id IN (?) AND r.status = 'submitted' AND t.status IN ('in_progress', 'blocked')
+  AND r.work_date >= ? AND t.carry_closed_at IS NULL
+  AND (t.project_task_id IS NULL OR pt.status = 'open')
+  AND NOT EXISTS (SELECT 1 FROM report_tasks t2 JOIN report_entries e2 ON e2.id = t2.entry_id
+                  JOIN daily_reports r2 ON r2.id = e2.report_id
+                  WHERE t2.carried_from_task_id = t.id AND r2.status = 'submitted')
+  AND NOT EXISTS (SELECT 1 FROM report_tasks t3 JOIN report_entries e3 ON e3.id = t3.entry_id
+                  JOIN daily_reports r3 ON r3.id = e3.report_id
+                  WHERE r3.user_id = r.user_id AND r3.status = 'submitted'
+                    AND r3.work_date > r.work_date
+                    AND (e3.project_id = e.project_id
+                         OR e3.project_request_id = e.project_request_id)
+                    AND (LOWER(TRIM(t3.title)) = LOWER(TRIM(t.title))
+                         OR (t.project_task_id IS NOT NULL
+                             AND t3.project_task_id = t.project_task_id)))
+ORDER BY t.first_reported_on, r.work_date, t.id
+```
+
+Index `daily_reports (user_id, work_date)` (range per person, also for the replacing line's later
+days), the entries' and lines' FK indexes, the `carried_from_task_id` index for the first `NOT
+EXISTS`, the `project_tasks` primary key. Then `holidaysSince` (one query, or none) as now. (A
+`NULL = NULL` compare is never true, so a project entry never matches a request entry.) The team card uses the same query without the `IN` list (plus the active, Admin and
+`inProgressBy` conditions and `LIMIT 501`): still one query, never one per person.
+
+**Due job, once a working day** (T; no query per person):
+
+1. `listDueAssigned` (one query):
+   `SELECT pt.id, pt.title, pt.priority, pt.due_date, pt.created_at, pt.project_id, p.name, p.status,
+p.pm_id, a.id, a.name, a.role, a.status, a.tracks_attendance, a.joined_on, CASE WHEN EXISTS
+(SELECT 1 FROM project_members m WHERE m.project_id = pt.project_id AND m.user_id =
+pt.assignee_id) THEN 1 ELSE 0 END AS is_member FROM project_tasks pt JOIN projects p ON p.id =
+pt.project_id JOIN users a ON a.id = pt.assignee_id WHERE pt.status = 'open' AND pt.due_date <= ?
+AND p.status IN ('active','on_hold') AND a.status = 'active' ORDER BY pt.assignee_id,
+pt.due_date, pt.priority, pt.created_at, pt.id LIMIT 5001` (portable: no window function, no
+   GROUP BY).
+2. `attendance.loadCalendar` for those people and today: holidays (1) and leave entries (1).
+3. `attendance.listWaitingLeave` (1; before 022 the guard answers `[]` after the failed statement).
+4. `workStatusMap(taskIds)`: task rows by primary key (1) and the latest counted lines (1 per 500
+   ids).
+5. One `INSERT` of every row (per 500 rows), in one transaction.
+
+About seven statements a day, plus `runOnce`'s two `job_runs` writes. In cron mode (a new process
+each minute) each minute of the window after the run tries one `job_runs` insert that fails as a
+duplicate (the existing daily-job pattern, at most 119 a day); outside the window nothing runs.
+
+**Daily reports page** (R), per render (every minute while the date is today):
+
+1. **Lines of the date**: `listDayLines` (one query; `daily_reports (work_date, status)`, then key
+   joins; `LIMIT 3001`).
+2. **Not in yet**: `listTrackedPeopleDay(date, { withAdmins })` (one query, existing).
+3. **The day**: `attendance.companyDay(date)` (cached 30 s per process; one holidays query on a
+   miss).
+4. **Tasks to watch**, today only: `listOpenLines` (one query for the whole team, replacing one
+   query per person; `daily_reports (work_date, status)` range of 30 days or `report_tasks
+(status, first_reported_on)`; the `NOT EXISTS` uses the `carried_from_task_id` key;
+   `LIMIT 501`).
+5. Today only, when (4) has rows: `holidaysSince` (one holidays query).
+6. Today only, when the date has no submitted report: `lastWorkingDayBefore(today)` (one holidays
+   query).
+
+So 3 queries for a past date and 4 to 6 for today; never one per person, report or line. Settings
+come from the in-process cache. The toolbar re-runs the same reads (server navigation); a day is
+small (about 26 reports x 3 entries x 3 lines). The Team board's refresh costs about 8.
+
+**The nudge job** (N, `missing-report-nudge`):
+
+- Outside its window (before office start, after yesterday's lock, a day off, a day after a day
+  off): `companyNow()` (cached settings and company day) and `companyDay(yesterday)` (cached), **no
+  `job_runs` insert**.
+- Inside the window, once: (1) `attendance.listForDate(yesterday)` (`work_date` index); (2)
+  `users.findByIds(ids)` (primary key); (3) `listDayReports(ids, yesterday)` (unique key); and only
+  when someone is left (4) `loadCalendar` over yesterday and today for them (holidays, leave: two
+  queries) with (5) `listWaitingLeave` for today (one). Then one transaction: one multi-row
+  `notifications` insert (`notifyEach`, per 500 rows) and one multi-row `slack_outbox` insert
+  (`queueDms`, per 500 rows; none when Slack or the switch is off). No read or write per person.
+- After it ran, in cron mode (a new process every minute), each tick until the lock makes the one
+  failing `job_runs` insert (1062) that every daily job makes (`runOnce` `handledKeys` is per
+  process); it stops at the lock, not at midnight.
+
+**How DECIDED 9 is met**: neither morning job loops over people; each makes a **fixed** number of
+grouped statements (the due job about seven, the nudge about eight), the same for 3 people or 300,
+and the service tests count them (knex `query` events) for 3 and 12 people. They are more than "one
+or two" because §4 keeps each module's tables behind its own service (attendance, users, reports,
+projectTasks, notifications, slack each read or write their own), and folding them into one
+cross-module query would break that rule (Choices made).
+
+### Limits
+
+- Leave: reason 500, note 500, reply 300 characters. A request spans at most 366 days and starts
+  within the next 365. HR card: 30 items (waiting first), handled for 7 days. Today: 10 lines,
+  decided ones for 3 days. 60 writes and 120 reads a minute per person (the calendar buckets).
+- Due job: reads at most 5,000 due rows a run (`DUE_SAFETY_LIMIT`; past that, the first 5,000 rows
+  in the read's order, by person id, with the last person's rows left out whole so no bell counts
+  short: the people with the highest ids get no bell that day; one warning per process); one bell per person per working day; up to 3 titles per group in the body,
+  then "and N more"; title 200, body 500, link 300.
+- `notifyEach` and `queueDms`: 500 rows per INSERT statement.
+- Blocked notice: one per recipient per change; no time guard; the work-status route 60 a minute
+  per person.
+- Tasks to watch (person page): lines whose latest version is from the last 30 days (as now); no row
+  cap (as now). `listOpenLines` takes up to 1,000 ids.
+- Daily reports: 3,000 lines per date (then "Showing the first 3,000 tasks of this day." and one log
+  warning per process); Tasks to watch (team) reads the oldest 500 (then "Showing the oldest
+  500."), shows 8 and all on "Show N more"; it looks back 30 calendar days on each line's latest
+  version (a line nobody re-reported for 30 days drops off even if still open); Not in yet has no
+  cap (the tracked team).
+- The nudge: one bell and at most one DM per person per company date (`report_missing:<date>`);
+  titles under 200 characters (they are about 60).
+
+### Hosting and cost
+
+- **No new npm dependency, process, cron line or setting.** One table (two keys) from 022. No disk
+  use.
+- **Two new jobs** run inside the existing one-minute `worker:cron` line (a few milliseconds when
+  idle; neither waits on Gemini, so neither is a slow job). Each does its real work once a working
+  morning: about seven (due) and eight (nudge) light statements.
+- **Database**: every new read is indexed and bounded. Today's minute refresh gains at most one
+  leave read (two for HR and Admins) and, until the lock, two key reads; Attendance gains two reads
+  for HR and Admins; every page gains one indexed count for HR and Admins; the Daily reports page's
+  minute refresh costs 4 to 6 small queries per open PM or Admin tab.
+- **Migration 022**: one `CREATE TABLE` on a pinned connection with a 30 s lock wait; nothing is
+  rebuilt; run with the lean migrate line (README). Deploy before migrate is guarded (Deploy before
+  migrate).
+- **Memory and the process limit**: unchanged. The due job holds at most 5,000 small rows; the Daily
+  reports page at most 3,000 lines; no long requests.
+- **Slack and Gemini**: Gemini is never called by 1.15. Slack gets only the nudge DMs (one batched
+  insert into the existing outbox, sent by the existing outbox job).
+
+### Conflicts between the part drafts, and how this section settles them
+
+The three drafts (leave, tasks, reports) were written apart. Where they met, this section decides
+as follows; the rest of the section is already written this way.
+
+1. **One open-lines read.** Tasks proposed `listOpenLines` (in a new `openLinesRepo.js`, replacing
+   `repo.listOpenTasks`); reports proposed `listWatchLines` (in a new `watchRepo.js`) for the same
+   lines across the team. Settled: one read, `listOpenLines`, owned by T, with reports' extra
+   options merged in (`withAdmins`, `activeOnly`, `inProgressBy`, `limit`, `userIds: null` for
+   everyone). There is no `watchRepo.js` and no `listWatchLines`. R calls `listOpenLines`.
+2. **One label rule for Tasks to watch.** The person page (T) and the team card (R) both label lines.
+   Settled: T's pure `watchLine` (in `employeeTasks.js`) gives `blocked`, `stuck`, `days`, `label`
+   and `tone`; R's `watchList` maps rows through it and only adds links, meta and filters. O writes
+   `watchLine` for real first (short and pure), so R never waits.
+3. **`TASK_LOOKBACK_DAYS`** moves from `employee.js` to `employeeTasks.js` (exported), so the person
+   page and the team card share one 30-day lookback.
+4. **Off this morning.** Tasks skipped the due bell for approved or waiting leave with part `full` or
+   `first_half`; reports skipped the nudge for full-day approved leave only (its choice 23: "a
+   waiting leave request doesn't skip anyone"); leave skipped the check-in reminder for any waiting
+   request covering the day. Settled: one rule for all three (Words, Off this morning): approved or
+   waiting, part `full` or `first_half`. A waiting second-half request no longer skips the check-in
+   reminder (the person works the morning, as approved second-half leave). Read through one new
+   LS read, `attendance.listWaitingLeave({ date })`, used by the due job, the nudge and
+   `waitingAskUserIds`.
+5. **The morning slot.** Two jobs at office start (reports' could-not-decide 4). Settled: two jobs,
+   each with its own run key, window and owner (Rules, The morning slot), registered by O in one
+   place: after `lateAlertsJob`, the nudge first, then the due job, before `cleanupJob`.
+   `runOnce.test.js` stays as it is; each job gets its own job test (`missingReportNudgeJob.test.js`,
+   N; `taskDueRemindersJob.test.js`, T).
+6. **Per-person loops.** The reports draft queued one Slack DM per person (`queueDm` in a loop) and
+   could not decide on DECIDED 9 (its could-not-decide 2). Settled: the nudge writes its bells with
+   O's **new** `notifications.notifyEach` (one statement) and its DMs with N's **new**
+   `slack.queueDms` (one statement); the due job uses `notifyEach` too. Each job makes a fixed
+   number of grouped statements (about seven and eight), never one per person; the tests count them
+   for 3 and 12 people (Query cost, How DECIDED 9 is met; Choices made).
+7. **Notification counts.** Each draft set its own counts (leave: 49, 20, 29). Settled once:
+   **52 types, 21 important, 31 normal**, rows 47 to 52 in §26 (Other section edits). O owns
+   `alerts.js` and its test.
+8. **Shared Today files.** `today/page.js` and `today/todayData.js` were touched by all three drafts.
+   Settled: O writes both, complete, first (Screens, Today all together), against stubs of
+   `todayLeave.js`, `LeaveLinks.jsx`, `MissedReportStrip.jsx` and `reports.missedReportFor`. No
+   builder edits them.
+9. **`dashboard/service.js`** (leave's badge count and reports' `getDailyReports` export): O writes
+   both, complete, first.
+10. **`navigation.js` and `NavIcon.jsx`**: reports gave the icon to O; settled: R owns both (and
+    `navigation.test.js` and the PM list in `tests/services/aiAskRoute.test.js`, which pins the
+    PM's nav keys), since only the Daily reports item changes them.
+11. **`cron.js`, `index.js`, `workerJobs.test.js`**: reports gave them to N, tasks to O. Settled: O,
+    first, with stub job files that T and N replace.
+12. **`noSlackNoAi.test.js`** (tasks gave it to T, reports to D): settled: O last, adding every
+    builder's new files and the AI pattern of Rules, Nothing to Slack or AI. LS's own
+    `leaveAskPrivacy.test.js` covers the leave files.
+13. **Builders.** The reports draft's D becomes **R**; leave's single L is split into **LS**
+    (server) and **LU** (screens) so no builder holds too much; N stays N; tasks' T stays T.
+14. **Prototype keys.** Each draft named its own frames; settled in Design (one set of keys, with
+    the mapping of the drafts' names).
+15. **The version file** is `src/config/version.js` (the leave draft said `src/lib/version.js`, which
+    doesn't exist); `navigation.js` is `src/config/navigation.js` (not `src/lib/`).
+16. **Words of the blocked notice.** DECIDED 2b gave "Simran is blocked on a task" / "Go live ·
+    acme-store. Open it to help." as text **like** the notice. The tasks draft chose "Simran Kaur
+    says a task is blocked" (the full name, true also when a manager sets Blocked on someone's
+    task, and the shape of 1.14's done notice). Kept, and listed in Choices made for the owner.
+
+### Files and owners
+
+Six builders and O, so no file has two owners. A file listed for one builder is edited only by that
+builder. Where a builder needs another's piece that isn't there yet, it codes against this section
+and uses O's stub (the §6 stub rule); the owner replaces it. Each builder writes the tests of its
+own files. Files O changes first (stubs, one export or spread line) belong to their builders
+afterwards, except those marked **complete**, which O alone edits.
+
+| Owner                                                   | Builder                 | Files                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ------------------------------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| orchestrator                                            | O (first)               | `db/migrations/022_leave_requests.js` (new) and `tests/services/{migration022.test.js,migration022Kit.js}` (new); `.github/workflows/migration-check.yml`: the existing step "Migrate down for 018 only" becomes "Migrate down for 022, then 018" and runs `node --disable-wasm-trap-handler node_modules/knex/bin/cli.js migrate:down 022_leave_requests.js` before its 018 line (018's down can't drop `leave_entries` while `leave_requests` points at it: MySQL 8.4 errno 3730, after it has already dropped 018's columns and two tables; the file's top comment says so, as it does for 020 then 019); then 022 down, up, down, up on MySQL 8.4; then, one file at a time, `npx vitest run tests/services/migration022.test.js tests/services/attendanceLeaveAsks.test.js tests/services/attendanceLeaveAskDecide.test.js tests/services/blockedNotice.test.js tests/services/dueReminders.test.js tests/services/openLines.test.js tests/services/dailyReports.test.js tests/services/missedReportNudge.test.js tests/services/slackQueueDms.test.js`, so every new grouped or locking query meets MySQL 8.4 strict before live); `tests/services/{migration018,migration018Rerun}.test.js` (`await db.migrate.down({ name: '022_leave_requests.js' });` before each 018 down, because of the foreign key to `leave_entries`), and every other test that rolls migrations back checked (`grep -rn "migrate.down\|migrate.rollback" tests/services`: none other goes below 018); `src/modules/attendance/migration022.js` (**complete**) and `tests/unit/migration022Guard.test.js` (new); `src/config/version.js` ('1.15'); `src/modules/notifications/alerts.js` (**complete**: six types, the `leave_request` group, the comment) and `tests/unit/notificationAlerts.test.js` (52, 21, 31, the six TABLE rows); `src/modules/notifications/service.js` (`notifyEach`, **complete**) and `tests/services/notifications.test.js` (its cases); `src/worker/cron.js` and `src/worker/index.js` (**complete**: both job lines and comments) and `tests/unit/workerJobs.test.js` (both jobs in both lists, after `lateAlertsJob`, before `cleanupJob`, not in `SLOW_JOBS`); `src/app/(app)/today/{page.js,todayData.js}` (**complete**, Screens: Today all together); `src/modules/dashboard/service.js` (**complete**: `getDailyReports` export, the leave count in `approvalCounts`); `src/modules/dashboard/employeeTasks.js` (`export const TASK_LOOKBACK_DAYS = 30` and `watchLine` written for real: short and pure; `employee.js` keeps its own constant until T imports this one); **stubs** with the exact signatures of Modules, so every builder starts green: `attendance/leaveAskExports.js` (the stub answers of Modules) and its one `index.js` spread line; `projectTasks/dueReminders.js` (`sendDueReminders` → `{ told: 0, tasks: 0, capped: false }`) and its `projectTasks/service.js` re-export line; `dashboard/openLinesRepo.js` (`listOpenLines` → `[]`); `dashboard/dailyReports.js` (`getDailyReports` → an empty `DailyReportsData` for the date); `reports/missedReport.js` (`missedReportFor` → null, `sendMissedReportNudges` → `{ nudged: 0, dms: 0 }`) and its `reports/service.js` export line; `src/worker/jobs/{taskDueReminders,missingReportNudge}.js` (`tick` → null); `src/app/(app)/today/todayLeave.js` (`loadLeaveAsk` → null), `LeaveLinks.jsx` and `MissedReportStrip.jsx` (render null); **`db/demo/*`** (on acme-store for Simran: an open P3 "Fix the cart total" due two working days before the demo's today, an open P2 "Product page copy" due today, and an overdue P2 she set Reported done; Ankit's blocked line "Schema markup for the product pages" kept open and unclosed; two waiting leave requests (an employee's casual leave next week, a second employee's sick day for the next working day) and one declined request with a reply, from people other than those the e2e specs sign in as for attendance counts; no notification rows for the new types) and the demo test of the changed builder (`tests/unit/demoHrTools.test.js`, `demoMyTasks.test.js`, or a new `tests/unit/demoLeaveRequests.test.js`), so F's specs have their rows from the start. The three acme-store tasks get **no phase** ("No phase yet"), so the phase counts stay ('Development, current phase, 6 of 12 tasks done' in `project-plan.spec.js` 126 and 245). O also changes `tests/e2e/project-board.spec.js` (line 210: `/19 of 29 tasks done/` → `/19 of 32 tasks done/`) and `tests/e2e/project-plan.spec.js` (line 121: `'19 of 29 tasks done'` → `'19 of 32 tasks done'`), updates the header comment of `db/demo/projectPlans.js` (acme-store "10 left" becomes 13; the sentence "New tasks are never for Vishal or for anyone on the project" gains the three 1.15 tasks for Simran), re-runs `npx vitest run tests/unit/demoProjectPlans.test.js` (acme-store must stay off track with 13 left) and greps the other specs that read acme-store or Simran's tasks (`grep -rln "acme-store\|simran" tests/e2e`) for counts the new tasks change; README unchanged until last |
+| orchestrator                                            | O (last)                | `README.md` and `tests/unit/hostScripts.test.js` (README, below); `docs/CONTRACT.md` (this section and Other section edits); `docs/design/leave-and-reports-prototype.html` fixed where this section won; `tests/unit/noSlackNoAi.test.js` (every builder's new files and the AI pattern of Rules, Nothing to Slack or AI); `scripts/doctor.js` only if its 022 line needs words (it shouldn't: `migrate.list()` names 022); leftovers reported by builders; the full unit, service and e2e runs and `next build`; screenshots against the prototype                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| attendance (server)                                     | LS (leave server)       | `src/modules/attendance/{leave,leavePreview,checkinReminders}.js` (L8, L10, L12); new `src/modules/attendance/{leaveAskRules,leaveAskRepo,leaveAskClose,leaveAsks,leaveAskDecisions,leaveAskReads,leaveAskSchemas}.js`; `leaveAskExports.js` and `index.js` (after O's first versions); new routes `src/app/api/leave-requests/{route.js,mine/route.js,preview/route.js,sick-today/route.js,[id]/approve/route.js,[id]/decline/route.js,[id]/cancel/route.js}`; tests: `tests/unit/{leaveAskRules (new),leaveAskPrivacy (new)}.test.js`, `tests/services/{attendanceLeaveAsks (new),attendanceLeaveAskDecide (new),attendanceLeaveAskGuard (new),attendance.checkinReminders,dashboardNavBadges,attendanceLeave,attendanceLeavePage}.test.js` (`attendanceLeave` and `attendanceLeavePage` must pass unchanged after the L8 extract)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| today, attendance (client)                              | LU (leave screens)      | `src/app/(app)/today/{todayLeave.js,LeaveLinks.jsx}` (after O's stubs); new `src/app/(app)/today/{leaveAskOptions.js,leaveAskForm.js,LeaveAskDialog.jsx,LeaveAskCancelDialog.jsx,SickToday.jsx}` and their CSS modules (`LeaveLinks.module.css`, `LeaveAskDialog.module.css`, `SickToday.module.css`); `src/app/(app)/today/{CheckInCard.jsx,CheckInCard.module.css}`; `src/app/(app)/attendance/{page.js,attendanceData.js,dayRows.js,LeaveDialog.jsx,LeaveFields.jsx,leaveForm.js,useLeavePreview.js}`; new `src/app/(app)/attendance/{leaveRequestsCard.js,LeaveRequestsCard.jsx,LeaveRequestsCard.module.css,LeaveRequestActions.jsx,LeaveDeclineDialog.jsx}`; tests: `tests/unit/{leaveAskForm (new),leaveAskOptions (new),leaveRequestsCard (new),leaveForm}.test.js`, `tests/services/{attendancePage.leaveAsks (new),todayLeaveAsk (new),attendancePage,attendancePage.wfh}.test.js` (the last two stay green)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| projects, dashboards (server), worker job, Today's card | T (tasks)               | `src/modules/projectTasks/{reportedDone,reportedDoneCopy,workStatus,service}.js` (`service.js` after O's line); new `src/modules/projectTasks/{dueRules,dueCopy,dueRepo}.js`; `dueReminders.js` (after O's stub); `src/worker/jobs/taskDueReminders.js` (after O's stub); `src/modules/dashboard/openLinesRepo.js` (after O's stub), `employeeTasks.js` (after O's first version), `employee.js`, `repo.js` (only `listOpenTasks` removed); `src/components/task/workStatusView.js`; `src/app/(app)/today/{priorityRows.js,PriorityCard.jsx,PriorityCard.module.css}` and new `src/app/(app)/today/priorityOrder.js`; `src/app/(app)/team/[userId]/page.js` (one line); tests: `tests/unit/{dueCopy (new),dueRules (new),priorityOrder (new),tasksToWatch (new),reportedDoneCopy,taskWindowStatus,boardCodeSize}.test.js`, `tests/services/{blockedNotice (new),dueReminders (new),taskDueRemindersJob (new),openLines (new),reportedDone,dashboard.employee,todayWorkStatus}.test.js`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| dashboards (Daily reports), shell                       | R (Daily reports)       | new `src/app/(app)/daily-reports/{page.js,loading.js,ReportsUrlProvider.jsx,ReportsToolbar.jsx,FilterToggle.jsx,ReportsBusy.jsx,DayPicker.jsx,WatchCard.jsx,ReportsCard.jsx,ReportGroup.jsx,ReportLine.jsx,NotInYetCard.jsx}` and their CSS modules (`page.module.css`, `loading.module.css`, `ReportsToolbar.module.css`, `FilterToggle.module.css`, `DayPicker.module.css`, `WatchCard.module.css`, `ReportsCard.module.css`, `NotInYetCard.module.css`); new `src/modules/dashboard/{dailyReportsRepo,dailyReportsView,dailyReportsKeys,watchLines}.js`; `dailyReports.js` (after O's stub); `src/config/navigation.js`; `src/components/NavIcon.jsx` (the `ClipboardList` shape); tests: `tests/unit/{dailyReportsView (new),dailyReportsKeys (new),watchLines (new),reportsToolbar (new),navigation}.test.js`, `tests/services/dailyReports.test.js` (new), and `tests/services/aiAskRoute.test.js` (one change: in "the Ask Daybook nav item", the PM list gains `'dailyReports'` after `'team'`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| reports, slack, worker job, Today's strip               | N (missed-report nudge) | new `src/modules/reports/{missedReportRule,missedRepo}.js`; `missedReport.js` and `reports/service.js` (after O's stub and line); new `src/modules/slack/queueDms.js` and its one re-export line in `src/modules/slack/service.js`; `src/worker/jobs/missingReportNudge.js` (after O's stub); `src/app/(app)/today/MissedReportStrip.jsx` (after O's stub) and new `MissedReportStrip.module.css`; `src/app/(app)/settings/SlackSection.jsx` (the help text only); tests: `tests/unit/{missedReportRule (new),missedReportStrip (new)}.test.js`, `tests/services/{missedReportNudge (new),todayMissedReport (new),missingReportNudgeJob (new),slackQueueDms (new)}.test.js`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| orchestrator                                            | F (end to end)          | new `tests/e2e/{leave-requests,blocked-and-due,daily-reports,missed-report}.spec.js`; changed `tests/e2e/{my-tasks-status,smoke,no-sideways-scroll}.spec.js` (the Blocked toast body and `toldNames`; the PM and Admin nav with "Daily reports" after "Team" and the page in the screens list; `/daily-reports`, `/daily-reports?group=project&blocked=1` and Today and Attendance with the new pieces from 390 to 2560 px); any spec that pins HR's or the Admin's Attendance badge number or the demo's waiting counts (F checks with `grep -rn "Attendance" tests/e2e`); `tests/e2e/support/fixtures.js` (leave helpers: `askLeave(email, body)` and `decideLeave(email, id, action, body)` through `context.request`) and `tests/e2e/support/demoData.js` (new `demoAnchorDate()`, `demoDayBefore(date, n)`, `setReportState(email, date, { status, locksAt })`, `restoreReportState(email, date, saved)`, `leaveRequestsFor(email)`; knex only)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+
+Contracts the others code against: LS's `listWaitingLeave`, `waitingAskUserIds`,
+`countWaitingLeave`, `leaveApproverOf`, `listMyLeaveRequests`, `listLeaveRequests`,
+`previewMyLeave` and the leave routes (LU, T, N, O, F); T's `listOpenLines`, `watchLine`,
+`TASK_LOOKBACK_DAYS` (R), `priorityOrder.js` (none outside T), `sendDueReminders` (O's job lines);
+R's `DailyReportsData` and `dailyReportsHref` (F); N's `missedReportFor` and
+its answer (O's `todayData.js`), `queueDms` (none outside N); O's `migration022.js`, `notifyEach`,
+the alert types, the Today wiring and `approvalCounts`. No other file changes: `TopBar`,
+`Segmented`, `DateSwitcher`, `FilterPills`, `Select`, `Tag`, `StatusCell`, `PriorityTag`, `Dialog`,
+`AutoRefresh`, `apiClient`, `route.js`, `errors.js`, `permissions.js`, `reports/submit.js`,
+`reports/reminders.js`, `reports/view.js`, `reports/drafts.js`, `reports/repo.js`,
+`dashboard/history.js`, `dashboard/teamBoard.js`, `slack/enqueue.js`, `slack/outbox.js`, the settings
+schema and `tests/services/runOnce.test.js` stay as they are.
+
+### Tests and version
+
+- **Unit** (node only, no jsdom; `react-dom/server` rendering and the 1.13 motion fakes):
+  - `migration022Guard.test.js` (O, new): `isMissing022` true for 1146 naming `leave_requests`, false
+    for 1146 naming `leave_entries` and for 1054; `guard022Write` throws `UPDATE_NEEDED` with the
+    sentence; `guard022Read` answers the fallback; one warning per process, with the 1.15 words.
+  - `notificationAlerts.test.js` (O): 52 types, 21 important, 31 normal, the six rows, the
+    `leave_request` group.
+  - `workerJobs.test.js` (O): both new jobs in `MINUTE_JOBS` and `JOBS`, after `lateAlertsJob`, the
+    nudge before the due job, before `cleanupJob`, not in `SLOW_JOBS`.
+  - `leaveAskRules.test.js` (LS, new): L2's order and every message; today at 23:59 and 00:01 in the
+    company zone; a year and a day; a half on two days; `askNotice` never contains the type or
+    reason; `offThisMorning` for the three parts; `approverOf`: an employee with HR approvers
+    `'hr'`, an employee with Admin approvers (no HR) `'admin'`, an HR person with Admin approvers
+    `'admin'`, an HR person with HR approvers (no Admin) `'hr'`, an Admin `'other-admin'`, none
+    `null`.
+  - `leaveAskPrivacy.test.js` (LS, new): a source scan of `src/` that checks Rules, Nothing to
+    Slack or AI, "Leave requests", sentence by sentence: no leave-request file imports Slack,
+    `queueDm` or the AI; the two strings only in the allowed files; the pattern in none of the
+    scanned files (the `ai*`, `slack` and `worker/jobs` folders, `hrSummary*`, every file that
+    imports `@/modules/slack` or `@/modules/ai*`, every attendance file that imports `./reminders`
+    or `./reminderMessages`, found by reading the imports, not from a fixed list); the two
+    exceptions by file name, with only their allowed words removed; "reads at least the ten
+    attendance files of `4d78ca2`" so the scan can't silently find nothing.
+  - `leaveAskForm.test.js` (LU, new): `selfPreviewLines` (each line, blocked for overlap and zero,
+    marigold only when today is covered and the part isn't second half, the one-day and the
+    longer-range wording), `askBody`, Last day following First day; a preview `VALIDATION_FAILED`
+    (a two-year span: "Ask for up to a year at a time." under Last day) blocks Send.
+  - `leaveAskOptions.test.js` (LU, new): every line's words, the `'hr'`, `'admin'` and
+    `'other-admin'` wording (`askWords`), the 3-day window, cancelled never shown, approved hidden
+    without an entry, approved left out when its entry is `upcomingLeave` or covers today,
+    `askedTodayText` for the three parts, aria-labels (Cancel, and "Ask HR for leave" and its two
+    other forms).
+  - `leaveRequestsCard.test.js` (LU, new): Today and Past tags, the own-request note for an HR and
+    an Admin viewer (no buttons), handled lines (a decline reply without quotes, as WFH), `more`,
+    `askedOn`.
+  - `leaveForm.test.js` (LU, extended): `initialLeaveForm({ request })`.
+  - `dueCopy.test.js` (T, new): every row of the due table word for word; the year outside today's
+    year; "and 2 more" with five titles; cuts at 200 and 500; `dueLink('today')` and
+    `dueLink('mine')`.
+  - `dueRules.test.js` (T, new): `duePageOf` for employee, HR, tracked Admin (today), PM, untracked
+    Admin (mine), inactive (null); `countsOnPage`: Today rule (Active only; member or Admin; a
+    non-member employee no; On hold no), Mine rule (Active and On hold; Admin any; PM by `pm_id` or
+    member; another PM no); Completed never; `offThisMorning` for the three parts; `splitDue` keeps
+    order; `notYetJoined`.
+  - `priorityOrder.test.js` (T, new): overdue, due today, the rest; each band keeps the given order
+    (a P3 overdue before a P1 due later; two overdue keep P1 first); Reported done not lifted; no due
+    date not lifted; `today` null leaves the order; stable; the input is not changed.
+  - `tasksToWatch.test.js` (T, new; `@/modules/attendance` mocked): blocked lines always listed (a
+    line from today too), first, red, "Blocked", oldest first; in progress unchanged (2-day start,
+    stuck flag, days desc); `stuckCount` in progress only; `blockedCount`; subtitle and empty text
+    for settings 5 and 1; `watchLine` fields.
+  - `reportedDoneCopy.test.js` (T, changed): `blockedText` words and cuts; `blockedLink` for the
+    person, the creator and the PM; the 1.14 cases unchanged.
+  - `taskWindowStatus.test.js` (T, changed): `statusToast('blocked', ['Riya Kapoor'])` →
+    `{ title: 'Status changed to Blocked.', body: 'Riya Kapoor gets a notification.' }`;
+    `statusToast('blocked', [])` → the title only.
+  - `boardCodeSize.test.js` (T, changed): `today/priorityOrder.js` joins the Today code list (300
+    and 50 caps).
+  - `dailyReportsKeys.test.js` (R, new): defaults left out of links; key order; arrays take the
+    first item; `2026-02-30`, `12/09/2026`, `''` → null date; `group=table` → person; `mine=yes` →
+    off; `mine=1` and `blocked=1` round-trip; a future date is the service's job (not the parser's).
+  - `dailyReportsView.test.js` (R, new): By person A to Z; lines Blocked, In progress, Done then the
+    report's order; By project A to Z with requests last; hours per entry and per person; planned
+    "no hours" and its blocked line counted by Blocked only; "Name (requested)" and left out under
+    My projects; My projects keeps only `pm_id` entries and the day total stays; Blocked only drops
+    groups without blocked lines; the pill count (after My projects, before Blocked only);
+    subtitles; "First reported" only before the date and only for open statuses; closed notes; the
+    task link's href and name; "Submitted" same day vs another day; "Edited"; "Deactivated"; "No
+    tasks in this report."; every empty state and its button; Not in yet: due and draft before the report
+    time, Missing from it, Missing on past dates, nobody checked in, a day off and a holiday; live
+    texts (singular and plural); `capped`.
+  - `watchLines.test.js` (R, new): blocked kept at any age; in progress kept only when stuck (5-day
+    setting: 4 working days not, 5 yes; a holiday in between); label "In progress 6 days" (through
+    `watchLine`); meta same day vs two days; oldest first with ties; the title links to the task,
+    else the person (and then the person isn't linked again); My projects and Blocked only.
+  - `reportsToolbar.test.js` (R, new): a PM sees "My projects", an Admin doesn't; `aria-pressed`
+    values; "Blocked only (3)".
+  - `navigation.test.js` (R, changed): PM keys `['projects', 'team', 'dailyReports', 'myTasks',
+'screenTime', 'attendance', 'requests', 'mySettings']`; the CEO's list gains `dailyReports`
+    after `team`; HR and employees never; `activeNavHref(items, '/daily-reports')` is
+    `/daily-reports` and `activeNavHref(employeeItems, '/reports')` stays null.
+  - `missedReportRule.test.js` (N, new): each of steps 1 to 7 alone turning the answer off: a PM; an
+    inactive person; tracking off; Monday (yesterday Sunday); yesterday a holiday; full-day leave
+    yesterday (a half day still on); not checked in; submitted; a draft (on); before and after the
+    setting's lock; a stored `locks_at` earlier than the setting (off); `unlocked_until` later (on,
+    and its time used); `same_day_23:59` (off); the text with today's lock, another day's lock and
+    last year's date; the href; the DM text (date and link only).
+  - `missedReportStrip.test.js` (N, new): the words, the button's href and hidden text,
+    `role="status"`.
+  - `noSlackNoAi.test.js` (O last, changed): "reads the new files of 1.15 too" (`dueReminders`,
+    `dueRules`, `dueCopy`, `dueRepo`, the `dailyReports*` and `watchLines` files, `openLinesRepo`,
+    `missedReport*`, `missedRepo`); the dashboard files import neither `@/modules/slack` nor
+    `@/modules/ai*`; the new reports files import no `@/modules/ai*`; the AI scan pattern of Rules.
+  - `hostScripts.test.js` (O last): README, below.
+- **Services** (MariaDB locally; the files in the workflow's list also on MySQL 8.4):
+  - `migration022.test.js` + `migration022Kit.js` (O, new): columns (type, null, collation), both
+    keys, the three foreign keys and their rules, up twice (rerun), down then up, the 1050 path
+    (CREATE already done), down when the table is missing.
+  - `notifications.test.js` (O, changed): `notifyEach` writes one row per item with its own words;
+    drops bad ids; the first item per person and type wins; throws under Vitest for an unlisted
+    type; 0 items → 0 and no query; 1,200 items → three INSERT statements, all rows.
+  - `attendanceLeaveAsks.test.js` (LS, new): request rules end to end; overlap with an entry and with
+    a waiting request; two parallel POSTs make one row; recipients for an employee, an HR person, an
+    Admin (and none for the only Admin: CONFLICT); the notice title and empty body; no Slack outbox
+    row; audit without type or reason; Sick today's five checks; cancel own only; cancel after a
+    decision; `listWaitingLeave` (waiting only, covering the date, people who can ask now: a
+    person made a PM or with tracking switched off is left out; `[]` with no rows) and
+    `waitingAskUserIds` (full and first half in, second half out, pending WFH in);
+    `leaveApproverOf` for Simran `'hr'`, Neha `'admin'`, Meera `'other-admin'`, the only Admin
+    `null`.
+  - `attendanceLeaveAskDecide.test.js` (LS, new): approve creates the entry through `insertLeaveIn`
+    (day rules ran, `leave.create` audited, one `leave_request.approved` notice, no
+    `leave.marked`); HR changes type, dates, part, pay; "The days differ" body; a forced error
+    after the insert rolls back the entry and the status; overlap with an entry; overlap with
+    another waiting request; own request FORBIDDEN; an Admin's hidden from HR; a deactivated
+    person's hidden; a request whose person became a PM or stopped tracking: left off the card and
+    the badge, approve and decline NOT_FOUND; already handled; decline with and without a reply;
+    the reply never in audit. **Mark leave** over a waiting request it fully covers: the request
+    shows as approved and linked to the new entry, `leave_request.approve` audited, exactly one
+    bell (`leave.marked`); Mark leave over part of a request leaves it waiting; Mark leave with
+    022 rolled down still works as in 1.14 (the 022 guard logs its one warning).
+  - `attendanceLeaveAskGuard.test.js` (LS, new): table dropped: every route 503 with the sentence,
+    `listMyLeaveRequests` null, `countWaitingLeave` 0 and the other badges intact,
+    `listWaitingLeave` `[]`, reminders still run, one warning.
+  - `attendance.checkinReminders.test.js` (LS, extended): skipped with a waiting full-day or
+    first-half leave request or a pending WFH request covering today; not skipped for a waiting
+    second-half request, a declined or cancelled one, or a request for tomorrow.
+  - `dashboardNavBadges.test.js` (LS, extended): leave counted for HR and Admins, own left out, an
+    Admin's hidden from HR, past waiting counted, deactivated left out, a person made a PM or with
+    tracking off left out, PM 0; with the table dropped the other badges are intact.
+  - `attendanceLeave.test.js`, `attendanceLeavePage.test.js` (LS): pass unchanged after the L8
+    extract.
+  - `attendancePage.leaveAsks.test.js` (LU, new): a PM's data has no card and no `askedLeave`; HR has
+    both.
+  - `todayLeaveAsk.test.js` (LU, new): `loadLeaveAsk` null for not tracked, no `attendance.self`, the
+    only Admin, before 022; `approver` `'hr'` for Simran, `'admin'` for Neha, `'other-admin'` for
+    Meera; `sickToday` on and off (holiday, leave, checked in, waiting today, weekend); `askedToday`
+    carries the part; an approved request whose entry is "Leave coming up" has no line; `loadToday`
+    answers `leaveAsk`.
+  - `blockedNotice.test.js` (T, new, `workStatusKit.js`): Status control: Simran's Blocked tells the
+    creator and the PM once (one row when the same person), links per recipient, `toldNames`; never
+    the actor; never a creator who can't manage now or is inactive; never HR; the same status again
+    → `changed: false`, nothing; Blocked → In progress → Blocked tells twice; Done → Blocked tells
+    the blocked notice; a PM's Blocked on a task an Admin created tells the Admin ("Riya Kapoor
+    says a task is blocked"). Report hook: a Blocked line on a submitted report tells, named after
+    the submitter; a re-submit of the same line doesn't; a line older than a manager's newer status
+    doesn't; a draft, a 0-minute line, someone else's line, an older day, an unlink don't; one
+    report with a Done line and a Blocked line sends one of each; a failing notice doesn't fail the
+    submit; with 021 rolled down, a report Blocked line still tells and the Status control answers 503.
+  - `reportedDone.test.js` (T, changed): "sends nothing for In progress or Blocked" is renamed
+    "sends no reported-done notice for In progress or Blocked" (logic unchanged; it reads by type).
+  - `dueReminders.test.js` (T, new; `setNowForTests`, `setSettings`, real rows): an employee with one
+    task due today → one row with the Rules words and `/today#priority-tasks`; two overdue plus one
+    due today → the combined words; a PM (Mine rule, an On hold task counts) → `/my-tasks`; the CEO
+    (untracked Admin, any project) → `/my-tasks`; a tracked Admin → Today rule (On hold not
+    counted); an Anyone task never; a Reported done task dropped, a Blocked one kept; a Completed
+    project never; a removed member's task not counted; a deactivated person never; full-day and
+    first-half leave skipped, second half sent; capped (a mocked limit of 5): the last person read
+    gets no bell, the others' counts are whole; a waiting full-day request skips, a waiting
+    second-half one doesn't (LS's real read once it lands; until then a mocked
+    `listWaitingLeave`); a company holiday and a weekend → zeros; a person who joins tomorrow
+    skipped; before 015 (mocked guard) → zeros, no error; `notifyEach` called once with every row;
+    the statement count (knex `query` events) is the same for 3 people and for 12.
+  - `taskDueRemindersJob.test.js` (T, new; mocks `@/modules/projectTasks` `sendDueReminders` and
+    `@/modules/attendance` with the real `companyDay`, as `runOnce.test.js`): null at 09:29, `done`
+    at 09:30 (Asia/Kolkata), `skipped` at 09:31, null at 11:30 (the window's end), null on Saturday
+    and on a holiday; key `task_due:<date>`; an office start change applies on the next tick.
+  - `openLines.test.js` (T, new): one person and many; `userIds: []` → `[]` and no query; more than
+    1,000 ids refused; `withAdmins: false` leaves Admins out; `activeOnly`; `inProgressBy` keeps
+    every blocked line and in-progress lines first reported by that day; `limit`; the order; closed
+    and carried lines left out; the 30-day `since`; 1.14's `listOpenTasks` rows for one person
+    minus lines replaced by a later same-title line (any case, outer spaces) or same-task line on
+    the same project or request, and minus lines whose linked task is completed; a same title on
+    another project, or in a draft, doesn't replace.
+  - `dashboard.employee.test.js` (T, changed): the new subtitle and empty words; a blocked line
+    listed first with "Blocked" and tone red even on its first day; a blocked line carried later as
+    In progress shows as In progress only; a closed blocked line drops; a blocked line typed again
+    as Done the next day drops; a blocked line whose linked task is completed drops; the 1.14 cases
+    keep their items (tone `marigold`/`neutral`).
+  - `todayWorkStatus.test.js` (T, changed): Today rows: the overdue P3 first, the due-today task
+    second, a Reported done overdue row in its usual place.
+  - `dailyReports.test.js` (R, new): a PM gets no Admin report, line, watch line or Not in yet row
+    (a Meera-like Admin who tracks); an Admin gets them; drafts never show; another date's reports
+    never show; a planned entry shows with "no hours"; a requested project; My projects by `pm_id`
+    (and after the `pm_id` moves); Not in yet before and after the report time and on a past date;
+    a deactivated person's past report shows and they leave Not in yet; Tasks to watch across three
+    people in **one** query (knex `query` events: the whole render is at most 6 queries, the same
+    with 1 or 3 people), only on today, closed, carried and replaced lines (Words, Open line) left out, the 30-day lookback, an
+    inactive person left out; a future `date` shows today; an invalid one shows today.
+  - `missedReportNudge.test.js` (N, new): at 09:29 nothing; at 09:30 one bell per due person with
+    the exact title and link and one queued DM (with `slack_enabled` and `slack_remind` on and a
+    Slack user ID); `slack_remind` off → bell only; no Slack user ID → bell only; submitted, PM,
+    inactive, untracked Admin, not checked in yesterday, full-day leave yesterday → none; full-day
+    or first-half leave today, approved or waiting → none; second-half leave today → told; half-day
+    leave yesterday → told; after 12:00 nothing and **no `job_runs` row**; a Monday nothing; a day
+    after a holiday nothing; a second tick the same day sends nothing (`runOnce`); one
+    `notifications` insert and one `slack_outbox` insert for many people (query count, same for 3
+    and 12); everything rolled back when the DM insert fails (a mocked `queueDms` throwing) and the
+    run recorded as failed.
+  - `missingReportNudgeJob.test.js` (N, new; mocks as `runOnce.test.js`): the tick is null before
+    office start, `done` at it, `skipped` on the next tick, null after the lock **without** a claim,
+    null on a weekend and on a Monday; key `report_missing:<date>`.
+  - `todayMissedReport.test.js` (N, new): `loadToday` gives `missedReport` for a checked-in person
+    with a draft yesterday at 10:00, null at 12:00, null after submit, null for a person on leave
+    yesterday, and makes no attendance or report read for yesterday after the lock (query count).
+  - `slackQueueDms.test.js` (N, new): nothing when Slack is off or the named setting is off; people
+    without a Slack user ID skipped with one info log; the rows have the columns `enqueue` writes;
+    1,200 items → three INSERT statements; inside the caller's transaction (a rollback leaves no
+    row).
+- **End to end** (F; CI mode from a copy with its own port and database, never localhost:3000 or
+  the `daybook` database):
+  - `leave-requests.spec.js` (new): (1) an employee asks for 3 days over a weekend; the preview says
+    1 day off; sends; the waiting line shows. (2) HR's bell shows the name and dates only; HR opens
+    Attendance, sees the badge and the card, approves with Sick and Unpaid and changed days; the
+    employee's Today shows "Leave approved for …"; the bell body says "Sick, unpaid. The days
+    differ from your request.". (3) Sick today: confirm, toast, Sick today gone, "You asked for
+    leave today…" line; no `POST /api/attendance/check-in` was made (the page's requests are
+    watched) and there is no attendance row for today; HR's Everyone table shows "Asked for leave"; the PM's Attendance shows
+    neither the card nor the line. (4) Decline with a reply; the employee sees the reply; cancel a
+    waiting request. (5) Keyboard only: open, fill, send, cancel, refocus. Phone 390 and dark
+    screenshots of each frame.
+  - `blocked-and-due.spec.js` (new): (1) Simran on `/today` opens "Shipping options at checkout"
+    (acme-store, the PM's task, In progress), presses Status → Blocked: the answer's `toldNames` is
+    `[PM name]`; the toast "Status changed to Blocked." says "<PM name> gets a notification.". (2)
+    The PM's notification (`notificationsFor(pm, { type: 'project_task.blocked' })`) has the title
+    "Simran Kaur says a task is blocked", the body "Shipping options at checkout · acme-store. Open
+    it to help." and the link `/my-tasks?view=given&tab=blocked&task=<id>`; the PM opens the bell,
+    clicks it, lands on Given by me with the Blocked tab selected and the window open. Simran got no
+    such row. (3) Simran's Today: the Priority tasks table's first row is "Fix the cart total" with
+    "2 days late", the second "Product page copy" with "Due today"; the Reported done overdue task
+    is not first. `/today#priority-tasks` scrolls the card into view. (4) The PM on Ankit's page:
+    Tasks to watch's first item is "Schema markup for the product pages" with the tag "Blocked";
+    the subtitle reads "Blocked first. In progress for 5 days or more are flagged". (5) Phone 390:
+    Ankit's page and Simran's Today have no sideways scroll. The due job has no e2e (no route; the
+    services cover it and its words).
+  - `daily-reports.spec.js` (new): (1) the PM opens `/daily-reports?date=<anchor>`: h1 "Daily
+    reports", the sidebar item is the current page, groups By person A to Z, Meera Pillai is nowhere
+    on the page; Not in yet lists the demo's checked-in people without a submitted report with a
+    "Due 6:30 PM", "Draft" or "Missing" tag (any of the three: the clock decides). (2) The date two
+    working days back (the demo's blocked lines, `db/demo/todo.js` `OPEN_LINES`): "Blocked only (2)"
+    or more; pressing it leaves only Blocked lines, `aria-pressed="true"`, the address has
+    `blocked=1`, the live region says "N blocked tasks shown."; "By project" groups them under seo;
+    a reload keeps both. (3) "My projects" for `pm@`: lines on acme-app (pm2's) disappear; for
+    `pm2@` they stay. (4) Plain `/daily-reports`: Tasks to watch lists Ankit's "Schema markup for the
+    product pages" with "Blocked"; a linked title opens the project board with the task window. (5)
+    The Admin (`ceo@`) sees Meera Pillai's report on the anchor date; HR (`neha@`) and an employee
+    (`vishal@`) get `/no-access`. (6) The date picker: pick the date two working days back, "Show":
+    the address has that `date` and keeps `group`; the previous and next arrows move one day; next
+    is disabled on today.
+  - `missed-report.spec.js` (new): skipped (with the reason in the log) when yesterday isn't a
+    company working day. As the Admin, set `report_lock` to `next_day_23:59` through `PUT
+/api/settings` (the `support/projectPlan.js` pattern) and put it back after; `setReportState`
+    makes Vishal's report for yesterday a draft locking today at 23:59. Vishal's Today shows "Your
+    report for {day} isn't in. It locks at 11:59 PM."; "Write it now" opens
+    `/report?date=<yesterday>`; after `restoreReportState` and a reload the strip is gone. A PM's
+    `/today` is still `/no-access` (no strip anywhere for PMs).
+  - `my-tasks-status.spec.js` (changed): the Blocked step expects `toldNames: [PEOPLE.pm.name]` and
+    the toast body; In progress keeps `toldNames: []`.
+  - `smoke.spec.js` (changed): PM nav `['Projects', 'Team', 'Daily reports', 'My tasks', …]` and
+    Admin nav with "Daily reports" after "Team"; screens `['/daily-reports', 'Daily reports',
+'Daily reports']` for both.
+  - `no-sideways-scroll.spec.js` (changed): `/daily-reports` and
+    `/daily-reports?group=project&blocked=1`, and Today and Attendance with the new pieces, from 390
+    to 2560 px.
+  - Order: `daily-reports.spec.js` and `blocked-and-due.spec.js` read Ankit's blocked line, which no
+    spec closes (`todo.spec.js` closes Deepak's).
+- **Visual** (O last): `node tests/visual/shot.mjs --as <email> --path <route> --out
+scratch/shots/<name>.png --full`, then `compare.py` against the prototype's keys at 1x: Today
+  (employee with the strip, the Sick today line, the leave lines and the new Priority order),
+  Attendance (HR, with the card; the approve and decline dialogs), the person page (Ankit), the
+  Daily reports page (PM and Admin, By person and By project, Blocked only), at 1440 and 390 px,
+  light and dark.
+- **Version**: `src/config/version.js` says `'1.15'` (O first).
+
+### As built (where the code differs from the text above, for a sound reason)
+
+Filled in by O last (11 Dec 2026) from the builders' reports and a read of the code. The text above
+stays as the plan was written; each item says what the code does and why. None of them changes a
+rule of DECIDED, Who sees and does what, or Every message.
+
+**O (first)**
+
+- `guard022Read(read, fallback)` takes the fallback as a function (called) or a plain value (`0`,
+  `[]`, `null`), so `guard022Read(…, 0)` in L8 works as written.
+- `dashboard/service.js` `approvalCounts`: the leave count runs only for people with
+  `attendance.correct`, and a throw there logs `badges: could not count leave requests` and counts
+  0, so a failing count never takes the other badges with it (the shell shows none when
+  `getNavBadges` throws). `tests/unit/dashboardLeaveBadge.test.js` (new, O) pins it.
+- `todayData.js` calls `loadLeaveAsk` only for people who track attendance and have
+  `attendance.self`, and `missedReportFor` only for people who track and have `report.self`; for
+  anyone else nothing is read (Query cost, Today). `tests/unit/todayWiring.test.js` (new, O) pins
+  the wiring.
+- The demo (`db/demo/dueTasks.js`, `db/demo/leaveRequests.js`, both new): the Reported done task is
+  #93 "Order confirmation page" (P2, due the working day before today); the open ones are #91 "Fix
+  the cart total" (P3, two working days back) and #92 "Product page copy" (P2, today). Because
+  "two working days back" skips the weekend, Today's tag reads "2 days late" from Wednesday to
+  Saturday, "3 days late" on Sunday and "4 days late" on Monday and Tuesday. Simran's Priority
+  order: Monday to Thursday "Fix the cart total", then "Product page copy"; on a Friday "Checkout
+  fix before client demo" (P1, due that Friday) is second; on Saturday and Sunday it is overdue and
+  first. The three requests: Pooja Iyer (casual, next week's Thursday and Friday, waiting), Rahul
+  Jain (sick, the next working day, waiting) and Harsh Vardhan (casual, next week's Friday, declined
+  yesterday by Neha Gupta with a reply). The acme-store board gains a "No phase yet" column, and
+  `tests/e2e/project-board.spec.js` line 230 also reads "Progress counts all 32 tasks.". Before 022
+  the request insert answers 0 and the rest of the seed runs.
+
+**LS (leave server)**
+
+- HR's view of a request carries
+  `user: { id, name, initials, designation, role, status, avatarUrl }` (the plan:
+  `{ id, name, designation, role }`): the card draws the WFH tile, which needs the avatar, the
+  initials and the status.
+- `listMyLeaveRequests` answers `[]` for someone who can't ask now (a PM, tracking off) and `null`
+  only before 022. Today calls it only for people who track attendance, so nothing shows either
+  way.
+- "Decided in the last 3 days" (Today's lines) is counted in company dates: decided on or after
+  00:00 company time of today − 2 (`MINE_DECIDED_DAYS = 3`). HR's handled list starts at 00:00
+  company time of today − 7 (`HANDLED_DAYS = 7`), as the WFH card's.
+- `leaveAskRules.js` also exports `MINE_DECIDED_DAYS`, `HANDLED_DAYS`, `checkAskDetails` (L3),
+  `checkReply` (L9), `approvedLink` (L11's link rule) and `toLeaveRequest` (the row mapper, own and
+  HR views); `leaveAskReads.js` has a private `askerOf(user)` (L1 for the reads).
+- The handled line of a cancelled request comes from the WFH card's `handledLine`, so the viewer's
+  own reads "You cancelled it today" and everyone else's "They cancelled it today".
+- Review fix (after O last): Mark leave's covered read (`askRepo.lockCovered`) takes the new
+  leave's `part`. A half-day leave answers only a waiting request for that same half of that day;
+  the other half and a full-day request stay waiting (DECIDED 16, "wholly inside"). L8's SQL above
+  now names the part test. `attendanceLeaveAskDecide.test.js` pins both halves.
+- Review fix (after O last), the year in leave words (Copy, the §29 rule): `wording.js`
+  `formatDayRange(from, to?, today?)` and `leaveRules.js` `leaveDaysText(days, today?)` take the
+  company's date, and so do the screens' `leaveForm.js` `dayRange(from, to?, today?)` (now
+  `formatDayRange` itself, so both write the same words) and `leaveDaysLabel(days, today?)`. With
+  it, days wholly in another year gain that year once, at the end ("Fri, 1 Jan 2027", "Mon, 4 –
+  Fri, 8 Jan 2027", "Mon, 29 – Wed, 31 Dec 2025"); a range across a year end keeps both years
+  ("Thu, 31 Dec 2026 – Fri, 1 Jan 2027"); without it nothing changes (the WFH words pass none).
+  Leave by hours (CONTRACT 32) puts the times after the year: "Fri, 1 Jan 2027, 9:30 AM to 11:30
+  AM". The server passes `todayFor(settings)` or the caller's own today:
+  `askNotice({ user, days, today })`, `approvedNotice({ request, entry, today })`,
+  `declinedNotice({ request, today })`, `checkNoOverlap({ …, today }, trx)`,
+  `insertLeaveIn(trx, { …, today })`, Mark leave's bells and audit reasons, every overlap answer
+  ("Simran Kaur already has leave on Fri, 8 Jan 2027.", "You already have leave on …", "… also
+  asked for leave on …"), `listLeave`'s and `getLeaveEntry`'s `days`, and the person month's
+  leave changes (`changeView` and `leaveEntryChange` take `today` in their ctx). The screens pass
+  the page's server today, never `new Date()`: `previewLines({ …, today })`,
+  `selfPreviewLines({ …, today })`, `comingUpLines({ upcoming, today })`, `leaveAskLines`,
+  `leaveRequestsCard` (it also returns `today`, which reaches Approve's dialog), the Leave and
+  holidays card (`data.today`) and the row menu (`menu.today`). `LeaveDialog`'s `today` prop also
+  writes its preview and toast words; `useLeaveForm` returns `today` (the prop, else the one the
+  card's dialog asks for). `tests/unit/leaveYearWords.test.js` and
+  `tests/services/attendanceLeaveYear.test.js` pin it; the e2e helper `dayRange(from, to, today)`
+  writes the same words.
+  The lines beside those days follow too. HR's Leave requests card passes `withYear` to the WFH
+  card's `sentLabel(createdAt, tz, today, { withYear })` and to its `handledLine(request, ctx)`
+  (ctx `{ viewerId, tz, today, withYear }`): "Sent Tue, 15 Dec 2026 at 10:12", "Declined by you
+  on Wed, 30 Dec 2026"; "today" and "yesterday" stay words, and the WFH card passes none, so its
+  words are unchanged. "Next holiday" on Today (`comingUpLines`) and on the Leave and holidays
+  card (`dayRange` with `data.today`) gains its year too ("Next holiday: New Year, Fri, 1 Jan
+  2027."). The demo's "marked leave for you" bells (`db/demo/hrTools.js`) pass the day Neha
+  marked the leave, the app's today at that moment. `tests/unit/leaveYearLines.test.js`,
+  `tests/services/attendanceLeaveYearScreens.test.js` and `tests/unit/demoHrTools.test.js` pin it.
+
+**LU (leave screens)**
+
+- `leaveAskLines(requests, { today, tz, approver, upcomingLeave })` takes `tz`: the 3-day window
+  for decided lines is counted in company dates, as LS reads them.
+- `selfPreviewLines({ status, preview, form, invalid })` → `{ lines, blocked, fieldErrors }`: a
+  `VALIDATION_FAILED` from the preview (L10) comes back as `invalid` and shows under its field
+  ("Ask for up to a year at a time." under Last day) and blocks Send, as Screens says.
+- `useLeavePreview({ query, userId, path })` → `{ status, preview, split, invalid }` (`invalid`
+  is new, for the line above; Mark leave ignores it).
+- `attendance/leaveForm.js` also exports `REPLY_MAX = 300`, `isStaleDecision(error)` (the
+  `REQUEST_ALREADY_HANDLED` and 404 answers both dialogs treat as stale) and
+  `approveBody(form)` (`leaveBody` without `userId`; the note only when written).
+- `CheckInCard.module.css` is unchanged: `SickToday.module.css` holds the line's rules.
+- `LeaveDialog.module.css` gains `.lockedLabel`, `.lockedName`, `.formError` and a `.row.pair` rule
+  that keeps the approve mode's First day and Last day on one row on a phone, as the Ask dialog.
+- The Cancel dialog (`LeaveAskCancelDialog.jsx`) treats `REQUEST_ALREADY_HANDLED`, `CONFLICT` and
+  a 404 as stale; `cancelLeaveRequest` sends only the first and the 404 (`NOT_FOUND` "That request
+  no longer exists."), so the `CONFLICT` branch is never reached. Harmless; left as built.
+- On a phone the leave cards keep the shared `Card` padding (20 and 24 px), as the WFH and
+  Correction cards beside them; the prototype pads 16 px there.
+- Review fix (after O last), the size guide: the dialogs are split into a shell, their fields and
+  a send hook, with no change on screen. New files: `today/LeaveAskFields.jsx` (the Ask dialog's
+  fields), `today/SickTodayDialog.jsx` (the Sick today dialog and its send),
+  `today/useRefreshFocus.js` (refresh, then a dropped focus to a target; Today's leave lines and
+  the asked-today line), `today/useFreshOnOpen.js` (each opening starts fresh; the leave dialogs)
+  and `attendance/useLeaveDialog.js` (Mark leave's form state and save, `useLeaveForm` and
+  `useLeaveSave`). `LeaveDialog.jsx` keeps its props. `tests/unit/leaveCodeSize.test.js` (new)
+  measures the leave screens, server files and routes. `LeaveFields.jsx` (116 lines at 1.14, 114
+  now) and `CheckInCard.jsx` (188, now 191) are older functions over the guide and are left.
+
+**T (tasks)**
+
+- `workStatus.js` sends the notice through a private `tellChange(...)` with the same rule as the
+  nested ternary in Modules (Done → reported-done notice; a new Blocked → blocked notice; else
+  `[]`).
+- `dueReminders.js` also exports `setDueSafetyLimitForTests(limit?)` (the capped case uses a limit
+  of 5); `openLinesRepo.js` exports `OPEN_LINES_MAX_IDS = 1000`.
+- `tests/services/projectTasksWorkStatus.test.js` (1.14, no 1.15 owner) now expects the CEO's
+  Blocked on Simran's task to tell Riya, its creator and PM (`toldNames: ['Riya Kapoor']`, the
+  blocked notice), where 1.14 expected `[]`.
+- The person page's Tasks to watch (key `person`): the project label hugs its name, as the
+  prototype's `.tw-it` (`align-items: flex-start`), where artboard 06 and 1.14 stretched it to the
+  title's width; the new prototype wins on a 1.15 screen. `.taskText` also gets `max-width: 100%`,
+  so a long project name truncates on a phone instead of pushing the page sideways
+  (`tests/unit/personWatchLook.test.js`).
+
+**R (Daily reports)**
+
+- `dashboard/dailyReportsGroups.js` (new, R): `compareNames`, `reportsOf`, `mineOnly`,
+  `blockedCount`, `personGroups`, `projectGroups`, split out of `dailyReportsView.js` to keep both
+  under 300 lines. `dailyReportsKeys.js` also exports `isRealDate(value)`; `dailyReportsView.js`
+  `DAY_LINES_SHOWN = 3000`; `dailyReportsRepo.js` `DAY_LINES_LIMIT = 3001`; `watchLines.js`
+  `WATCH_LIMIT = 500`, `WATCH_SHOWN = 8` and `reportedMeta(first, last, today?)`.
+- The year rule (Copy): `dailyReportsKeys.js` also exports `dayShortWords(date, today?)` and
+  `dayLongWords(date, today?)`, `formatDayShort` and `formatDay` with the year outside today's year
+  ("Wed, 31 Dec 2025", "Wednesday, 31 December 2025"). Every date the page writes goes through them:
+  the top bar's subtitle, the switcher's label and arrow names, the empty states and their button,
+  Not in yet, "First reported", the closed note, "Submitted" and the watch rows' "Reported". So
+  `reportsOf(rows, date, tz, today?)`, `personGroups(reports, { state, date, tz, today? })`,
+  `reportedMeta` and `dashboard/history.js` `closedNoteOf(row, tz, today?)` take the company's date
+  (the person page passes none and keeps its words).
+- `watchList` asks `watchLine` once per status and first day in a render (a `Map`), not once per
+  row: about 30 to 60 walks of the working days in place of up to 1,500, so a minute's redraw of
+  500 rows takes about 40 ms of the web process, not about 0.8 s (Query cost: the minute pages stay
+  cheap). The rows, tags and order are the same.
+- The top bar gets `className={styles.topbar}` (`flex-wrap: wrap`), as the prototype's `.tb`: from
+  1024 px, when the actions and the one-line title don't fit on one row (up to about 1,120 px), the
+  actions wrap under the title instead of squeezing it onto two lines.
+- `ReportsBusy` puts the live region's words in a `<span key={press id}>`, so a press whose words
+  are the same as the last press's ("2 blocked tasks shown." By person, then By project) is still
+  said; when the lists on screen were read for an address the viewer didn't press for (a date
+  change), the region empties, unsaid.
+- `DailyReportsData.watch` also carries `countText` ("2 tasks", or "" at 0), the header's muted
+  count.
+- `(app)/daily-reports/ProjectName.jsx` (+ css, new): the project label or "Name (requested)", used
+  by the rows, groups and watch rows. `ReportsUrlProvider`'s context also has `press` (the viewer's
+  own change, for the live region) and `serverHref`; `ReportsBusy` exports `SLOW_MS = 200`;
+  `FilterToggle`, `ReportsCard` and `NotInYetCard` take an optional `className`.
+- `ProjectLabel size="sm"` is 24 px tall where the prototype draws 22 px; the shared component is
+  unchanged, as on My tasks.
+
+**N (missed-report nudge)**
+
+- `missedReportRule.js` also exports `missedDayWords(date, today?)` ("Wed, 9 Dec", with the year
+  outside today's year), and `missedReportDmText({ date, origin, today? })` takes `today` so the DM
+  follows the same year rule.
+- The strip's "Write it now" link carries `aria-label="Write it now: your report for Wed, 9 Dec"`
+  as well as the visually hidden span: Chrome otherwise names it "Write it now : your…" (the
+  absolutely placed span adds a space before the colon).
+- §26 row 52 says "once, at office start". The job sends once a day at its first tick from office
+  start; a worker that was down sends at its first tick after that, while yesterday's report can
+  still be sent (Rules, The missed-report nudge).
+
+**O (last)**
+
+- §9's CONTRACT 30 rows now match Files and owners (LS's `index.js`, T's `projectTasks/service.js`
+  and `dashboard/repo.js`, R's `dailyReportsGroups.js`, N's `reports/service.js` and the
+  `slack/service.js` line, F's changed specs).
+- Two older badge tests now count the waiting leave count as its own query beside the badge
+  SELECT (one query, `attendance.countWaitingLeave`): `tests/services/dashboard.test.js` (1.14)
+  and `tests/services/attendance.wfhCheckIn.test.js` (earlier, WFH).
+  `dashboard/dailyReportsRepo.js`'s header comment says "leave request table" so
+  `leaveAskPrivacy.test.js` finds the table name only in the allowed files.
+- The prototype's team Tasks to watch lists blocked lines first, then the stuck in-progress ones,
+  oldest first in each band, under "Blocked first, then in progress for 5 days or more. Oldest
+  first." (Rules, Tasks to watch across the team).
+- Hosting and cost's "Today's minute refresh gains at most one leave read" counts the requests
+  read only; `leaveApproverOf` (`loadRecipientPools` + `pickWfhApprovers`) adds the two tiny role
+  reads choice 19 names, for people who track attendance.
+- Kept as written: the stuck words say "in progress for 5 days or more" while the shortest stuck
+  line's tag reads "In progress 6 days". Both cards use the shared `watchLine`
+  (`employeeTasks.js`): stuck once 5 working days have passed since the first report (the first
+  day not counted), while the tag counts the first day (the person page's 1.14 rule).
+
+### Order of work
+
+1. **O first**: migration 022 with its test and kit (up, down, up, down on a `daybook_test_<n>`
+   database, never the live "daybook" database; once on MySQL 8.4 through the workflow) and the
+   022 down lines in the 018 tests; `migration022.js` and its test; version '1.15'; the six alert
+   types and their count test; `notifyEach` and its tests; both job lines in `cron.js` and
+   `index.js` with stub job files and `workerJobs.test.js`; `today/page.js` and `todayData.js`
+   complete; `dashboard/service.js` complete; `TASK_LOOKBACK_DAYS` and `watchLine` in
+   `employeeTasks.js`; the stubs; the demo data and its test; the workflow.
+2. **LS, LU, T, R and N in parallel**, each replacing O's stubs of its own files:
+   - LS: `leaveAskRules`, schemas, repo; the L8 refactor with the existing leave tests green, then
+     Mark leave's `closeCoveredWaiting`; the request, Sick today, cancel, approve and decline; the reads (`listWaitingLeave` and
+     `waitingAskUserIds` early, since T and N call them); the routes; the reminder skip; the badge
+     count.
+   - LU: Today's loader, lines, dialogs and the check-in card line; Attendance's card, actions,
+     decline dialog, approve mode and the Everyone line (on O's stubs of LS until LS lands).
+   - T: the blocked notice (copy, notice, hook, Status control) and the toast; `listOpenLines`,
+     `tasksToWatch`, `employee.js`, the person page line, then `repo.listOpenTasks` removed; the due
+     rules, copy, read, send and job; Today's order and anchor.
+   - R: the keys, the repo, the view, `watchList` (on T's `watchLine` from O), the page and its
+     components, navigation and the icon (on O's stub of `listOpenLines` until T lands).
+   - N: the rule, the repo, `missedReportFor`, `queueDms`, `sendMissedReportNudges`, the job, the
+     strip and the Slack help text.
+3. **F** once the five are in: the four new specs, then the changed ones.
+4. **O last**: README and `hostScripts.test.js`, `noSlackNoAi.test.js`, the CONTRACT edits, the
+   prototype fixed where this section won, reviews, refute checks, fixes, the full unit and service
+   runs, e2e (CI mode from a copy), `next build`, screenshots of every changed screen against the
+   prototype at 1440 and 390 px, light and dark (`tests/visual/shot.mjs`, `compare.py`).
+
+### Choices made in this section (for the owner to confirm)
+
+**The merge**
+
+1. **Six builders and O**: leave is split into LS (server) and LU (screens); the Daily reports page
+   (R) and the missed-report nudge (N) are separate; T has the task items. No file has two owners
+   (Files and owners).
+2. **One open-lines read and one label rule** for the person page and the Daily reports page
+   (`listOpenLines`, `watchLine`), so the two Tasks to watch cards can't drift.
+3. **Off this morning is one rule** for the due bell, the nudge and the check-in reminder skip:
+   approved or waiting leave with part `full` or `first_half` (Words). This refines DECIDED 1i (a
+   waiting **second-half** request doesn't skip the check-in reminder: the person works the
+   morning and must check in) and extends DECIDED 3a and 5 to waiting requests (someone who pressed
+   Sick today before office start gets neither morning bell).
+4. **Two morning jobs** at office start (`missing-report-nudge`, then `task-due-reminders`), each
+   with its own run key, window and owner. A person due both gets two bells in the same minute
+   (two preview cards).
+5. **DECIDED 9 is read as "no loop of queries per person"**: each morning job makes a fixed number of
+   grouped statements (about seven and eight), the same for 3 people or 300, because §4 keeps each
+   module's tables behind its own service. New helpers make the writes one statement each:
+   `notifications.notifyEach` (O) and `slack.queueDms` (N).
+6. **"Monday looks at Friday" stays yesterday-only**: the lock (`next_day_12:00`) means Friday's
+   report is locked by Monday, so the nudge never fires on a Monday. The lock rule is not changed
+   here; a lock counted in working days would be its own change.
+7. **O wires Today** (`page.js`, `todayData.js`) and the badge count (`dashboard/service.js`)
+   complete and first, so no builder edits them.
+8. **Notification counts**: 52 types, 21 important, 31 normal.
+9. **The blocked notice's words** are "Simran Kaur says a task is blocked" rather than DECIDED 2b's
+   example "Simran is blocked on a task" (the full name, the shape of 1.14's done notice, and true
+   when a manager sets Blocked on someone's task).
+
+**Item 1: leave requests**
+
+10. The approved notice is a new type, `leave_request.approved`, and `leave.marked` is not sent on
+    approval (one bell, worded as an answer). The body is the entry's type and pay, as
+    `leave.marked`.
+11. Three new types: `leave_request.created` (important), `.approved` and `.declined` (normal).
+12. The request row keeps what was asked; the approved values live in the leave entry only.
+13. Requests never expire. Past waiting ones stay on the card with a `Past` tag and in the badge, so
+    HR can approve a past sick day.
+14. Dates: today or later, start within a year, span at most 366 days. HR may approve any days.
+15. Approving refuses days that overlap another waiting request of the same person ("Decide that
+    request first."), so a waiting request never overlaps the leave it would duplicate.
+16. Mark leave closes the person's waiting requests that lie wholly inside the new leave (approved,
+    linked, audited, no extra bell: `leave.marked` is the answer; L8). A request that only partly
+    overlaps stays waiting; its Approve then answers the overlap `CONFLICT` and HR changes the days
+    or declines it. So marking the asked days directly never ends in "Leave declined" for leave
+    the person has.
+17. Sick today is its own route; the server picks the date. It refuses after check-in and points to
+    the second half.
+18. Checking in on a waiting day asks nothing extra; before check-in the card shows "You asked for
+    leave today. Check in only if you're working." (the half-day words for a half, choice 80).
+19. Today's words name who really decides (Words, Approver words): "Ask HR" when the approvers are
+    HR people, "Ask an Admin" when they are Admins (an HR person; an employee when the company has
+    no HR person), "Ask another Admin" for an Admin. This costs two tiny role reads per Today
+    render (`loadRecipientPools`). The link and Sick today hide when nobody can approve (the only
+    Admin).
+20. Today shows decided requests for 3 days; the HR card shows handled ones for 7 (as WFH).
+21. HR-only "Asked for leave" line on the Everyone table, from the card's list (no extra query).
+    HR's manual Remind is not blocked.
+22. Audit actions `leave_request.create`, `.approve`, `.decline`, `.cancel` with dates and part
+    only. They are not added to `LEAVE_ACTIONS` (the person month shows the `leave.create` the
+    approval writes).
+23. A waiting request counts only while its person can ask (active, tracking, not a PM). A
+    deactivated person's, or one whose role became PM or whose tracking was switched off, is
+    hidden, not cancelled (no change to the users module); it counts again if they can ask
+    again.
+24. Leave requests stay off the overview "Pending requests" card and `/requests` (as WFH).
+25. Approved WFH keeps today's check-in reminder (unchanged); a pending WFH request covering the
+    day skips it (DECIDED 1i), as does a waiting full-day or first-half leave request (choice 3).
+
+**Item 2: the blocked notice and Tasks to watch**
+
+26. **Blocked notice words**: "Simran Kaur says a task is blocked" · "Stock sync with the warehouse ·
+    acme-store. Open it to help." The same shape as "says a task is done", and true when a manager
+    sets Blocked on someone's task.
+27. **Links as the reported-done notice**, on the Blocked tab: the creator → Given by me, Blocked;
+    the task's person → Mine, Blocked; the PM who didn't create it → the project board with the
+    window.
+28. **Every real change to Blocked tells again** (DECIDED 2a): toggling by hand sends each time,
+    within the route's 60 a minute.
+29. **A Blocked line on a 0-hour planned project tells nobody** (it isn't a counted line, 1.14), but
+    it still shows in Tasks to watch.
+30. **The Blocked toast names who was told**, as Done does.
+31. **Both new task types are normal** (not important): the bell chimes only with Sound "All", the
+    default.
+32. **`watchReportedDone`/`sendReportedDone` keep their names** and now send both notices, so
+    `submit.js` and its mocks don't change.
+33. **Tasks to watch lists every blocked line** (no 2-day wait), first, red "Blocked", oldest first;
+    in progress lines stay as 1.14. No "blocked for N days" (not stored).
+34. **No links on the person page's Tasks to watch** (artboard 06 keeps its look; the Daily reports
+    page has the links).
+35. **Tasks to watch stays about report lines**; a task set Blocked by hand without a line isn't
+    listed there (the board filter and My tasks' Blocked tab show it).
+
+**Item 3: due today and overdue**
+
+36. **The due bell's window is office start plus two hours**: a late worker or a late deploy sends
+    nothing that day, never an afternoon "due today".
+37. **The rule of the page the bell opens**: Today's rule (Active projects, member or Admin) for
+    people with Today; the Mine rule (Active and On hold) for PMs and Admins without Today. So the
+    bell's count matches the list it opens.
+38. **Anyone tasks never count**; **Reported done tasks never count** (the person already said
+    done); Blocked ones do.
+39. **Off this morning skips the bell** (choice 3); second-half leave still gets it.
+40. **People who join after today** get nothing.
+41. **"Overdue" in the bell**; the Today tag keeps "N days late".
+42. **One task named in the title, more counted**; the body lists up to three titles per group.
+43. **Links**: `/today#priority-tasks` (the card gets that id) and `/my-tasks`.
+44. **One transaction for all bells, `runOnce`, no retry**: a failed run sends nothing and is logged.
+45. **Today's order**: overdue, due today, the rest, each band P1 first then oldest; Reported done
+    rows stay in place; Anyone tasks are lifted like the person's own.
+46. **No e2e for the due job**: the services test the job's clock and the send; e2e covers Today's
+    order and the blocked notice.
+47. **`listOpenTasks` becomes `listOpenLines`** in a new file, for one person or many (the Daily
+    reports page uses it too).
+48. **Left out** (DECIDED 3c and scope): a project deadline line, a giver's overdue line, a blocked
+    reason, a "Blocked (n)" link on the home cards, the due bell on non-working days.
+
+**Item 4: the Daily reports page**
+
+49. **Route `/daily-reports`**, sidebar "Daily reports" after Team for PMs and Admins, no badge
+    (`/reports` is one letter from the report editor `/report` and next to `/api/reports`).
+50. **No API**: the page reads the module on the server; the toolbar changes the address.
+51. **Defaults**: today, By person, My projects off, Blocked only off. A PM sees the whole team
+    first (like the Team board) and narrows with one press.
+52. **Toolbar changes go to the server** (`router.replace` in a transition, pressed state at once),
+    so every link and the date form always carry the current filters.
+53. **Previous and next step calendar days**, as Attendance; future dates show today; there is a
+    date picker (a plain form, works without JavaScript).
+54. **Tasks to watch shows only on today**: it describes now, so it would mislead on a past date.
+55. **My projects and Blocked only also filter Tasks to watch**; Not in yet is never filtered.
+56. **My projects = projects whose `pm_id` is the PM** (not "people who report to me"); Admins don't
+    get the switch (they see everything).
+57. **Lines show what their author wrote** (Done, In progress, Blocked), never the task's work
+    status.
+58. **Order**: Blocked, In progress, Done inside each group, then the report's order; people and
+    projects A to Z; requested projects last.
+59. **Hours stay per project**: listed under the person (By person) or per person under the project
+    (By project); never next to a line.
+60. **Planned projects show** with "no hours"; their blocked lines count (a blocker reported at 0
+    hours is still a blocker).
+61. **Requested projects** get their own group "Name (requested)" and leave My projects.
+62. **Not in yet = checked in, report not submitted**, all day: "Due 6:30 PM" or "Draft" before the
+    report time, "Missing" from it (the Team board's moment), "Missing" on past days. People who
+    didn't check in aren't listed.
+63. **PMs never see Admins on this page** (reports, lines, watch lines, Not in yet); the Hours tab
+    keeps showing Admins' submitted hours (1.14 unchanged).
+64. **Deactivated people**: their past submitted reports still show, tagged "Deactivated"; they
+    leave Not in yet and Tasks to watch.
+65. **Line extras**: "First reported Mon, 8 Dec" for open lines carried from an earlier day, and the
+    closed-later notes; never "blocked for N days" (no such date exists).
+66. **Tasks to watch keeps every blocked line and the stuck in-progress ones** (the build guide's
+    stuck rule), blocked first, then oldest first, 8 shown then "Show N more", labels as the person page ("In progress
+    6 days").
+67. **The morning empty state** offers the last working day ("Show Tue, 9 Dec"), because reports
+    come in at the end of the day.
+68. **"Submitted 6:42 PM" is the first submit**; "Edited" marks a later one.
+
+**Item 5: the missed report**
+
+69. **A new notification type** `report.missing_yesterday` (important), not `report.reminder`.
+70. **The nudge looks at yesterday only** (the only day that can still be open), on working days
+    only: Mondays and days after a holiday never send (the earlier day locked already); Friday's
+    missing report gets no bell (Saturday isn't a working day) but Saturday's Today shows the strip
+    until 12:00.
+71. **Days off**: yesterday must be a working day for the person (not full-day leave; half days
+    count); someone off this morning (choice 3) gets no bell or DM (the strip still shows).
+72. **The window**: from office start until yesterday's lock by the setting; a late worker still
+    sends while the report is open; nothing is claimed outside the window.
+73. **A report reopened by an approved edit** counts while the setting's lock hasn't passed; after
+    it, no nudge (the person asked for the edit).
+74. **The bell gives the lock time; the DM gives only the date and the link** (a DM may arrive
+    late).
+75. **One transaction for the whole morning's nudges** (everyone or no one), grouped inserts.
+76. **The Slack switch is the company's "Remind people who have not submitted"**, whose help text
+    now says it also covers the next morning. There is no personal Slack switch.
+77. **The strip** sits after the holiday or leave notice, in a compact marigold-accented card with
+    "Write it now"; the same words for a draft.
+78. **Weekend or holiday work is never nudged** (the 18:30 reminder doesn't run then either).
+
+**Added after the critics (10 Dec)**
+
+79. **An open line ends when it is replaced or its task is done** (Words, Open line): a later
+    submitted line with the same title or the same linked task, on the same project, replaces it
+    (the suggestions' rule, so the person can never be stuck with a line they can't close), and a
+    line linked to a completed task is no longer open. This changes the person page's 1.14 list
+    too (in-progress lines typed again instead of carried no longer linger for 30 days).
+80. **The asked-today line follows the part**: a half-day request tells the person to check in for
+    the other half, worded as the approved half-day notice.
+81. **An approved request isn't shown twice**: its Today line is left out while "Leave coming up"
+    or the day notice shows the same days.
+82. **Sick today's dialog opens on its send button**, so a phone keyboard doesn't cover it; after
+    sending, focus goes to the new line in the check-in card, not the bottom of Today.
+83. **The Daily reports page says "tasks"** for report lines, as every other screen does; the team
+    card's subtitle uses the person page's words for the same stuck rule.
+84. **The Ask preview runs every date check**, so a long or past range is refused in the dialog,
+    under its field, before Send.
+85. **Going back to 1.14** starts with clearing the Leave requests card (README), since 1.14 can't
+    show waiting requests.
+
+### Risks to watch
+
+- **Leaking health data.** The leave type and reason never reach the approvers'
+  `leave_request.created` title or body, Slack, Gemini, the audit log or a PM screen. The only
+  notice that names the type is the person's own `leave_request.approved` body (type and pay, as
+  `leave.marked` does today; never HR's note). Mitigated by L6 and L11, `leaveAskPrivacy.test.js`
+  (which also scans every Slack- and AI-importing file, Rules, Nothing to Slack or AI), and service
+  tests that check the created notice has the name and dates only and that no row to anyone else
+  names the type or reason.
+- **Double bell on approve.** If `insertLeaveIn` is called with `tell: true` the person gets two
+  notices. The decide test asserts exactly one.
+- **Guard mix-up.** A 022 read inside a 018 guard would log "1.10 missing". The guard test drops the
+  table and checks the warning text.
+- **Badge wipe.** Adding the leave count inside `countNavBadges`' SELECT would zero every badge before 022. The badge test runs with the table dropped.
+- **Long lock on approve.** The transaction also runs the day rules for the whole range. A year of
+  leave is the worst case, the same as Mark leave today.
+- **The check-in reminder skip** (choice 3) differs from DECIDED 1i's words for a waiting
+  second-half request; the owner may prefer the plain reading.
+- **Toggling Blocked by hand** notifies each time (DECIDED). Watch for complaints; a time guard would
+  be a later change.
+- **Bell and badge can differ for PMs and Admins**: the "due now" badge (1.13) counts a Reported done
+  task, the bell doesn't. A tracked Admin's bell uses Today's rule (no On hold), the badge Mine's.
+- **Daily nag for stale tasks**: an overdue task nobody re-dates is named every working morning. The
+  person can press Done (Reported done) to stop it; a PM can change the date or close it.
+- **No `due_date` index**: one scan of open tasks a day; fine at Daybook's size, worth an index if a
+  company passes tens of thousands of open tasks.
+- **Cron mode**: up to 119 duplicate `job_runs` inserts a day inside the due window, and one a minute
+  until the lock for the nudge (cheap, the existing pattern).
+- **Same-minute bells**: the nudge and the due bell at office start show as two preview cards.
+- **Import cycle**: `dueReminders.js` uses `attendance` inside functions only (the cycle through
+  `timers` and `reports` exists already).
+- **LS's read is on the critical path**: until `listWaitingLeave` lands, a person who pressed Sick
+  today before office start still gets the due bell and the nudge (O's stub answers `[]`).
+- **DECIDED 9's words**: each morning job is about seven or eight grouped statements, not "one or
+  two"; none is per person and the tests pin it (choice 5). The owner may read DECIDED 9 more
+  strictly.
+- **"Monday looks at Friday" never fires** with the lock as it works (Friday locks Saturday 12:00);
+  if the owner expected it, the lock rule itself must change (a separate decision).
+- **The watch read** has two correlated `NOT EXISTS` (the carry and the replacing line) over 30
+  days of lines for the whole team; cheap at Daybook's size (a few thousand lines, each subquery on
+  the `(user_id, work_date)` or `carried_from_task_id` key), but watch the slow query log on the
+  minute refresh of the Daily reports page.
+- **A date link pressed while a toolbar change is still loading** carries the old filters (the links
+  come from the last server answer); the next page shows the right state for that address.
+- **A DM after the lock** (Slack outage): it only says the report "isn't in yet" with a link; the
+  link then opens the locked day with "Request an edit".
+- **Admin content rule differs by page** (the Daily reports page hides Admins from PMs, the Hours tab
+  doesn't); intended, written in the company rule.
+- **e2e and the clock**: the strip only exists before the lock and after a working day; the spec
+  moves the lock setting and skips on Mondays and after holidays. `todo.spec.js` closes Deepak's
+  blocked line; the 1.15 specs use Ankit's, which no spec closes.
+- **Demo waiting requests** raise HR's and the Admin's Attendance badge; any e2e that pins that
+  number changes (F checks).
+- **Hash anchor**: when Today's card has no rows (the task changed after the bell), the link lands at
+  the top of Today.
+- **O's first pass is large** (migration, alerts, `notifyEach`, both job lines, the Today wiring, the
+  badge, many stubs, demo data). Builders start only when it is green; each stub's answer is fixed
+  in Modules so nobody waits on another builder.
+- **Size caps**: `attendance/repo.js`, `attendance/service.js`, `projectTasks/repo.js`,
+  `dashboard/repo.js`, `reports/repo.js` and `today/page.module.css` are at or near 300 lines; new
+  code goes in new files.
+- **Deploy before migrate**: until the migrate line runs, the leave link, Sick today and the Leave
+  requests card are hidden and the leave routes answer 503; items 2 to 5 work at once.
+
+### Other section edits
+
+- **§6**:
+  - attendance (append): "Daybook 1.15 (CONTRACT 30): leave requests (`requestLeave`, `sickToday`,
+    `cancelLeaveRequest`, `approveLeaveRequest`, `declineLeaveRequest`, `previewMyLeave`,
+    `listMyLeaveRequests`, `listLeaveRequests`, `countWaitingLeave`, `leaveApproverOf`,
+    `listWaitingLeave({ date })` → `[{ userId, part }]`, `waitingAskUserIds(date)`), through
+    `leaveAskExports.js`."
+  - notifications (append): "`notifyEach(items, trx?)` → number: many rows with their own words in
+    one statement (CONTRACT 30)."
+  - slack (append): "`queueDms(items, { settingKey }, trx?)` → number: many DMs in one statement,
+    with `queueDm`'s rules (CONTRACT 30)."
+  - reports (append): "`missedReportFor({ user, today, day })` (Today's strip) and
+    `sendMissedReportNudges(today)` (the `missing-report-nudge` job) (CONTRACT 30)."
+  - projectTasks (append): "`sendDueReminders(today)` → `{ told, tasks, capped }` (the morning due
+    bell); `watchReportedDone`/`sendReportedDone` also send the blocked notice (CONTRACT 30)."
+  - dashboard (append): "`getDailyReports({ viewer, date, group, mine, blocked })` →
+    `DailyReportsData` (the Daily reports page); `listOpenLines({ userIds, since, withAdmins,
+activeOnly, inProgressBy, limit })` (the open-lines read for both Tasks to watch cards, one
+    person or many) replaces `listOpenTasks`; `getNavBadges` corrections also count waiting leave
+    requests (CONTRACT 30)."
+- **§7**, "Later sections add" (append): "attendance → `leave-requests/**` (30)".
+- **§8**, `Sidebar` (append): "`NavIcon` gains a hand-traced `ClipboardList` shape (Daily reports,
+  CONTRACT 30)."
+- **§9**:
+  - Page permissions (append): "/daily-reports `team.view` (PMs and Admins); it reads `date`,
+    `group`, `mine`, `blocked` from the address (CONTRACT 30)."
+  - The ownership table gains, after the CONTRACT 29 rows:
+
+    | Owner                                | Files                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+    | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+    | orchestrator (O first)               | `db/migrations/022_leave_requests.js`, `src/modules/attendance/migration022.js`, `src/config/version.js`, `src/modules/notifications/{alerts,service}.js` (`notifyEach`), `src/worker/{cron,index}.js`, `src/app/(app)/today/{page,todayData}.js`, `src/modules/dashboard/service.js`, `db/demo/*`, `.github/workflows/migration-check.yml`, and the two acme-store count lines of `tests/e2e/{project-board,project-plan}.spec.js` (CONTRACT 30) |
+    | orchestrator (O last)                | `README.md`, `tests/unit/{hostScripts,noSlackNoAi}.test.js`, `docs/design/leave-and-reports-prototype.html` (CONTRACT 30)                                                                                                                                                                                                                                                                                                                         |
+    | attendance (leave server, LS)        | `src/modules/attendance/{leaveAskRules,leaveAskRepo,leaveAskClose,leaveAsks,leaveAskDecisions,leaveAskReads,leaveAskSchemas,leaveAskExports,leave,leavePreview,checkinReminders}.js`, `api/leave-requests/**` (CONTRACT 30)                                                                                                                                                                                                                       |
+    | attendance (leave screens, LU)       | `(app)/today/{todayLeave,leaveAskOptions,leaveAskForm}.js`, `(app)/today/{LeaveLinks,LeaveAskDialog,LeaveAskCancelDialog,SickToday,CheckInCard}.jsx` (+ css), `(app)/attendance/{leaveRequestsCard,leaveForm,useLeavePreview,attendanceData,dayRows,page}.js`, `(app)/attendance/{LeaveRequestsCard,LeaveRequestActions,LeaveDeclineDialog,LeaveDialog,LeaveFields}.jsx` (+ css) (CONTRACT 30)                                                    |
+    | projects, dashboards (tasks, T)      | `src/modules/projectTasks/{reportedDone,reportedDoneCopy,workStatus,dueReminders,dueRules,dueCopy,dueRepo}.js`, `src/worker/jobs/taskDueReminders.js`, `src/modules/dashboard/{openLinesRepo,employeeTasks,employee}.js`, `src/components/task/workStatusView.js`, `(app)/today/{priorityRows,priorityOrder}.js`, `(app)/today/PriorityCard.jsx` (+ css), `(app)/team/[userId]/page.js` (CONTRACT 30)                                             |
+    | dashboards, shell (Daily reports, R) | `(app)/daily-reports/**`, `src/modules/dashboard/{dailyReports,dailyReportsRepo,dailyReportsView,dailyReportsKeys,watchLines}.js`, `src/config/navigation.js`, `src/components/NavIcon.jsx` (CONTRACT 30)                                                                                                                                                                                                                                         |
+    | reports, system (nudge, N)           | `src/modules/reports/{missedReport,missedReportRule,missedRepo}.js`, `src/modules/slack/queueDms.js`, `src/worker/jobs/missingReportNudge.js`, `(app)/today/MissedReportStrip.jsx` (+ css), `(app)/settings/SlackSection.jsx` (CONTRACT 30)                                                                                                                                                                                                       |
+    | orchestrator (F)                     | `tests/e2e/{leave-requests,blocked-and-due,daily-reports,missed-report}.spec.js`, `tests/e2e/support/{fixtures,demoData}.js` (CONTRACT 30)                                                                                                                                                                                                                                                                                                        |
+
+- **§13**: Who, "Order everywhere: P1, P2, P3, then oldest first." (append) "(Today's card puts
+  overdue, then due today, first; CONTRACT 30)". Notifications (append): "`project_task.blocked`
+  tells the creator and the PM when a task's work status becomes blocked; `project_task.due` is
+  the morning bell about the person's own tasks due today or overdue (CONTRACT 30)." The
+  `listOpenForUser` bullet: "P1 first." → "P1 first (Today's card reorders, CONTRACT 30)."
+- **§17**: "The nav badge counts pending corrections + pending WFH requests." (append) "+ waiting
+  leave requests (CONTRACT 30)." And (append to the WFH rules): "A pending WFH request covering
+  today also skips the automatic check-in reminder (CONTRACT 30, L12)."
+- **§20**, Version label: "now '1.15'".
+- **§24**: "**Tasks to watch** (`dashboard/repo.listOpenTasks`) and the stuck-task count leave out
+  closed lines." → "**Tasks to watch** (`dashboard/openLinesRepo.listOpenLines`, CONTRACT 30) and
+  the stuck-task count leave out closed lines."; in the `@/modules/dashboard` bullet "`listOpenTasks`
+  leaves out closed lines" → "`listOpenLines` leaves out closed lines".
+- **§25**:
+  - Item 9: "No employee leave requests and no balances in this release." → "No leave balances.
+    Since 1.15 people ask for leave from Today and HR approves on Attendance; Mark leave also
+    answers a waiting request it fully covers (CONTRACT 30)."
+  - The automatic check-in reminder, Due (append): "Also skipped for anyone in
+    `waitingAskUserIds(today)`: a waiting leave request covering today with part full or first
+    half, or a pending WFH request covering today (CONTRACT 30, L12)."
+  - Attendance all together: "then the WFH requests card (unchanged)" → "then the WFH requests card
+    (unchanged), then the Leave requests card for `attendance.correct` (CONTRACT 30)"; the Everyone
+    card (append): "HR and Admins see "Asked for leave" under "Not checked in" when a waiting
+    request covers the date (CONTRACT 30)."
+  - Today all together: Notices slot → "`TodayDayNotice` (holiday or leave), then the missed-report
+    strip (CONTRACT 30), then the "Still working?" line when it applies."; the check-in card
+    (append): "with the Sick today line or the asked-today line (CONTRACT 30)"; the `.help` box →
+    "`MissingCheckoutPrompt` (B), `CorrectionLinks` (as today), `WfhLinks`, `LeaveLinks` (CONTRACT
+    30), muted "Next holiday: …" and "Leave coming up: …" lines (items 6 and 9)".
+  - Worker (append): "1.15 adds `missingReportNudge.js` (`missing-report-nudge`, `runOnce` key
+    `report_missing:<date>`, from office start until yesterday's lock) and `taskDueReminders.js`
+    (`task-due-reminders`, `runOnce` key `task_due:<date>`, office start for two hours), after
+    `lateAlertsJob` and before `cleanupJob` in `MINUTE_JOBS` and in `JOBS`, neither in `SLOW_JOBS`
+    (CONTRACT 30)."
+- **§26**:
+  - Important notifications: "46: 19 important, 27 normal" → "52: 21 important, 31 normal".
+  - The table gains:
+
+    | #   | Type                       | Important | Group    | Why                                                                           |
+    | --- | -------------------------- | --------- | -------- | ----------------------------------------------------------------------------- |
+    | 47  | `leave_request.created`    | yes       | calendar | An approver is asked to decide, often for today.                              |
+    | 48  | `leave_request.approved`   | no        | calendar | The answer to your own request.                                               |
+    | 49  | `leave_request.declined`   | no        | calendar | The answer to your own request.                                               |
+    | 50  | `project_task.blocked`     | no        | task     | Someone says a task you gave or manage is blocked; like the other task types. |
+    | 51  | `project_task.due`         | no        | task     | A morning list of your own tasks due today or overdue; once a working day.    |
+    | 52  | `report.missing_yesterday` | yes       | report   | Yesterday's report isn't in and can still be sent; once, at office start.     |
+
+  - `ALERT_GROUPS`: "`leave.`, `holiday.`, `wfh_request.` → `calendar`" → "`leave.`,
+    `leave_request.`, `holiday.`, `wfh_request.` → `calendar`".
+  - Tests: "exactly the 46 types" → "exactly the 52 types".
+- **§28**, Screens, Today (append): "Row order and the `#priority-tasks` anchor: CONTRACT 30."
+- **§29**:
+  - The reported-done notice, "**Nothing for**: a done task; Pending, In progress or Blocked;" → "a
+    done task; Pending or In progress (Blocked has its own notice, CONTRACT 30);".
+  - The hook paragraph (append): "Both also send the blocked notice (CONTRACT 30)."
+  - "**`ALERT_TYPES`** gains … **46 types, 19 important, 27 normal**" (append): "(52, 21, 31 after
+    CONTRACT 30)".
+  - Task window, Toasts and Every message, Toasts: "Status changed to Blocked." (append) "with who
+    was told (CONTRACT 30)".
+  - Screens, Today (append): "Rows are ordered overdue first, then due today (CONTRACT 30)."
+- **Settings text**: wherever CONTRACT quotes the `slackRemind` help: "Sent as a direct message at
+  the report reminder time, and the next morning if the report is still missing."
+- **Build guide 7.5 note**: none needed outside this section (Words, Tasks to watch, says both
+  cards also list blocked lines since 1.15).
+
+### README (O last)
+
+(a) "Deployment notes" gains: "Daybook 1.15 (leave requests and Sick today, a notice when a task is
+blocked, a morning bell for tasks due today or overdue, the Daily reports page, a morning reminder
+for yesterday's missing report): one database update (migration 022 adds the `leave_requests`
+table). Nothing new to install and no new setting."
+
+(b) "Updating" gains, after the 1.14 part (after step 6 of "To go back to 1.13, step by step:") and
+before **Checking**, as numbered copy-paste steps with each command in its own code block. Lay it out
+exactly as "For 1.14": each code block, and each sentence that belongs to a step ("then the migrate
+line:", "It ends with …", "If it says `Lock wait timeout exceeded` …", "It shows …", the Migration
+check note in rollback step 4), is indented three spaces under its numbered step, so each step
+renders as one item with its commands inside it. The text (the `> ` marks only quote it here):
+
+> For 1.15 (leave requests, blocked and due notices, Daily reports), step by step:
+>
+> 1. phpMyAdmin → your Daybook database → Export → Go: keep the file as a backup.
+> 2. Wait for the green "Build for cPanel" and "Migration check" runs on GitHub (the check tries this
+>    update on MySQL 8.4 first). Then in Terminal, after the `source` command (it also goes to
+>    `~/daybook`):
+>
+>    ```bash
+>    git pull origin deploy
+>    ```
+>
+>    then the migrate line:
+>
+>    ```bash
+>    NODE_ENV=production UV_THREADPOOL_SIZE=2 node --disable-wasm-trap-handler --v8-pool-size=2 node_modules/knex/bin/cli.js migrate:latest
+>    ```
+>
+>    It ends with "Batch … run". If it stops with `Aborted` (or says the migration table is already
+>    locked), run this line once:
+>
+>    ```bash
+>    NODE_ENV=production UV_THREADPOOL_SIZE=2 node --disable-wasm-trap-handler --v8-pool-size=2 node_modules/knex/bin/cli.js migrate:unlock
+>    ```
+>
+>    then the migrate line again; it continues where it stopped:
+>
+>    ```bash
+>    NODE_ENV=production UV_THREADPOOL_SIZE=2 node --disable-wasm-trap-handler --v8-pool-size=2 node_modules/knex/bin/cli.js migrate:latest
+>    ```
+>
+>    If it says `Lock wait timeout exceeded` instead, the database was busy for 30 seconds and
+>    nothing was changed. Wait a minute, then run the migrate line again (no unlock line needed).
+>
+> 3. Press Restart in Setup Node.js App.
+> 4. Check, in Terminal after the `source` command:
+>
+>    ```bash
+>    NODE_ENV=production UV_THREADPOOL_SIZE=2 node --disable-wasm-trap-handler --v8-pool-size=2 --import ./src/worker/alias.js scripts/doctor.js
+>    ```
+>
+>    It shows "✓ Database is up to date" (no "022_leave_requests.js" left to run).
+>
+> 5. Test: as an employee, open Today → "Taking leave?" → Ask HR, pick a day next week, Send
+>    request; the line "Waiting for HR: …" shows. As HR, the bell shows "… asked for leave on …";
+>    open it, press Approve on the Leave requests card, then Approve in the dialog. As the PM, open
+>    Daily reports in the sidebar: today's submitted reports and Tasks to watch show. As an
+>    employee, set a task's Status to Blocked; the PM's bell shows "… says a task is blocked".
+> 6. On working days at office start, people with tasks due today or overdue get one bell, and
+>    people who checked in yesterday (a working day) without sending that report get one bell (and
+>    a Slack message when "Remind people who have not submitted" is on). The worker runs the new
+>    version from the `git pull` on. So if you update on a working morning after office start,
+>    these go out within a minute: the due bell until two hours after office start, the report
+>    bell until the report lock.
+>
+> To go back to 1.14, step by step:
+>
+> Before you start: as HR or an Admin, open Attendance and approve or decline every request on the
+> Leave requests card. 1.14 doesn't show leave requests, so a request still waiting when you go back
+> stays unseen until 1.15 is back.
+>
+> 1. On your computer, in the Daybook folder:
+>
+>    ```bash
+>    git revert --no-commit <the 1.15 commit>
+>    ```
+>
+> 2. Put the database update file back. The live database has run it; without it, the doctor line
+>    and the migrate line stop with "The migration directory is corrupt" (1.14 never reads the new
+>    table):
+>
+>    ```bash
+>    git checkout <the 1.15 commit> -- db/migrations/022_leave_requests.js
+>    ```
+>
+> 3. Save the change:
+>
+>    ```bash
+>    git commit -m "Back to 1.14"
+>    ```
+>
+> 4. Send it to GitHub:
+>
+>    ```bash
+>    git push
+>    ```
+>
+>    If GitHub's "Migration check" turns red for this commit, that is expected. Only "Build for
+>    cPanel" must be green.
+>
+> 5. Wait for the green "Build for cPanel" run. Then in Terminal, after the `source` command:
+>
+>    ```bash
+>    git pull origin deploy
+>    ```
+>
+> 6. Press Restart in Setup Node.js App. Leave the database as it is: the `leave_requests` table
+>    stays and 1.14 never reads it. Leave that HR approved stays as leave. A request still waiting
+>    shows again when 1.15 is back.
+
+(c) `tests/unit/hostScripts.test.js` (O last), two new cases:
+
+- "give the 1.15 steps the pull, the migrate line, the unlock line and the doctor line": the README
+  contains "For 1.15 (leave requests, blocked and due notices, Daily reports), step by step:" and
+  `blocksOf(stepsFor('1.15'))` is exactly `git pull origin deploy`, the lean `migrate:latest`, the
+  lean `migrate:unlock`, the lean `migrate:latest`, the lean doctor line; the steps contain `Lock
+wait timeout exceeded`, `022_leave_requests.js` and `"Migration check"`.
+- "keep the 1.15 database update file when going back to 1.14, before the push":
+  `backSlice('To go back to 1.14, step by step:')` has exactly the five blocks of the rollback in
+  order (`git revert --no-commit <the 1.15 commit>`, `git checkout <the 1.15 commit> --
+db/migrations/022_leave_requests.js`, `git commit -m "Back to 1.14"`, `git push`, `git pull origin
+deploy`); the `022_leave_requests.js` checkout comes before `git push`; the file exists. The
+  "Before you start" paragraph has no code block, so the five blocks stay five; the slice contains
+  "approve or decline every request on the Leave requests card" before step 1.
+
+The 1.14 cases stay as they are: `stepsFor` and `backSlice` already end at the next `\nFor 1.`,
+`\nTo go back to` or `\n**Checking**`, so the 1.15 blocks after them don't change their slices. No
+code block in "Deploying on cPanel" contains `npm run` (the existing case).
+
+## 31. Update ready pop-up and What's new (company request, Daybook 1.15)
+
+On 21 Dec 2026, while 1.15 was in review, the owner asked:
+
+> "also add one more thing showing a popup for update available update now showing update will not
+> distubed your things going on and also showing the glips of the update and also user can next next
+> or skip the glips and while tap to update shows the smooth 2-3 sec animation and land of the screen
+> do that in this update after that"
+
+The orchestrator asked four questions. The owner answered: build it into 1.15 (ready the next day);
+the What's new slides show once to everyone, the first time they open Daybook after an update; the
+pop-up has Update now and Later; each slide shows a small picture of the real screen.
+
+So Daybook **'1.15'** also ships the Update ready pop-up and What's new. The version label stays
+'1.15'. **No migration** (the person's "seen" goes into `user_preferences.prefs`, the JSON column of
+migration 013; 022 and 023 (CONTRACT 32) are the 1.15 migrations; this part adds none) and **no new
+npm dependency**.
+
+DECIDED (21 Dec 2026, fixed, not reopened; extra defaults are under Choices made):
+
+1. **Each build knows who it is.** `DAYBOOK_BUILD` is fixed when `next build` runs:
+   `DAYBOOK_BUILD_ID` if set, else `GITHUB_SHA.slice(0, 12)` + `.` + `GITHUB_RUN_ID` + `.` +
+   `GITHUB_RUN_ATTEMPT` (so a re-run of the same commit is a new build), else `'local'`; under
+   `next dev` always `'local'`. It is inlined into the code (`next.config.mjs` `env`) and sent on
+   every answer as `x-daybook-build`, with `x-daybook-version` (APP_VERSION), from `headers()`.
+   Next's production server reads those headers from the build's `routes-manifest.json` once at
+   startup, so each process reports its own build, also between `git pull` and Restart.
+2. **Open tabs find out from answers they already get.** The bell's live check (CONTRACT 26; every
+   30 s while visible, 60 s hidden, on the leader tab) and every `apiFetch` answer are read for the
+   header. No new polling. A `'local'` build on either side never starts an update.
+3. **The pop-up** says the update is ready, that updating keeps their work and brings them back to
+   this page, and shows What's new for them as slides (picture, title, two lines) with Skip and Next
+   (Done on the last). Footer: Later and Update now. It opens only at a calm moment (U6).
+4. **Later** closes it and leaves an **Update ready** tab at the top of the page until they press it.
+   Pressing it opens the pop-up again; nothing reloads by itself.
+5. **Update now never loses work**: it saves the report's waiting changes, waits for an upload,
+   waits for a save on its way, and warns about Settings changes, a report not sent and typed text
+   (Update Daybook anyway, Go back). Then a 2 to 3 second animation covers a reload into the new
+   build at the same address and scroll, and lifts on the new page with a toast. Honest timing:
+   about 2.6 to 3.0 s when the browser already has the page (U12 fetches it during the departure),
+   4 to 5 s on a slow host; O times it on the live host after the first real deploy.
+6. **It never reloads into a server that isn't up**: it asks `GET /api/version` until the new
+   build answers; after 8 s it says Daybook is restarting and offers Keep working; at 90 s it gives
+   up with a toast.
+7. **What's new**: a config file lists each version's slides, with a rule for who sees each one;
+   the server picks the person's slides (at most 6) and their words. Pictures live in
+   `public/whats-new/<version>/`. Each person sees a version's slides once, inside the pop-up or the
+   first time they open Daybook after the update; "seen" is stored on the server, so a phone and a
+   laptop agree. People added after a version came out never see it.
+8. **Privacy**: slides are fixed words and fixed pictures of demo data; nobody gets a slide or a
+   picture for a screen they can't open; nothing goes to Slack, AI, the bell or the audit log.
+9. **Tests never meet it**: `'local'` never prompts, the first-open window never opens in an
+   automated browser, and a test hook drives both on purpose.
+10. **1.14 tabs have no pop-up**, so the pop-up first appears at the update after 1.15. Everyone
+    still sees the 1.15 slides once, through the first open.
+11. **A save in an old tab never reloads the page by surprise.** After Later, a save that asks the
+    page to refresh (Check in, a task status) runs the update instead, without the pop-up when
+    nothing else is unsaved; the save's own toast shows again after the landing (U9b).
+12. **The landing always ends with a toast.** When the slides weren't finished, the toast offers
+    "See what's new"; the slides never open by themselves on the page they land on.
+
+Written against the working tree of 21 Dec 2026 (1.15 with the review fixes) and Next 16.3.7:
+custom headers come from the routes manifest in production
+(`next/dist/server/lib/router-utils/filesystem.js`), and an App Router fetch whose build id differs
+from the page's, or that answers non-200, makes Next load the page fully
+(`next/dist/client/components/router-reducer/fetch-server-response.js`, `doMpaNavigation`). The
+second fact is why pages that refresh themselves pause while an update waits (U9).
+
+**Builders:** **UP** (the update: build id reading, the pop-up, the tab, the cover, the landing),
+**WN** (What's new: config, pictures, module, API, slides, the first-open window), **O** (config,
+layout, shell, shared tests, CONTRACT, README). UP and WN start after the 1.15 review fixes are in.
+
+**Design:** `scratch/design-1.15/update-popup/prototype.html`, copied by O to
+`docs/design/update-and-whats-new-prototype.html` (with its `img/` folder as
+`docs/design/update-and-whats-new/`), binding for look, layout, motion and copy. `proto.go` keys:
+`page`, `popup`, `later`, `unsaved`, `update`, `first-open`, `phone` (Screens below). The prototype
+stands in "Daybook 1.16" with the 1.15 pictures, shortens 8 s to 3 s and 90 s to 8 s, stands in for
+the reload with 900 ms plus 300 ms for the new page to be ready, and starts the server wait after
+the departure (the build starts both at the press). Where this section and the
+prototype differ, this section wins. Build with Daybook's components and tokens only (`Dialog`,
+`Button`, `Logo`, `useToast`, `src/lib/motion`), lucide icons at `strokeWidth={1.8}`, one new token
+(`--picture-mat`, Look).
+
+> **Company rule (new):** when a new Daybook goes live, open pages say so and update only when the
+> person chooses, without losing what they were doing. Each person sees what's new for them once per
+> version, on whichever device they open first.
+
+### Who sees and does what
+
+| Who                                            | Sees                                                                                            | Can                                                                                              |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Anyone signed in, on a page of an older build  | The pop-up (U6), then the Update ready tab after Later; the cover and the landing on Update now | Later, Update now, Update Daybook anyway, Go back, Save and update, Keep working, See what's new |
+| Anyone signed in, after a version with slides  | "What's new in Daybook X" once, only their own slides (W2)                                      | Skip, Next, Done, X, Escape, swipe on a phone                                                    |
+| A person added after the version's `since` day | Nothing for that version                                                                        |                                                                                                  |
+| Signed-out pages (`/login`, `/offline`)        | Nothing (the headers are sent; no engine runs there)                                            |                                                                                                  |
+| `next dev`, e2e, screenshots                   | Nothing, unless a test calls the hook (U19)                                                     |                                                                                                  |
+
+Roles don't change the update itself. They only change the slides (W2).
+
+### Words
+
+Every message, word for word. Sentence case, no dashes, no emoji. `X` is the new version label
+("1.16"); `N` a count.
+
+| Where                                                  | Words                                                                                                                                                                                                                                                                                                                              |
+| ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Pop-up title, a new version                            | "Daybook X is ready"                                                                                                                                                                                                                                                                                                               |
+| Pop-up title, a fix (U5)                               | "A small fix is ready"                                                                                                                                                                                                                                                                                                             |
+| Pop-up description                                     | "Updating keeps your work and brings you back to this page. It takes a few seconds." While a notice shows: "One thing first, so nothing is lost."                                                                                                                                                                                  |
+| Pop-up second line, pages that refresh themselves (U9) | "Until you update, this page won't refresh by itself." (13/18 `--muted`, under the description; not with a notice)                                                                                                                                                                                                                 |
+| Pop-up footer                                          | "Later" (secondary), "Update now" (primary)                                                                                                                                                                                                                                                                                        |
+| Slides label in the pop-up                             | "What's new for you"                                                                                                                                                                                                                                                                                                               |
+| Slide count                                            | "N of M" (only when M > 1, `aria-hidden`); in the live stage, hidden: "Slide N of M."                                                                                                                                                                                                                                              |
+| Slide buttons in the pop-up                            | "Skip" (text button), "Next" (secondary); last slide only "Done" (secondary), no Skip                                                                                                                                                                                                                                              |
+| Folded row                                             | "What's new in X" / "N things for you" ("1 thing for you") / "See them" ("See it"); hidden name ": what's new in X"                                                                                                                                                                                                                |
+| A save still on its way (U10 `saving`)                 | "A change is still saving." / "Daybook updates as soon as it's saved." Buttons "Later", busy "Saving…"                                                                                                                                                                                                                             |
+| Upload running                                         | "An upload isn't finished yet." / "Daybook updates as soon as it's done." Buttons "Later", busy "Waiting for the upload…"                                                                                                                                                                                                          |
+| Report saving (button, busy)                           | "Saving your report…"                                                                                                                                                                                                                                                                                                              |
+| Report save failed                                     | "Your report couldn't be saved just now." / "Check your connection and try again. Your report is still here." Buttons "Later", "Save and update"                                                                                                                                                                                   |
+| Report with a field to fix                             | "Your report has a field to fix first." / "Fix it, then update. Your report is still here." Buttons "Later", "Go back to it"                                                                                                                                                                                                       |
+| Submitted report with changes not sent                 | "Your report has changes that aren't sent yet." / "Press Update report, then update." Buttons "Update Daybook anyway", "Go back to it"                                                                                                                                                                                             |
+| Settings changes notice                                | "Your changes on this page aren't saved yet." / "Save them, then update."                                                                                                                                                                                                                                                          |
+| Settings changes buttons                               | "Update Daybook anyway" (secondary), "Go back" (primary)                                                                                                                                                                                                                                                                           |
+| Typed text notice                                      | "You've typed something that isn't saved yet: {label}." / "Save it or clear it, then update." With no label: "You've typed something on this page that isn't saved yet."                                                                                                                                                           |
+| Typed text buttons                                     | "Update Daybook anyway" (secondary), "Go back to it" (primary)                                                                                                                                                                                                                                                                     |
+| Update ready tab                                       | "Update ready", hidden ": Daybook X" or ": a small fix"; on pages that refresh themselves the hidden text goes on ". This page won't refresh by itself until you update"                                                                                                                                                           |
+| Cover title                                            | "Updating to Daybook X"; for a fix "Updating Daybook"                                                                                                                                                                                                                                                                              |
+| Cover line                                             | "Your work is safe. You'll be back on this page in a moment."; after Update Daybook anyway "You'll be back on this page in a moment."; after a save (U10 `saving`, U9b) "Your change is saved. You'll be back on this page in a moment."; after the report's save "Your report is saved. You'll be back on this page in a moment." |
+| Cover line after 8 s                                   | "Daybook is restarting on the server. This usually takes under a minute."                                                                                                                                                                                                                                                          |
+| Cover line, offline                                    | "You're offline. Daybook updates when you're back online."                                                                                                                                                                                                                                                                         |
+| Cover button after 8 s or offline                      | "Keep working" (secondary)                                                                                                                                                                                                                                                                                                         |
+| Toast, gave up (error)                                 | "Couldn't update yet" / "Daybook is taking longer than usual to restart. Try again in a minute."                                                                                                                                                                                                                                   |
+| Toast, updated                                         | "Updated to Daybook X" / "You're back where you were."; when the slides weren't finished, a text button "See what's new"                                                                                                                                                                                                           |
+| Toast, fix                                             | "Daybook is up to date" / "You're back where you were."                                                                                                                                                                                                                                                                            |
+| First-open window title, one version                   | "What's new in Daybook X"                                                                                                                                                                                                                                                                                                          |
+| First-open window title, several versions              | "What's new in your last N updates"                                                                                                                                                                                                                                                                                                |
+| First-open footer                                      | "Skip" (secondary, left), "Next" (primary); last slide "Done" (primary)                                                                                                                                                                                                                                                            |
+| API, bad version                                       | "That isn't a Daybook version."                                                                                                                                                                                                                                                                                                    |
+| API, body over 1 KB (413)                              | "That request is too large." (as `/api/me/preferences`)                                                                                                                                                                                                                                                                            |
+
+`{label}` is the field's label text (its `<label>`, else `aria-label`, else the text of
+`aria-labelledby`), cut at 40 characters with "…", without a trailing "(optional)". With more than one
+field the first one is named.
+
+The slides of 1.15 (`src/config/whatsNew.js`; ids, titles, lines, alt text):
+
+| id                | Title                                  | Line 1                                                                                                                                                                                               | Line 2                                                                                                                                                                             | Picture (alt)                                                                                                                                                                                                                                |
+| ----------------- | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ask-leave`       | "Ask for leave on Today"               | hr: "Send HR a leave request from the bottom of Today." admin: "Send an Admin a leave request from the bottom of Today." other-admin: "Send another Admin a leave request from the bottom of Today." | "Only working days count, and you'll hear when they decide."                                                                                                                       | hr `ask-leave.webp` ("The Ask for leave window: HR approves or declines it, then the first and last day and part of the day."); admin, other-admin `ask-leave-plain.webp` ("Leave request fields: first and last day, and part of the day.") |
+| `sick-today`      | "Sick today? Say so from Today"        | "Tap Sick today on the check-in card before you check in."                                                                                                                                           | hr: "HR is told at once. Add a note if you like." admin: "An Admin is told at once. Add a note if you like." other-admin: "Another Admin is told at once. Add a note if you like." | `sick-today.webp` ("The check-in card, with Not feeling well? Sick today under the Check in button.")                                                                                                                                        |
+| `missed-report`   | "A nudge for a missed report"          | "If yesterday's report isn't in, Today says so at the top."                                                                                                                                          | "Tap Write it now to send it before it locks."                                                                                                                                     | `missed-report.webp` ("A notice at the top of Today: your report for Wed, 9 Dec isn't in, with Write it now.")                                                                                                                               |
+| `due-today`       | "Late tasks come first"                | "Each working morning, one bell lists your tasks that are late or due today."                                                                                                                        | "Today's Priority tasks card lists them first."                                                                                                                                    | `due-today.webp` ("The bell: 1 task overdue, 1 due today.")                                                                                                                                                                                  |
+| `leave-requests`  | "Leave requests come to Attendance"    | "People now ask for leave from Today, or tap Sick today."                                                                                                                                            | "Approve or decline each request on Attendance."                                                                                                                                   | `leave-requests.webp` ("A leave request on Attendance: Vishal Saini, sick leave today, with Decline and Approve.")                                                                                                                           |
+| `approve-leave`   | "Approve, change or decline"           | "Approve fills in the leave. Change the days or type, pick paid or unpaid."                                                                                                                          | "A decline can carry a short reply they see."                                                                                                                                      | `approve-leave.webp` ("The Approve leave window, with their reason, the person and the days.")                                                                                                                                               |
+| `daily-reports`   | "New page: Daily reports"              | "Every report sent for a day, on one page. Find it in the sidebar."                                                                                                                                  | "Blocked tasks show first, under Tasks to watch."                                                                                                                                  | pm `daily-reports-pm.webp`, admin `daily-reports-admin.webp` ("The Daily reports page, with Tasks to watch at the top.")                                                                                                                     |
+| `reports-filters` | "By project, or blocked only"          | "Group the day's reports by person or by project."                                                                                                                                                   | "My projects and Blocked only show just what needs you."                                                                                                                           | `reports-filters.webp` ("Daily reports with By project and Blocked only on: every task shown is blocked.")                                                                                                                                   |
+| `not-in-yet`      | "See whose report isn't in"            | "Not in yet lists who checked in but hasn't sent a report."                                                                                                                                          | "Drafts are marked, so you know who is nearly done."                                                                                                                               | `not-in-yet.webp` ("The Not in yet card: one draft, and reports due at 6:30 PM.")                                                                                                                                                            |
+| `manager-bells`   | "New bells for blocked and late tasks" | "Get a bell at once when a task on your projects is marked Blocked."                                                                                                                                 | "Each working morning, a bell lists your tasks due or late."                                                                                                                       | `manager-bells.webp` ("The bell: Simran Kaur says a task is blocked, and a task is due today.")                                                                                                                                              |
+
+Limits checked by a unit test: title at most 40 characters, each line at most 90, alt at most 120.
+The pictures and the alt texts are literal: each file is `public/whats-new/1.15/<id>.webp`
+(`daily-reports-pm`, `daily-reports-admin`, `ask-leave-plain` as named above), copied from the
+design folder's `img/115-<name>.webp` (W8). Since CONTRACT 32, `ask-leave`'s Line 2 and alt texts
+and `approve-leave`'s Line 1 read as CONTRACT 32's Other section edits say, and the two ask-leave
+pictures are its recut (W8).
+
+### Flows
+
+1. **A tab is open when a new build goes live.** Restart → within one live check (30 s visible,
+   60 s hidden) the tab's store holds the new build (U3) → at the next calm moment (U6) the pop-up
+   opens with the slides open (or folded, if seen) → Skip or Done folds them; Later leaves the tab
+   (U8); Update now runs U10 to U14 → landing: same page, same scroll, the toast; when the slides
+   weren't finished the toast offers "See what's new", which opens them where they were.
+2. **First open after an update.** A page of the new build loads with `whatsNewSeen` below
+   APP_VERSION → after the splash and any window Daybook opens itself, at a calm moment, the
+   first-open window opens (W6) → Skip, Done, X or Escape saves "seen" (W5).
+3. **Later, then the tab.** Later, X or Escape → the pop-up closes; the tab shows in this tab and in
+   every other old tab of this browser (U8) → pressing it opens the pop-up again.
+4. **Update now with unsaved work.** U10's order: a save on its way (wait, then go on), upload
+   (wait, then go on), report (save, then go on; or the failed, field to fix or not sent notice),
+   Settings changes (notice), typed text (notice). Update Daybook anyway goes on; Go back closes the
+   pop-up, keeps the tab and focuses the field (or the Update report button).
+5. **Update now while the server is restarting.** U12: the cover waits; at 8 s the waiting line and
+   Keep working; when the build answers, the reload; at 90 s the cover lifts with the error toast and
+   the tab stays.
+6. **Two tabs.** One live check serves both; the pop-up opens in the visible one; after Later or
+   Update now there, the other shows only the tab (U16). Each tab reloads only itself. Seen in one
+   closes the slides in the other (W5).
+7. **Phone (390 px).** The pop-up and the window are bottom sheets; slides swipe; the tab is 40 px
+   and the page starts below it; the cover fills the screen.
+8. **A save after Later.** The tab shows; the person checks in → the check-in is saved and its toast
+   shows → its `router.refresh()` meets the guard (U9b) → nothing else unsaved, so the cover plays at
+   once ("Your change is saved…") → landing on the same page, checked in, with "Checked in at the
+   office at 9:41 AM" again and then "Updated to Daybook X".
+
+### Rules
+
+**The update (UP)**
+
+- **U1 Build id.** `buildIdFrom(env)` (`src/config/buildId.js`, plain ESM, also imported by
+  `next.config.mjs`): `NODE_ENV !== 'production'` → `'local'`; else `DAYBOOK_BUILD_ID` (trimmed, 1 to
+  40 of `A-Za-z0-9._-`, else ignored), else `GITHUB_SHA.slice(0, 12)` when it is 7 to 40 hex
+  characters, followed by `.<GITHUB_RUN_ID>.<GITHUB_RUN_ATTEMPT>` when both are digits (a re-run of
+  the same commit is a new build; at most 12 + 1 + 20 + 1 + 3 characters), else `'local'`. `next.config.mjs` puts it in `env.DAYBOOK_BUILD` and in `headers()`.
+  Code reads it only as `BUILD_ID` from `src/config/build.js` (the literal
+  `process.env.DAYBOOK_BUILD`, so the build inlines it). Never Next's `deploymentId` or
+  `generateBuildId`: on cPanel `next.config.mjs` is evaluated again at startup without
+  `GITHUB_SHA`, and those would change Next's own build handling.
+- **U2 Headers.** `headers()` returns, for `/:path*`, the three security headers plus
+  `x-daybook-build: <BUILD_ID>` and `x-daybook-version: <APP_VERSION>`. Pages, API routes and
+  static files carry them. The version label is already public (sign-in page); the build is a
+  commit prefix of a private repository.
+- **U3 Reading.** An answer counts only when it is 2xx and `content-type` starts with
+  `application/json`. Then: `x-daybook-build` valid (U1's pattern) → `noteBuild({ build, version })`;
+  missing → `noteBuild({ build: null, version: null })`; invalid → ignored. Readers: the live check
+  (the leader reads it and sends `build` and `version` in the result message to every tab),
+  `apiFetch` (every answer), AutoRefresh's check (U9), the server wait (U12).
+- **U4 Pending.** The store compares with its own `BUILD_ID`. Own `'local'` → never pending.
+  A valid build different from its own and not `'local'` → pending at once with that build and
+  version. A missing header → pending (build and version null, kind `fix`) only after 2 counted
+  answers in a row without it (a rollback to 1.14 or older), confirmed by `GET /api/version`
+  answering 404 and `GET /api/health` answering 200; one answer with the own build clears the
+  count. A server build of `'local'` counts as "can't tell" (never pending, never clears). Pending
+  ends (the tab hides, that build's Later and shown keys go, AutoRefresh resumes) after 3 counted
+  answers in a row with the tab's own build (a rollback to this build). The newest build seen wins if a second deploy comes before they
+  update.
+- **U5 Kind.** `compareVersions(version, APP_VERSION) > 0` → `version` (title "Daybook X is
+  ready", slides); otherwise (same version, lower version, unknown) → `fix` ("A small fix is
+  ready", no slides, no What's new fetch).
+- **U6 Calm moment** (`calmMoment.js`). The pop-up opens when all of these hold, checked every 2 s
+  and on focus, visibility and window changes, again after the What's new fetch (U7), and then 1 s
+  later still: the tab is visible; no `pointerdown`, `keydown`, `wheel`, `scroll` or `touchstart`
+  for 3 s; no open `[role="dialog"]` (any, not only Daybook's), Drawer or open list of suggestions
+  (`blockedNow()` of `live/previewWait.js`) and no open `[role="menu"]`; no text entry has focus
+  (`textarea`, `[contenteditable]`, `input` of type text, search, email, url, tel, number, password,
+  date, time, datetime-local, month or week; not checkbox, radio, range, button, submit, file or
+  color); no non-GET `apiFetch` is in flight; the launch splash isn't playing (3 s after load when
+  `<html data-launch>` isn't `skip`); the person hasn't chosen Later for this build (U8); the pop-up
+  hasn't opened automatically for this build in this tab yet (U15). Focus goes to the pop-up's title
+  (`title={<span tabIndex={-1} data-autofocus>…</span>}`, so `useModal` focuses it), never to a
+  button. The window's buttons (not its X) ignore presses for 600 ms after it opens and after a
+  notice replaces the slides, so a click meant for the page or a double press never updates.
+- **U7 The pop-up's slides.** Kind `version` only. Before opening, `GET /api/whats-new` (3 s
+  limit, from the new server). Its `unseen` decides open slides (true) or the folded row (false);
+  no slides, a failure or the time limit → the pop-up opens without them. Skip and Done fold them
+  and save "seen" (W5). X, Escape and Later don't count as seen.
+- **U8 Later.** Later, X and Escape close the pop-up and write
+  `localStorage['daybook:update-later:<build>'] = '1'` (`<build>` = `none` for a missing header);
+  every old tab of this browser hears the `storage` event and shows only the tab. The tab stays
+  until the page reloads. Pressing it opens the pop-up (slides folded if seen, else at the slide
+  they were on in this tab). A newer build (another deploy) opens the pop-up again. On a page that
+  refreshes itself, the pop-up also opens again (at a calm moment) once AutoRefresh has skipped for
+  15 minutes or the company day has changed, at most once an hour. Keys of other builds are removed
+  when a page of a new build loads.
+- **U9 Pages that refresh themselves.** `AutoRefresh` refreshes only when `updatePending()` is
+  false and, unless `BUILD_ID` is `'local'`, `GET /api/version` (plain `fetch`, 5 s limit; a server
+  answering `'local'` counts as its own) answers 200 with its own build; any other answer, a failure or a new build skips that refresh (and a new build is noted,
+  U3). Reason: Next turns a refresh that meets a new build, a 503 or a network error into a full
+  page load. The pause lasts until they update (the owner chose on 22 Dec: hidden tabs never update by themselves); the pop-up says so in
+  its second line, the tab in its hidden text (Words), and U8 asks again after 15 minutes.
+- **U9b A save in an old tab** (`routerGuard.js`). At module evaluation (before hydration; `useRouter`
+  memoises `refresh` at its first render), the guard wraps `window.next.router.refresh` (Next's
+  `publicAppRouterInstance`, the object every `useRouter()` copies `refresh` from). While an update
+  is pending and not running: a refresh runs U10 instead (no pop-up when nothing is unsaved; the
+  pop-up with its notice when something is); while any `[role="dialog"]` is open the refresh waits
+  until it closes. The newest success toast of the last 5 s (ToastProvider hands it to the engine)
+  rides the hand-off flag (U13) and shows again after the landing. A unit test checks the wrap
+  happens at import; an e2e test checks Check in after Later. If O rules the wrap out, the fallback
+  is a `useAppRouter()` wrapper that every caller of `router.refresh()` switches to. What remains: a
+  link or menu press in an old tab still makes Next load the new page fully (nothing typed is on a
+  page being left).
+- **U10 Update now: unsaved work first.** `findUnsaved()` answers the first of these, in order:
+  - `saving`: a non-GET `apiFetch` is in flight (`apiFetch` counts them: one up before `fetch`, one
+    down in `finally`). Busy "Saving…"; when it has answered, U10 runs again by itself (the cover then
+    says "Your change is saved…"). Later still works. After a 10 s limit the busy button becomes
+    "Update Daybook anyway" (secondary) beside Later.
+  - `upload`: a leave guard is held (`holdLeaveGuard`, CONTRACT 27). The button turns busy ("Waiting
+    for the upload…"); when no guard is held, U10 runs again by itself. Later still works.
+  - `report`: the report on `/report` registered its state (`useReportUnsaved.js`). `waiting` or
+    `saving` → busy "Saving your report…", `flush()` (autosave `saveNow()` then `idle()`, 10 s
+    limit); saved → U10 runs again; failed or offline → the failed notice with Later and Save and
+    update (which runs U10), only for offline and network failures; `invalid` (the form shows a
+    field error, or the last failure was VALIDATION_FAILED) → the field to fix notice with Later and
+    Go back to it (focus on the first field with an error); `held` (a submitted report with changes
+    not sent) → the held notice. A locked report counts as nothing to save, as `warnUnsaved` does.
+  - `changes`: a `useUnsavedChangesWarning` hook is mounted with `dirty` true (Settings, Roles).
+  - `typing`: only when no registered owner tracks the page (the report page, Settings and Roles
+    register as owners): a text entry (as U6) inside `#main` that got a trusted `input` event since
+    the page loaded, is still in the page and visible, isn't `type="search"`, `password` or
+    `hidden`, isn't read-only or disabled, holds non-blank text and differs from its
+    `defaultValue`. Watched from page load by one capture listener (a WeakSet of fields).
+  - nothing → U11.
+    Go back closes the pop-up (the tab shows), and focuses the field (`typing`, caret at the end), the
+    Update report button (`held`), or nothing (`changes`).
+- **U11 Updating.** From Update now (or Update Daybook anyway, or a guarded refresh, U9b) until the page unloads or the cover lifts:
+  `holdUpdating()` adds a capture `beforeunload` listener on `window` that calls
+  `stopImmediatePropagation()`, so the report, upload and Settings leave questions stay quiet (the
+  report's keepalive save on `pagehide` still runs). The live check keeps running; AutoRefresh
+  stays paused; the rest of the page gets `inert`.
+- **U12 Departure and the server wait.** All start at the press:
+  - The cover fades in at the same moment as the Dialog's exit, under it (the leaving pop-up stays
+    above for its 160 ms), and shows at least 800 ms (600 ms with Reduce motion).
+  - Warm the cache: once the server is ready, `fetch(location.href)` and the page's same-origin
+    `/_next/static/` scripts and styles (`credentials: 'same-origin'`), during the departure, so
+    the reload comes from the browser's cache. One extra page render per update.
+  - `waitForServer({ target })` (plain `fetch`, not `apiFetch`): `GET /api/version` at once and then
+    2 s plus or minus 0.5 s after each answer (one ask at a time), each with a 5 s limit and
+    `cache: 'no-store'`. Ready when it answers 200 with a valid build that isn't `'local'` and isn't
+    the own build (the target, or a newer one). Target null (U4's missing header): ready when
+    `/api/version` answers 404 and `GET /api/health` answers 200.
+  - At 8 s without ready: the cover's waiting state (line, Keep working, the dot pulses). Offline
+    (`navigator.onLine` false, or the ask fails with a network error while offline): the offline
+    line and Keep working at once; one more ask on `online`.
+  - Keep working: the wait stops, the cover lifts, U11 ends, the tab shows.
+  - After 45 asks or 90 s of visible time (a hidden or sleeping tab doesn't count): the same, plus
+    the "Couldn't update yet" toast. One more ask after the device wakes (`visibilitychange` to
+    visible) before giving up.
+  - Ready and the minimum shown: write the hand-off flag (U13), then `location.reload()`.
+- **U13 Hand-off flag (a contract between versions: never change v1, add v2 beside it).**
+  `sessionStorage['daybook:update']` = JSON `{ v: 1, from, to, version, kind, at, path, scrollY,
+slide, toast }`: `from` own build, `to` target build or null, `version` target version or null,
+  `kind` `'version' | 'fix'`, `at` `Date.now()`, `path` `pathname + search + hash`, `scrollY`
+  rounded, `slide` the slide index open in the pop-up or null (null when seen), `toast` the save's
+  `{ title, body }` (U9b) or null. The launch script (before first paint) sets
+  `data-update="landing"`, `data-update-kind` (`version` or `fix`) and `data-launch="skip"` on
+  `<html>` when the flag parses,
+  `v === 1`, `0 <= now - at <= 30000` and `path` is the current address; otherwise it removes the
+  flag. It also starts `window.__daybookLandingFailsafe = setTimeout(remove data-update, 6000)`.
+- **U14 Landing.** The landing cover is in the root layout's server HTML (beside `LaunchSplash`),
+  shown only under `html[data-update="landing"]`, drawn as the cover at 80%, its fill creeping to
+  92% in CSS (transform only) until the page is ready. It server-renders both titles ("Updating to
+  Daybook X" and "Updating Daybook"); CSS shows one by `html[data-update-kind]`, so the title never
+  changes mid-animation. `UpdateLanding` on mount: clears the failsafe, reads and removes the flag,
+  waits until `#main` holds no `[aria-busy="true"]` (every `loading.js` root carries it; a
+  `MutationObserver`, 3 s cap, inside the 6 s failsafe) and `document.fonts.ready`, then
+  `scrollTo(0, Math.min(scrollY, scrollHeight - innerHeight))` when the browser left the page at the
+  top, plays the landing (Motion), removes `data-update`, focuses `#main` (`preventScroll`), then
+  hands `{ kind, version, slide, to, toast }` to the engine through `landed()`. The engine, once the
+  shell has mounted, always ends with toasts, shown only when `to` is null or equals the own build:
+  first the carried `toast` if any, then "Updated to Daybook X" (with "See what's new" when
+  `kind === 'version'`, `slide !== null` and not seen; it calls `openWhatsNew({ slide })`) or "Daybook
+  is up to date". The engine's toast with a button is its own, portalled into `useToastSlot()` as
+  the bell's Undo is.
+- **U15 No loops.** The pop-up opens by itself at most once per build per tab session
+  (`sessionStorage['daybook:update-shown:<build>']`). If a landing finds itself still older than
+  the pending build (an old process answered), only the tab shows. The tab never reloads by itself.
+- **U16 Several tabs.** Detection reaches every tab of the person in this browser through the live
+  channel (CONTRACT 26). The pop-up opens only in a visible tab; Later or Update now in one tab
+  writes the Later key, so the others show only the tab. Updating reloads only the tab pressed.
+- **U17 Phones.** Below 1024 px the tab is 40 px tall and the shell's top padding grows by 40 px
+  while it shows; at 520 px and below the pop-up is the Dialog's bottom sheet; the cover covers the
+  whole screen.
+- **U18 Reduce motion.** Motion table, last column. The cover still shows at least 600 ms and the
+  landing holds 300 ms, so the words can be read.
+- **U19 Test hook.** Only when `navigator.webdriver === true`: `window.__daybookUpdate = {
+simulate({ build, version, ready: 'now' | 'never' }), showWhatsNew(), state() }`. `simulate`
+  makes the store pending as if an answer carried that build; `ready` answers the server wait
+  instead of `/api/version` (`never` waits for the 90 s, which a test shortens with its clock);
+  after a simulated reload the flag's `to` counts as the own build, so a test calls `simulate` in
+  both pages (before and after the reload). `state()` returns `{ pending, build, version, kind,
+later, popup, mode, cover, tab }`.
+
+**What's new (WN)**
+
+- **W1 Config.** `src/config/whatsNew.js` exports `WHATS_NEW`, a frozen array, newest last:
+  `{ version: '1.15', since: '2026-12-22', slides: [{ id, show, title, lines, picture, alt }] }`.
+  `show` names a rule in W2; `lines` is `[line1, line2]` or, for approver words, `{ hr, admin,
+'other-admin' }` of pairs; `picture` is a file name in `public/whats-new/<version>/` or
+  `{ pm, admin }` / `{ hr, admin, 'other-admin' }` of names; `alt` likewise. Slide order in the
+  array is the order people see. `since` is the day O commits the version (yyyy-mm-dd, company
+  zone). A version with no slides isn't listed.
+- **W2 Who sees which slide** (rules in `whatsNew/rules.js`, facts from the session user):
+
+  | `show`               | Rule                                                                                                                                                        |
+  | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | `teamView`           | `can(user, 'team.view')` (PMs and Admins); picture `pm` for a PM, else `admin`                                                                              |
+  | `pm`                 | role `pm`                                                                                                                                                   |
+  | `teamViewUntracked`  | `can(user, 'team.view')` and not `tracksAttendance`                                                                                                         |
+  | `correctsAttendance` | `leaveReady` and `can(user, 'attendance.correct')` (HR and Admins)                                                                                          |
+  | `hr`                 | `leaveReady` and role `hr`                                                                                                                                  |
+  | `projectManage`      | `can(user, 'project.manage')` (PMs and Admins)                                                                                                              |
+  | `asksLeave`          | `leaveReady`, active, `tracksAttendance`, `can(user, 'attendance.self')`, and `attendance.leaveApproverOf(user)` not null; words and picture by that answer |
+  | `reports`            | active, `tracksAttendance`, `can(user, 'report.self')`                                                                                                      |
+  | `employee`           | role `employee`                                                                                                                                             |
+
+  1.15's order: `daily-reports` (teamView), `reports-filters` (pm), `not-in-yet`
+  (teamViewUntracked), `leave-requests` (correctsAttendance), `approve-leave` (hr), `manager-bells`
+  (projectManage), `ask-leave` (asksLeave), `sick-today` (asksLeave), `missed-report` (reports),
+  `due-today` (employee). Resulting decks: employee who tracks 4 (ask-leave, sick-today,
+  missed-report, due-today); employee with tracking off 1 (due-today); HR 5 (leave-requests,
+  approve-leave, ask-leave, sick-today, missed-report); PM 4 (daily-reports, reports-filters,
+  not-in-yet, manager-bells); Admin who doesn't track 4 (daily-reports, not-in-yet,
+  leave-requests, manager-bells); Admin who tracks 6 (daily-reports, leave-requests, manager-bells,
+  ask-leave, sick-today, missed-report).
+  `leaveReady` is false while migration 022 isn't in (`attendance.listMyLeaveRequests({ user })`, or
+  for `attendance.correct` holders `listLeaveRequests({ viewer: user, limit: 1 })`, answers `null`):
+  then the leave slides drop out, as Today and Attendance hide their leave parts.
+
+- **W3 Unseen versions.** Versions `v` in `WHATS_NEW` with `seen < v <= APP_VERSION`, and `since`
+  later than the day the person's account was created (`users.createdAtOf`, company zone; unknown
+  counts as old). Newest version first, each version's slides in order, cut at 6 slides. Title:
+  one version "What's new in Daybook X"; several "What's new in your last N updates".
+- **W4 Seen.** `whatsNewSeen` in the person's preferences: `''` (default) or a version. `POST
+/api/whats-new/seen { version }` stores the higher of the stored value and `version`; `version`
+  must be in `WHATS_NEW` and not above APP_VERSION. Sent with the newest version of the deck shown,
+  on Skip, Done, X or Escape in the window, on Skip or Done in the pop-up, and when a person's deck
+  is empty (silently, so the check doesn't repeat). It also writes
+  `localStorage['daybook:whats-new-seen:<userId>'] = version`; other tabs close or don't open the
+  window on its `storage` event. A failed save keeps the local key, so this browser stays quiet,
+  and is tried once more on the next page load.
+- **W5 Which "seen" counts.** The shell passes `whatsNewSeen` from the preferences it already
+  reads (no extra query); the client treats the higher of it and the local key as seen.
+- **W6 First open.** `WhatsNewWindow` mounts in the shell. When `APP_VERSION` is above the seen
+  value and `WHATS_NEW` has a version above it: wait until `#main` has no `aria-busy` (the
+  `loading.js` skeletons), then 1.5 s and 2.5 s more (`FIRST_TRY_MS` + `RETRY_MS` of
+  `todayMissing.js`), so the page's own prompts (missing check-out, the away question) open first;
+  3 s after load at the least while the splash plays; then a calm moment
+  (U6's checks, without the Later and once rules), then `GET /api/whats-new`; `unseen` true with
+  slides → open the window; no slides, or `unseen` false → save seen silently. Never in an
+  automated browser (U19's `showWhatsNew()` opens it), never on the page load of a landing (the
+  landing's toast offers it, U14; the next page load may open it), at most once per page load.
+  `openWhatsNew({ slide })` (whatsNewClient) opens it on purpose.
+- **W7 Slides.** Each slide: picture, title, two lines; dots and "N of M" when M > 1. Next and
+  the arrow keys move; swipe left or right at least 40 px on touch; the last slide's Next becomes
+  Done and keeps focus, and Skip goes away; ArrowLeft from Done gives focus back to Next. The text box keeps the height of the tallest slide of the deck, measured
+  once, so buttons never jump. The current picture loads eagerly; the next one is fetched while the
+  slide shows; nothing loads before the slides open.
+- **W8 Pictures.** WebP, 840 by 480 (2x for the 430 by 246 box), quality 80, under 60 KB each
+  (1.15's are 11 to 24 KB), light theme only, cut at 2x from the binding 1.15 prototype
+  (`docs/design/leave-and-reports-prototype.html`, its demo people and its Thu 10 Dec sample day)
+  by `tools/capture-pictures.mjs` and `tools/pictures_to_webp.py` in the design folder; no real
+  person's data, no placeholders. 1.15 ships 12 files in `public/whats-new/1.15/` (the 13th,
+  `person-watch`, stays a spare in the design folder). The box shows the picture's top left when a
+  short screen makes it shorter (Look). They pass through `proxy.js` like any page, so a signed-out
+  request goes to `/login`. The ask-leave pictures come from `docs/design/leave-hours/mock.html`
+  (CONTRACT 32), not from the 1.15 prototype; they are desktop crops, 512 px wide.
+- **W9 Privacy.** The API answers only the person's own slides; the words name a role ("HR", "an
+  Admin", "another Admin"), never a person; a PM never gets a leave picture; HR and employees never
+  get a picture of other people's reports. Nothing goes to Slack, Gemini, the bell, push or the
+  audit log; seen is a preference like the theme.
+
+### Modules
+
+Every file under 300 lines and every function under 50 (CONTRACT 3).
+
+**`src/config/buildId.js` (UP, new, plain ESM, no `@/` imports)**
+
+```js
+/** Build ids: 1 to 40 of A-Za-z0-9._- ('local' included). */
+export const BUILD_PATTERN = /^[A-Za-z0-9._-]{1,40}$/;
+/**
+ * @param {{ NODE_ENV?: string, DAYBOOK_BUILD_ID?: string, GITHUB_SHA?: string }} env
+ * @returns {string} the build id, or 'local'
+ */
+export function buildIdFrom(env) {}
+```
+
+**`src/config/build.js` (UP, new)**
+
+```js
+export const BUILD_ID; // process.env.DAYBOOK_BUILD || 'local'
+export const IS_LOCAL_BUILD; // BUILD_ID === 'local'
+export const BUILD_HEADER = 'x-daybook-build';
+export const VERSION_HEADER = 'x-daybook-version';
+```
+
+**`src/lib/versions.js` (WN, new)**
+
+```js
+/** 'M.mm' version labels ('1.15'). */
+export const VERSION_PATTERN = /^\d{1,2}\.\d{2}$/;
+/** @param {unknown} value @returns {boolean} */
+export function isVersion(value) {}
+/** Numeric by part ('1.10' > '1.09'); an invalid label sorts first. @returns {-1 | 0 | 1} */
+export function compareVersions(a, b) {}
+```
+
+**`src/components/update/` (UP, new; `'use client'` except `updateWords.js`, `buildHeaders.js`,
+`handoff.js`, `serverWait.js`, which are plain modules)**
+
+```js
+// updateWords.js: every string of Words for the update, nothing else.
+export const UPDATE_WORDS; // frozen; functions for the ones with X, N or {label}
+
+// buildHeaders.js
+/** @param {Response} response @returns {{ build: string | null, version: string | null } | null}
+ *  null: the answer doesn't count (not 2xx JSON, or an invalid build) */
+export function readBuildHeaders(response) {}
+/** @returns {'version' | 'fix'} */
+export function updateKind({ version, ownVersion }) {}
+
+// updateStore.js (module store, useSyncExternalStore)
+export function noteBuild({ build, version }) {} // U3, U4
+/** @returns {{ pending: boolean, build: string | null, version: string | null,
+ *   kind: 'version' | 'fix' | null, later: boolean }} */
+export function getUpdate() {}
+export function subscribeUpdate(listener) {} // returns unsubscribe
+export function useUpdate() {}
+export function noteBuildFrom(response) {} // apiFetch's one call: readBuildHeaders + noteBuild
+export function updatePending() {} // for AutoRefresh
+export function chooseLater() {} // U8
+export function markShown() {} // U15; returns false when it already opened in this tab session
+export function resetUpdateForTests() {}
+
+// serverWait.js
+export const WAIT = Object.freeze({
+  everyMs: 2000,
+  jitterMs: 500,
+  slowMs: 8000,
+  giveUpMs: 90000,
+  maxAsks: 45,
+  requestMs: 5000,
+  minShownMs: 800,
+  minShownReducedMs: 600,
+});
+/**
+ * One ask at a time; giveUpMs counts visible time only (U12).
+ * @param {{ target: string | null, own: string, fetch: typeof fetch, now: () => number,
+ *   setTimer: Function, clearTimer: Function, random?: () => number, signal: AbortSignal,
+ *   visible: () => boolean, online: () => boolean, onSlow: () => void, onOffline: () => void }} options
+ * @returns {Promise<'ready' | 'gave-up' | 'stopped'>}
+ */
+export function waitForServer(options) {}
+/** U12: fetch the page and its same-origin /_next/static/ files into the cache. Never throws. */
+export async function warmCache({ fetch, href, doc }) {}
+
+// handoff.js
+export const HANDOFF_KEY = 'daybook:update';
+export const HANDOFF_MAX_AGE_MS = 30000;
+export function writeHandoff(storage, flag) {} // flag as U13, v: 1 added
+/** @returns {object | null} the flag when fresh and for this path; removes it either way */
+export function takeHandoff(storage, { now, path }) {}
+/** The lines LAUNCH_SCRIPT adds (a string, ES5, no imports). */
+export const HANDOFF_SCRIPT;
+export function landed() {} // { kind, version, slide, to, toast } once the landing ran, else null
+export function onLanded(listener) {}
+export function setLanded(value) {}
+
+// unsavedWork.js
+/**
+ * @param {{ kind: 'upload' } | { kind: 'owner' } | { kind: 'form', dirty: () => boolean } |
+ *   { kind: 'report', state: () => 'saved' | 'waiting' | 'saving' | 'failed' | 'invalid' | 'held',
+ *     flush: () => Promise<boolean>, focus: () => void }} entry
+ * @returns {() => void} unregister
+ */
+export function registerUnsaved(entry) {}
+/** U10's order. @returns {null | { kind: 'saving' } | { kind: 'upload' } |
+ *   { kind: 'report', state: string, entry: object } | { kind: 'changes' } |
+ *   { kind: 'typing', label: string | null, field: Element }} */
+export function findUnsaved(doc = document) {}
+export function watchTyping(doc = document) {} // returns stop
+export function holdUpdating() {} // U11; returns release
+export function isUpdating() {}
+
+// calmMoment.js: export function isCalm(doc = document) {} and export function watchActivity(doc) {}
+//   (U6; the last pointerdown, keydown, wheel, scroll, touchstart; non-GET requests in flight)
+// routerGuard.js: export function guardRouter(win = window) {} (U9b; runs at import, idempotent),
+//   export function onGuardedRefresh(listener) {}
+// useUpdateFlow.js: the engine's state machine (modes, U10 to U12), so UpdateEngine stays short
+// UpdateEngine.jsx: export default function UpdateEngine({ userId, version, seen }) (AppShell's
+//   `notice` slot: <AppShell notice={<UpdateEngine … />}>; the engine fetches the deck itself)
+// UpdateDialog.jsx: export default function UpdateDialog({ open, update, mode, deck, slide,
+//   onSlide, onLater, onUpdate, onAnyway, onGoBack, onTryAgain, onSeen }); mode is 'ask' | 'typing'
+//   | 'changes' | 'held' | 'report-saving' | 'report-failed' | 'report-invalid' | 'upload' |
+//   'saving' | 'updating'
+// UpdateTab.jsx: export default function UpdateTab({ update, onOpen }) (sets html[data-update-tab])
+// UpdateCover.jsx: export default function UpdateCover({ state, title, onKeepWorking })
+// UpdateLanding.jsx: export default function UpdateLanding() (root layout, renders on every page)
+```
+
+**`src/components/whatsNew/` (WN, new)**
+
+```js
+// whatsNewClient.js
+/** @returns {Promise<{ version: string, title: string, unseen: boolean, slides: Slide[] } | null>}
+ *  null on any failure or after timeoutMs */
+export async function fetchWhatsNew({ timeoutMs = 3000 } = {}) {}
+export async function markWhatsNewSeen({ userId, version }) {} // W4; never throws
+export function openWhatsNew({ slide = 0 } = {}) {} // W6, U14's "See what's new"
+export function onOpenWhatsNew(listener) {} // WhatsNewWindow listens; returns unsubscribe
+// fetchWhatsNew and markWhatsNewSeen use plain fetch (not apiFetch, so they never note a build)
+export function seenHere(userId) {} // the local key or ''
+export function onSeenElsewhere(userId, listener) {} // storage event; returns unsubscribe
+
+// WhatsNewSlides.jsx: export default function WhatsNewSlides({ slides, index, onIndex,
+//   controls: 'inline' | 'footer', onSkip, onDone, label }) ('inline': Skip and Next in the slide
+//   row, as in the pop-up; 'footer': the window puts them in its footer)
+// WhatsNewFolded.jsx: export default function WhatsNewFolded({ version, slides, onOpen })
+// WhatsNewWindow.jsx: export default function WhatsNewWindow({ userId, version, seen })
+//   (described by the current slide's text, not by a description)
+```
+
+**`src/modules/whatsNew/` (WN, new)**
+
+```js
+// index.js
+export const whatsNew = service;
+
+// rules.js (pure)
+/** @returns {{ teamView, pm, teamViewUntracked, correctsAttendance, hr, projectManage,
+ *   asksLeave, reports, employee: boolean, approver: 'hr' | 'admin' | 'other-admin' | null }} */
+export function factsOf(user, approver) {}
+/** W3. @returns {string[]} versions, newest first */
+export function unseenVersions({ entries, seen, current, joinedOn }) {}
+/** W1, W2, W3: the person's slides of these versions, at most 6. @returns {Slide[]} */
+export function slidesFor({ entries, versions, facts }) {}
+export function deckTitle(versions) {}
+/** @typedef {{ id: string, title: string, lines: [string, string],
+ *   picture: { src: string, alt: string, width: 840, height: 480 } }} Slide */
+
+// service.js
+/**
+ * The person's What's new (GET /api/whats-new). Reads: preferences.getFor, users.createdAtOf and,
+ * only when the deck may hold a leave slide, attendance.leaveApproverOf (two small reads).
+ * @param {object} user the session user
+ * @returns {Promise<{ version: string, title: string, unseen: boolean, slides: Slide[] }>}
+ *   unseen false: APP_VERSION's own slides for the person (for See them), or [] when none
+ */
+export async function listFor(user) {}
+/**
+ * @param {{ user: object, version: unknown }} input
+ * @returns {Promise<{ seen: string }>} the stored value after the change
+ * @throws VALIDATION_FAILED (field version), UNAUTHENTICATED, PREFERENCES_UNAVAILABLE (503)
+ */
+export async function markSeen({ user, version }) {}
+```
+
+**Changes to existing modules**
+
+- `src/modules/preferences/schemas.js` (WN): `PREFERENCE_DEFAULTS.whatsNewSeen = ''`;
+  `PREFERENCE_FIELDS.whatsNewSeen = z.union([z.literal(''), z.string().regex(VERSION_PATTERN)],
+{ error: "That isn't a Daybook version." })`. Not a My settings control. PATCH
+  `/api/me/preferences` accepts it like any key; Daybook itself writes it only through `markSeen`.
+- `src/modules/users/service.js` and `repo.js` (WN): `createdAtOf(userId) → Promise<Date | null>`
+  (one column of one row; through the users facade).
+- `src/modules/attendance` (WN reads only): a `leaveReady` fact, `listMyLeaveRequests` /
+  `listLeaveRequests` answering `null` when the 022 table is missing; no leave slide then.
+- `db/demo/base.js` (WN, one line): the demo Admin's `created_at` set explicitly, so W3's `since`
+  rule is testable.
+- `src/components/live/liveCheck.js` (UP): `answer.build` and `answer.version` from
+  `readBuildHeaders(response)`; a missing header gives `null`; nothing else changes.
+- `src/components/live/liveChannel.js` (UP): `resultMessage` copies `build` and `version`
+  (strings or null). `src/components/live/liveTab.js` (UP): `handleResult` calls
+  `options.onBuild?.({ build, version })` when the message has the `build` key;
+  `useLiveEngine.js` passes `noteBuild`.
+- `src/lib/apiClient.js` (UP): after `fetch`, `noteBuildFrom(response)` (a tiny import from
+  `update/buildHeaders.js` plus `updateStore.js`; never throws, never changes the result).
+- `src/app/(app)/today/AutoRefresh.jsx` (UP): U9.
+- `src/app/(app)/report/useReportUnsaved.js` (UP, new; ReportProvider.jsx is 416 lines, so it
+  gains one call): registers `{ kind: 'owner' }` while mounted and `{ kind: 'report', state, flush,
+focus }` (state from the same facts as `warnUnsaved`; `invalid` = the form refuses a field; `held`
+  = submitted and pending; `focus` = the button marked `data-update-report` in `ReportActions.jsx`).
+- `src/components/useUnsavedChangesWarning.js` (UP): registers `{ kind: 'owner' }` while mounted
+  and `{ kind: 'form', dirty }` while `dirty`.
+- `src/components/files/leaveGuard.js` (UP): `holdLeaveGuard` registers `{ kind: 'upload' }` while
+  held.
+- `src/components/launchScript.js` (UP): `LAUNCH_SCRIPT` runs `HANDOFF_SCRIPT` first (U13).
+- `src/components/ToastProvider.jsx` (UP, small): remembers the newest success toast of the last
+  5 s for U9b (`lastToast()`); no change to `useToast()`.
+- **Static imports only.** Everything in `update/` and `whatsNew/` is imported statically (no
+  `next/dynamic`, `lazy` or `import(`): a lazy chunk of the old build is gone from the server after
+  Restart. Pictures are plain `<img>` (no `next/image`). A unit test reads the files and fails on
+  those words.
+- `src/components/live/liveTab.js` (291 lines) gains only the few lines of `onBuild`.
+
+### API
+
+| Route                                    | Permission  | Body or query → returns                                                                                                              | Errors and limits                                                                                                                                                                           |
+| ---------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/version` (**new**, UP)         | `public`    | → `{ build, version }`, not wrapped in `{ data }` (as `/api/health`), `Cache-Control: no-store`; `logLevel: 'debug'` (route options) | none; no database, no session read, no rate limit (a few bytes, no work)                                                                                                                    |
+| `GET /api/whats-new` (**new**, WN)       | `signed_in` | → `{ data: { version, title, unseen, slides: Slide[] } }`                                                                            | UNAUTHENTICATED (401); RATE_LIMITED (429) past 30 a minute per person (`whats-new`)                                                                                                         |
+| `POST /api/whats-new/seen` (**new**, WN) | `signed_in` | `{ version }` → `{ data: { seen } }`                                                                                                 | VALIDATION_FAILED (400, field `version`); UNAUTHENTICATED; RATE_LIMITED (30 a minute per person, `whats-new-seen`); PREFERENCES_UNAVAILABLE (503); bodies over 1 KB PAYLOAD_TOO_LARGE (413) |
+| `PATCH /api/me/preferences` (21)         | unchanged   | accepts `whatsNewSeen` (`''` or a version)                                                                                           | unchanged                                                                                                                                                                                   |
+
+```js
+// src/modules/whatsNew/service.js
+const seenSchema = z
+  .object({
+    version: z
+      .string({ error: "That isn't a Daybook version." })
+      .regex(VERSION_PATTERN, { error: "That isn't a Daybook version." })
+      .refine((v) => WHATS_NEW.some((entry) => entry.version === v), {
+        error: "That isn't a Daybook version.",
+      })
+      .refine((v) => compareVersions(v, APP_VERSION) <= 0, {
+        error: "That isn't a Daybook version.",
+      }),
+  })
+  .strict();
+
+// src/modules/whatsNew/schemas.js: the GET answer, exported; the route tests parse the real answer
+export const slideShape = z.object({
+  id: z.string(),
+  title: z.string().max(40),
+  lines: z.tuple([z.string().max(90), z.string().max(90)]),
+  picture: z.object({
+    src: z.string().regex(/^\/whats-new\/\d{1,2}\.\d{2}\/[a-z-]+\.webp$/),
+    alt: z.string().max(120),
+    width: z.literal(840),
+    height: z.literal(480),
+  }),
+});
+export const whatsNewShape = z.object({
+  version: z.string().regex(VERSION_PATTERN),
+  title: z.string(),
+  unseen: z.boolean(),
+  slides: z.array(slideShape).max(6),
+});
+```
+
+No new error code. The answer of `GET /api/version` is `{ build: string, version: string }`.
+
+### Between versions (never change, only add)
+
+An old tab of one build talks to the server of the next. These never change meaning; a new need
+adds a new name beside them:
+
+- the headers `x-daybook-build` and `x-daybook-version`, and the build pattern of U1;
+- `GET /api/version` and its answer `{ build, version }`; `GET /api/health` answering 200;
+- the hand-off flag `sessionStorage['daybook:update']` with `v: 1` and its fields (U13), and the
+  `<html>` attributes `data-update`, `data-update-kind`, `data-launch="skip"`;
+- `localStorage['daybook:update-later:<build>']` and `['daybook:whats-new-seen:<userId>']`;
+- `GET /api/whats-new` (`whatsNewShape`) and `POST /api/whats-new/seen { version }`;
+- the preference key `whatsNewSeen`;
+- the live check's result message keys `build` and `version`.
+
+### Look
+
+Tokens only. One new token in `globals.css` (O): `--picture-mat: #ffffff; /* behind light-theme
+screenshots, in both themes */`, on the `:root` line only (no `light-dark()`, so no fallback line;
+`themeFallback.test.js` gains a check that it is a plain root token).
+
+- **The pop-up** is `Dialog` (width 480, `title`, `description`, `footer`; bottom sheet at 520 px
+  and below). It hangs from a fixed top line, so Skip, Done and the notices only move its bottom
+  edge: a `className` on the Dialog with, inside `@media (min-width: 521px)`, `align-self:
+flex-start; margin-top: clamp(0px, calc(100dvh - 712px), calc(10dvh - 24px))` (the Dialog's own
+  24 px padding comes on top, so the top line sits at `clamp(24px, 100dvh - 688px, 10dvh)` and the
+  tallest pop-up, 664 px in the prototype, keeps 24 px below it; no change to `Dialog.jsx`). The
+  first-open window does the same. The real Dialog's header and footer are about 9 px taller than
+  the prototype's window (22 + 5 px above the title, an 18 px footer gap and padding), so UP
+  measures the built pop-up and window once and uses their own sums here and in the picture's
+  `max-height` below (about 721, 475 and 381 where the prototype has 712, 466 and 372); the
+  "short screens" e2e test checks that Next needs no scroll. Body:
+  - Slides (`WhatsNewSlides`, `controls="inline"`): a head row, "What's new for you" 13/18 600
+    `--ink-2` and "1 of 4" 13/18 `--muted` (tabular numbers), 10 px below it the picture box: full
+    width, `aspect-ratio: 560 / 320`, `max-height: clamp(120px, calc(100dvh - 466px), 246px)` (the
+    first-open window: `100dvh - 372px`; the bottom sheet: `92dvh - 470px` and `92dvh - 380px`), so
+    on short screens the picture gives way first and Skip and Next never need a scroll; radius 12,
+    1 px `--line`, background `--picture-mat`, the image `object-fit: cover; object-position: top
+left`, `touch-action: pan-y`. 14 px below: title 17/22 600 `--ink`
+    (heading font), lines 14/20 `--muted` (4 px under the title, 2 px between). The text box has
+    `min-height` = the tallest slide's text. 12 px below, a 40 px row: dots (6 px circles, 6 px
+    apart, `--line-strong`, current `--primary`) on the left; Skip (text button, `--muted`, hover
+    `--ink`) and Next (secondary button) on the right, 16 px apart.
+  - Folded row (`WhatsNewFolded`): 1 px `--line`, radius 12, `--surface-muted`, padding 10 14 10
+    10, a 72 by 41 thumb (radius 6, 1 px `--line`, `--picture-mat`) of the first slide, "What's new
+    in X" 14/20 600 `--ink` over "4 things for you" 13/18 `--muted`, See them (text button) on the
+    right.
+  - Notices: a box with radius `--radius-control`, padding 12 14, an 18 px lucide icon 2 px down,
+    a bold line 600 20 px `--ink` over a 14/20 `--ink-2` line. Warnings (typing, changes, held,
+    report failed, report invalid): `--marigold-soft`, `TriangleAlert` in `--marigold-text`. The
+    upload and saving notices: `--primary-soft`, `Upload` in `--primary-text`. The notice replaces
+    the slides and the description becomes "One thing first, so nothing is lost."
+  - Busy buttons: the Button's own busy look (spinner, `aria-disabled`), text as Words.
+- **The Update ready tab** (`UpdateTab`): fixed, top 0, z-index 35 (over the sidebar 10, under the
+  search and bell 40, the drawer scrim 44, Drawer 50 and Dialog 60). At 1024 px and up it is centred
+  on the main column (`left: calc(var(--sidebar-width) + (100vw - var(--sidebar-width)) / 2)`,
+  `translateX(-50%)`), 28 px tall, padding 0 14 0 12, radius 0 0 10 10, `--primary` fill,
+  `--on-primary` 13 px 600, lucide `CircleArrowUp` 15, 6 px gap, `--shadow-menu`, hover
+  `--primary-hover`, `--focus-ring`. Below 1024: `left: 50%`, 40 px tall, padding 0 18 0 16, radius
+  0 0 12 12, 14 px, its hit area 4 px taller below; `AppShell` (O) adds 40 px to the main column's
+  top padding while `<html data-update-tab>` is set.
+- **The cover** (`UpdateCover`, and the same markup in `UpdateLanding`): fixed, inset 0, z-index
+  1000 (LaunchSplash's; they never show together), `cursor: progress`, blocks clicks. Panel
+  `--paper`, from `--sidebar-width` at 1024 and up (the sidebar stays in view), from 0 below.
+  Centred lockup, max-width 360, centred text: `Logo` 48 without the word mark; 18 px below, the
+  title 20/26 600 `--ink` (heading font); 6 px below, the line 14/20 `--muted` with `min-height:
+40px` (the waiting line doesn't move anything) and `text-wrap: balance` (no word alone on the
+  second line); 20 px below, a 200 by 4 track (radius 2,
+  `--track`) with the fill (`--primary`, `scaleX`, origin left) and a 10 px `--marigold` dot centred
+  on the fill's end (the launch glyph's sun); 22 px below, Keep working (secondary), hidden until the
+  waiting state.
+- **Dark**: all of the above from the dark tokens (`shots/12-popup-dark-1440.png`,
+  `x-cover-dark.png`, `x-first-dark.png`). Pictures stay light on `--picture-mat` with the 1 px
+  `--line` border.
+- **390 px**: the bottom sheet's body scrolls if needed and its footer stays; the picture is full
+  width (about 342 by 195); buttons 44 px tall (`pointer: coarse`); the tab is 40 px; the cover
+  fills the screen (`shots/10-popup-390.png`, `11-slides-390.png`).
+- **The first-open window** (`WhatsNewWindow`): `Dialog` width 480, title as Words, no
+  description, body `WhatsNewSlides controls="footer"` (no head label; dots and "N of M" in the
+  40 px row under the text), footer Skip (secondary, left) and Next (primary, right), Done on the
+  last slide.
+
+### Motion
+
+`src/lib/motion` and the 1.13 tokens; no new token. Only `transform` and `opacity` move. Nothing
+animates on page load except the landing, which is the end of a moment the person started.
+
+| Moment                            | Motion                                                                                                                                                                                                                                                                                  | Reduce motion                                                   |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| The pop-up and window open, close | The Dialog's own                                                                                                                                                                                                                                                                        | The Dialog's own                                                |
+| A slide changes                   | The stage's old content `opacity` 1 to 0, `DUR.fade`; then the new one `translateX(8px)` (Next) or `-8px` (back) and `opacity` 0 to 1, `DUR.in`, `EASE.decelerate`. The live region and the boxes stay; nothing changes size                                                            | The swap with `DUR.fade` fades, no move                         |
+| Slides fold or open               | `crossfade()` on the pop-up body; the height is not animated                                                                                                                                                                                                                            | `DUR.fade`                                                      |
+| The tab appears                   | `opacity` 0 to 1, `translateY(calc(-1 * var(--shift-in)))` to 0, `--dur-in`, `--ease-decelerate`                                                                                                                                                                                        | fade                                                            |
+| Departure                         | At the press, under the Dialog's exit: panel `opacity` 0 to 1, `DUR.glide`, `EASE.standard`; lockup `translateY(8px)` and `opacity` 0 to 1, `DUR.glide`, 100 ms delay, `EASE.decelerate`; fill `scaleX` 0 to 0.8 over 700 ms, `EASE.standard`, the dot following; shown at least 800 ms | Panel and lockup `DUR.fade`; fill drawn at 0.8; at least 600 ms |
+| Waiting (8 s)                     | Line text swaps; Keep working `opacity` 0 to 1, `DUR.in`; the dot pulses `opacity` 1 to 0.35 and back, 1.6 s, `ease-in-out`, infinite                                                                                                                                                   | Keep working `DUR.fade`; the dot still                          |
+| Keep working, give up             | Lockup `opacity` 1 to 0 and `translateY(-8px)`, 250 ms (`DUR.tick`), `EASE.accelerate`; panel `opacity` 1 to 0, `DUR.glide`, 50 ms delay                                                                                                                                                | Both `DUR.fade`                                                 |
+| Reload                            | The old page stays still at 0.8 (the browser keeps its last frame)                                                                                                                                                                                                                      | the same                                                        |
+| Landing                           | First paint shows the cover at 0.8; until mount the fill creeps to 0.92 over 1600 ms in CSS (`ease-out`, transform only). At mount: from where it is to 1, `DUR.fold`, `EASE.standard`; 100 ms; then Keep working's exit motion above                                                   | Hold 300 ms, fill drawn full, `DUR.fade` exits                  |
+| Toasts after landing              | The toast's own (the carried save toast first)                                                                                                                                                                                                                                          | as theirs                                                       |
+
+Measured in the prototype (`tools/flow.mjs`): press to toast 2.84 to 2.87 s (the reload stands in
+for 900 ms and the mount for 300 ms), 1.95 s with Reduce motion; frames in
+`shots/13-animation-strip.png`. On the live host: about 2.6 to 3.0 s with the cache warmed (U12),
+4 to 5 s on a slow host or a cold start; O times it after the first real deploy and notes it under As
+built.
+
+Exemptions (CONTRACT 28's 400 ms cap): the 700 ms departure fill, the 1600 ms landing creep and
+the waiting pulse. The pulse lives in
+`UpdateCover.module.css`, added to `INFINITE` in `tests/unit/motionTokens.test.js` as `'still'`
+(its reduce block stops it). The departure fill and the landing's last fill are `play()` calls in
+JS; the creep is CSS in the server HTML (it must run before JS), with its own reduce rule. The
+landing failsafe is a `setTimeout` in the launch script, not a CSS delay.
+
+### Accessibility
+
+- **Pop-up**: Dialog semantics (role `dialog`, `aria-modal`, labelled by the title, described by
+  the description, or by the notice while one shows); focus on the title; Tab stays inside; X and
+  Escape are Later. On a notice, focus moves to its primary button (Go back to it, Go back, Save and
+  update; `data-autofocus` moves to it, `Dialog.jsx` doesn't change) so Enter never updates by
+  accident; the notice's buttons have `aria-describedby` pointing
+  at the notice; a busy button keeps `aria-disabled="true"` and its text. The buttons ignore presses
+  for 600 ms after the window appears or a notice comes (U6).
+- **Slides**: a `group` labelled "What's new for you" in the pop-up; the stage is
+  `aria-live="polite"` and starts with a hidden "Slide N of M.", so a change reads the count, the
+  new title and lines; the picture has its alt text; dots and the visible "N of M" are
+  `aria-hidden`; ArrowLeft and ArrowRight move while focus isn't in a field; the last slide's Next
+  becomes Done in place, keeping focus, and ArrowLeft from Done gives focus back to Next. The
+  first-open window is described by the current slide's text. The folded row's button is "See them: what's new in X".
+- **Tab**: a `button` named "Update ready: Daybook X" (visible "Update ready" plus visually hidden
+  text), first in the tab order after the skip link (AppShell's new `notice` slot, O), 44 px target
+  on touch.
+- **Cover**: `role="status"`, `aria-live="polite"` (no `aria-busy`: a busy region's changes aren't
+  read), `tabIndex={-1}`, takes focus; every other child of `<body>` is `inert` while it shows. The
+  waiting and offline lines are announced; Keep working gets focus when it appears and is described
+  by the line (`aria-describedby="uc-line"`). When it lifts: focus to `#main` (`preventScroll`), or the tab
+  after Keep working or give up.
+- **Landing**: the toast region announces "Updated to Daybook X" (and the carried save toast);
+  "See what's new" is a real button in the toast. The first-open window, closed with nothing focused
+  before it, gives focus to `#main`.
+- **Reduce motion**: as Motion. **Contrast**: tokens only; the tab is `--on-primary` on
+  `--primary`.
+
+### Cost and limits
+
+- **No new polling.** Detection rides the live check (30 s visible, 60 s hidden, one leader tab per
+  person and browser) and saves. The headers add about 60 bytes per answer.
+- **AutoRefresh** adds one `GET /api/version` before each refresh: once a minute per visible tab on
+  Today, Team, My tasks, Daily reports, Attendance (today and month) and Screen time; no database,
+  no session read. Skipped entirely for `'local'`.
+- **Update now**: `GET /api/version` 2 s after each answer, only in the tab that waits, usually 0
+  to 10 s, at most 45 asks or 90 s of visible time; plus one warm-cache fetch of the page and its
+  static files (one extra page render per update, U12).
+- **What's new**: one `GET /api/whats-new` per person per version (an `unseen: false` answer saves
+  seen silently, so it doesn't repeat on every page load), when the pop-up or the window opens (`user_preferences` by key, `users` by key, and for people who ask for leave the two small
+  approver reads); one `POST` when they finish. Pictures: at most 6 per person (about 95 KB for the
+  biggest 1.15 deck), cached by the browser.
+- **Hosting**: the reloads after a deploy are spread over each person's own moment (U6), not all at
+  once; a cold start on cPanel is covered by U12's wait.
+
+### Files and owners
+
+UP and WN work in parallel after O's first changes. A file listed for one builder is edited only by
+that builder; O's stubs follow the §6 stub rule.
+
+| Owner | Builder | Files                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ----- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| O     | O       | `next.config.mjs` (U1, U2), `src/app/layout.js` (`<UpdateLanding />` after `<LaunchSplash />`), `src/components/AppFrame.jsx` (mounts `UpdateEngine` and `WhatsNewWindow`, passes `whatsNewSeen`), `src/components/AppShell.jsx` and `.module.css` (`notice` slot, the 40 px top padding), `src/app/globals.css` (`--picture-mat`), `tests/unit/motionTokens.test.js`, `tests/unit/themeFallback.test.js`, `tests/unit/updateImports.test.js` (the static import rule), `docs/CONTRACT.md` §6 and §7 entries for the new files and the 413 words, `docs/design/update-and-whats-new-prototype.html` and its picture folder, `docs/CONTRACT.md`, `README.md`                                                                                                                                                                                                                                                     |
+| UP    | UP      | new: `src/config/buildId.js`, `src/config/build.js`, `src/app/api/version/route.js`, `src/components/update/` (`updateWords.js`, `buildHeaders.js`, `updateStore.js`, `serverWait.js`, `handoff.js`, `unsavedWork.js`, `calmMoment.js`, `routerGuard.js`, `useUpdateFlow.js`, `UpdateEngine.jsx`, `UpdateDialog.jsx`, `UpdateTab.jsx`, `UpdateCover.jsx`, `UpdateLanding.jsx`, and their `.module.css`), `src/app/(app)/report/useReportUnsaved.js`; edits: `src/components/live/liveCheck.js`, `liveChannel.js`, `liveTab.js`, `useLiveEngine.js`, `src/lib/apiClient.js`, `src/components/ToastProvider.jsx`, `src/app/(app)/today/AutoRefresh.jsx`, `src/app/(app)/report/ReportProvider.jsx` (one call), `src/app/(app)/report/ReportActions.jsx` (`data-update-report`), `src/components/useUnsavedChangesWarning.js`, `src/components/files/leaveGuard.js`, `src/components/launchScript.js`; their tests |
+| WN    | WN      | new: `src/config/whatsNew.js`, `public/whats-new/1.15/*.webp` (12), `src/lib/versions.js`, `src/modules/whatsNew/` (`index.js`, `rules.js`, `service.js`), `src/app/api/whats-new/route.js`, `src/app/api/whats-new/seen/route.js`, `src/modules/whatsNew/schemas.js`, `src/components/whatsNew/` (`whatsNewClient.js`, `WhatsNewSlides.jsx`, `WhatsNewFolded.jsx`, `WhatsNewWindow.jsx`, their `.module.css`); edits: `src/modules/preferences/schemas.js`, `src/modules/users/service.js` and `repo.js` (`createdAtOf`), `db/demo/base.js` (one line), `tests/services/preferencesRoute.test.js`; their tests and the preference tests that list every key                                                                                                                                                                                                                                                    |
+
+`UpdateDialog` renders `WhatsNewSlides` and `WhatsNewFolded` (WN's) and calls `fetchWhatsNew` and
+`markWhatsNewSeen`; until WN lands, O's stub returns `null` and the pop-up opens without slides.
+
+### Tests
+
+**Unit** (node only, no jsdom; `react-dom/server` rendering and the 1.13 motion fakes):
+
+- `buildId.test.js` (UP): `buildIdFrom` for production with `GITHUB_SHA` (12 characters plus the
+  run id and attempt; a re-run differs), with
+  `DAYBOOK_BUILD_ID` (wins; a bad one ignored), without either (`'local'`), and development
+  (`'local'` even with `GITHUB_SHA`); `next.config.mjs` (fresh import per case) puts the same value
+  in `env.DAYBOOK_BUILD` and in `headers()` with `x-daybook-version` = APP_VERSION, keeping the
+  three security headers.
+- `buildHeaders.test.js` (UP): only 2xx JSON counts; HTML, 304, 503, a bad build and an over-long
+  build don't; missing header → nulls; `updateKind`: '1.16' over '1.15' version, '1.15' over
+  '1.15' fix, '1.14' fix, '1.10' over '1.09' version.
+- `updateStore.test.js` (UP): `'local'` own build never pending; a server `'local'` neither starts
+  nor clears; a new build pending at once; pending ends after 3 own-build answers in a row; a
+  missing header pending only after 2 in a row confirmed by 404 plus health 200, cleared by the own
+  build; Later writes the key and
+  a `storage` event from another tab sets `later`; a newer build after Later opens again;
+  `markShown` once per build; other builds' Later keys removed.
+- `serverWait.test.js` (UP, fake timers): ready at once; ready on the 3rd ask; one ask at a time,
+  2 s within 0.5 s after each answer; `onSlow` at 8 s; `onOffline` at once when offline, one ask on
+  `online`; gave up at 45 asks or 90 s of visible time (hidden time doesn't count; one more ask on
+  wake); `warmCache` fetches the page and only same-origin `/_next/static/` files and never throws; each ask aborted at 5 s; Keep working (abort) →
+  `stopped`; a newer build than the target is ready; `'local'` and the own build are not; target
+  null uses 404 plus `/api/health` 200.
+- `handoff.test.js` (UP): write and take round trip (with `toast`); stale at 30 001 ms; another
+  path ignored and removed; `v: 2` ignored; `LAUNCH_SCRIPT` run in a fake window sets
+  `data-update="landing"`, `data-update-kind` and `data-launch="skip"` only for a fresh flag, and
+  starts the failsafe.
+- `unsavedWork.test.js` (UP, a small fake DOM): the order saving, upload, report, changes,
+  typing; report states (`waiting` and `saving` flush, `failed`, `invalid` and `held` notices);
+  typing ignores untrusted events, blank text, text equal to `defaultValue`, checkboxes, radios,
+  ranges, files, colors, `type="search"`, fields outside `#main`, removed fields, and pages with an
+  owner; with the real hooks (`useUnsavedChangesWarning`, `useReportUnsaved`) rendered through
+  `react-dom/server` plus their effects called by hand; the label from `<label>`, `aria-label`, `aria-labelledby`, cut at 40, "(optional)" dropped;
+  `holdUpdating` stops other `beforeunload` listeners and `release` restores them.
+- `updateWords.test.js` (UP): every string equals Words; no " - ", "–" or "—"; sentence case.
+- `calmMoment.test.js` (UP): not calm within 3 s of activity, with a `[role="dialog"]` open, with a
+  text entry focused (a checkbox focused is calm), with a non-GET request in flight.
+- `routerGuard.test.js` (UP): importing the module wraps `window.next.router.refresh` once; while
+  pending a refresh calls the listener and not Next's; with a dialog open it waits; not pending, it
+  calls Next's.
+- `autoRefresh.test.js` (UP): no refresh while pending; one `/api/version` check before each; a new
+  build skips and notes it; 15 minutes of skips ask U8 to reopen, at most once an hour.
+- `apiClient.test.js` (UP, existing): a case for `noteBuildFrom` being called and never changing
+  the result.
+- `updateImports.test.js` (O): no `next/dynamic`, `lazy(` or `import(` under `update/` and
+  `whatsNew/`.
+- `liveCheck.test.js`, `liveChannel.test.js`, `liveTab.test.js` (UP, existing): `build` and
+  `version` pass through; a missing header gives nulls; `onBuild` is called for results with the key
+  and not for old-format messages.
+- `updateRender.test.js` (UP): `UpdateDialog` in each mode renders Words and the buttons in order;
+  `UpdateTab` has the hidden name (and the pause words on a self-refreshing page); `UpdateCover` has
+  `role="status"`, no `aria-busy`, Keep working hidden until waiting and described by the line.
+- `whatsNewRules.test.js` (WN): each person of W2's list gets exactly that deck in that order (with
+  demo-like users: Simran, Kavya, Neha, Riya, Arvind, Meera); approver words and pictures for `hr`,
+  `admin`, `other-admin`; no leave slide without an approver; `unseenVersions` with seen `''`,
+  `'1.15'`, a joined-after `since`, a version above APP_VERSION; 6-slide cut newest first;
+  `deckTitle` for 1 and 3 versions; `compareVersions` and `isVersion`.
+- `whatsNewConfig.test.js` (WN): every slide has a known `show`, a title of at most 40 characters,
+  two lines of at most 90, alt text of at most 120, no dashes; every picture file exists in
+  `public/whats-new/<version>/`, is WebP (RIFF/WEBP header) of 840 by 480 and under 60 KB; no PM
+  deck holds `ask-leave`, `sick-today`, `leave-requests` or `approve-leave`; `since` is a date.
+- `whatsNewRender.test.js` (WN): `WhatsNewSlides` renders the picture with `width`, `height`, alt,
+  title, lines, dots `aria-hidden`, "N of M" only for more than one; `controls` inline vs footer;
+  `WhatsNewFolded` "1 thing for you" and "See it".
+- `motionTokens.test.js` (O): `UpdateCover.module.css` in `INFINITE` as `'still'`.
+- `themeFallback.test.js` (O): `fallbackTokens().has('--picture-mat')` is false and
+  `rootToken('--picture-mat')` is `#ffffff`, as the photo-veil check.
+- `whatsNewPrivacy.test.js` (WN, new, a source scan like `leaveAskPrivacy.test.js`): the files of
+  `src/modules/whatsNew`, `src/components/whatsNew`, `src/components/update`,
+  `src/config/whatsNew.js` and the two whats-new routes import nothing from `@/modules/slack`,
+  `@/modules/ai*`, `@/modules/notifications`, `@/modules/push` or `@/modules/audit`.
+- `whatsNewShapes.test.js` (WN): `slideShape` still accepts 1.15's slides; the client ignores
+  unknown extra fields and lines past the second (Between versions).
+- `whatsNewRules.test.js` gains: with 022 missing (`leaveReady` false) the employee deck is
+  `missed-report`, `due-today` and HR's is `missed-report`; `joinedOn` passed explicitly.
+- Preference tests (WN): `DEFAULTS` gains `whatsNewSeen: ''` (`tests/services/preferences.test.js`
+  and any unit test listing every key).
+
+**Services** (database):
+
+- `whatsNew.test.js` (WN, every test sets `createdAt` itself): `listFor` per role from seeded people; seen hides (unseen false, the
+  version's own slides); a person created after `since` gets `[]`; a company with no HR person
+  gives `admin` words; `markSeen` keeps the higher value, never lowers it, refuses '1.99', '9.15',
+  '1.5' and '' with the message; a default `''` leaves no key in the row.
+- `whatsNewRoute.test.js` (WN): GET and POST 401 signed out; the real GET answer parses with
+  `whatsNewShape`; 429 past 30 a minute; 413 past 1 KB; 400 naming `version`.
+- `versionRoute.test.js` (UP): `GET /api/version` without a session answers `{ build: 'local',
+version: APP_VERSION }` with `no-store`, never touches the database (a `db` spy), and a 200 isn't
+  logged at info.
+- `preferencesRoute.test.js` (existing): PATCH with `whatsNewSeen: '1.15'` saves; `'x'` is refused.
+
+**e2e** (project `chrome`, demo data):
+
+- `update-popup.spec.js` (UP; keys and words from the fixture file, `simulate` called in both
+  pages around each reload):
+  - "nothing shows on a local build": Today for Simran, the live check forced twice
+    (`__daybookLive.checkNow()`), then 3 s: no pop-up, no tab.
+  - "the pop-up, Later and the tab": `simulate({ build: 'e2e-next', version: '1.16', ready:
+'now' })` → the pop-up with "Daybook 1.16 is ready" and the slides; Next, Skip folds them; Later
+    → the tab "Update ready"; pressing it opens the pop-up again, folded.
+  - "typed text is never lost by accident": type in Note for your PM → Update now → the typing
+    notice naming "Note for your PM"; Go back to it → focus in the note, text kept.
+  - "update now lands on the same page": `pm` on Team, scrolled to 1200, Update now → the cover
+    (`role=status`) → reload → same address, `scrollY` within 10 px once the cover is gone, no
+    skeleton visible, the toast "Updated to Daybook 1.16"; total under 6 s.
+  - "short screens": 1366 by 657, the pop-up's Next is inside the dialog body's visible box.
+  - "reduce motion": `emulateMedia({ reducedMotion: 'reduce' })`, the same, under 4 s.
+  - "server still restarting": `ready: 'never'` with the page clock → at 8 s the waiting line and
+    Keep working; Keep working → the tab, the page still works (check in).
+  - "two tabs": a second page in the same context shows only the tab after Later in the first.
+  - "a save after Later updates safely": Later, then Check in → the cover with "Your change is
+    saved…" → the landing with "Checked in …" and "Updated to Daybook 1.16"; the page is checked in.
+    The same for ticking a to-do; with text typed in Note for your PM, the tick opens the pop-up
+    with the typing notice instead.
+  - "a press at once is ignored": the pop-up opens and Update now is pressed within 100 ms → still
+    the pop-up; pressed after 700 ms → the cover.
+  - "unfinished slides": Next once, Update now → the toast's "See what's new" opens the window at
+    2 of 4.
+- `whats-new.spec.js` (WN):
+  - "an employee sees four slides once": `showWhatsNew()` for `employee` → "What's new in Daybook
+    1.15", 1 of 4; Next three times, Done; reload → nothing; the row has `whatsNewSeen: '1.15'`.
+  - "a PM sees PM slides": `pm` → Daily reports first, no leave slide.
+  - "phone": 390 by 844, bottom sheet, swipe left moves to 2 of 4.
+- Every existing spec passes unchanged: no pop-up (`'local'`) and no window (automated browser).
+
+**Version**: APP_VERSION stays '1.15'.
+
+### Deploy notes
+
+- **Build workflow**: no change. `build-for-cpanel.yml` runs `npm run build` on GitHub, where
+  `GITHUB_SHA` is set, so the deploy branch carries the commit's build id in its routes manifest
+  and its code. The `deploy` branch's own commit message already names it ("Build abc1234 for
+  cPanel").
+- **Other hosts** (Docker, a build on a server): set `DAYBOOK_BUILD_ID` when building, or the
+  build is `'local'` and never asks anyone to update (everything else works).
+- **The server**: nothing new to install, no setting, no migration for this part. The pop-up shows
+  after Restart, never between `git pull` and Restart.
+- **README (O last)**: "Deployment notes" gains, in the 1.15 line: "open Daybook pages now say when
+  a new version is live (after Restart) and update when the person chooses; everyone sees What's
+  new once. Nothing to set up. A build made outside GitHub needs `DAYBOOK_BUILD_ID` for this." The
+  1.15 steps under "Updating" gain one sentence after the Restart step: "Pages already open stay on
+  1.14 until they move to another page; from the next update on, they show Update ready."
+  "Changes from the build guide" gains: "Update ready pop-up and What's new (CONTRACT 31)."
+
+### Other section edits
+
+- **§20, Version label** (append): "Each build also has a build id (CONTRACT 31), sent as
+  `x-daybook-build`; it is never shown."
+- **§21, preferences** (append to the key list): "`whatsNewSeen` (`''` or a version, CONTRACT 31),
+  not shown in My settings."
+- **§26, live check** (append): "Since CONTRACT 31 the result message also carries `build` and
+  `version` from the answer's headers."
+- **§28, Motion exemptions** (append): "The update cover's 700 ms fill, its 1600 ms landing creep
+  and its waiting pulse (CONTRACT 31)."
+- **§3, files**: `src/components/update/` and `src/components/whatsNew/` join the component folders.
+- **§6, modules**: a `whatsNew` entry (`listFor`, `markSeen`; reads preferences, users, attendance).
+- **§7, "Later sections add"**: system → `version`; signed in → `whats-new/**` (31).
+
+### As built (where the code differs from the text above, for a sound reason)
+
+- **Production check (22 Dec, in a copy).** `next build` with the workflow's placeholder env and
+  `GITHUB_SHA`, `GITHUB_RUN_ID`, `GITHUB_RUN_ATTEMPT` set gave the build `3f9c2a7e1b4d.987654321.1`,
+  inlined in the client code and in `routes-manifest.json`. `next start` evaluates
+  `next.config.mjs` again without `GITHUB_SHA`, and still sent that `x-daybook-build` (with
+  `x-daybook-version: 1.15`) on pages, API routes, `/_next/static/` files and a picture's
+  signed-out redirect; `GET /api/version` answered `{ build, version: '1.15' }` with `no-store`.
+  The press-to-toast time on the live host isn't measured yet (no real deploy).
+- **Typing (U10).** "Differs" is measured against the value the field had when it was first
+  focused (or at its first keystroke); `defaultValue` counts only for a field never focused,
+  because React keeps a controlled field's `defaultValue` equal to its value. The watch starts when
+  `unsavedWork.js` loads in the browser (before hydration), with three capture listeners
+  (`focusin`, `beforeinput`, `input`).
+- **Names.** Chrome reads a space before a visually hidden span, so the tab and the folded row's
+  button carry an `aria-label` with the whole name ("Update ready: Daybook X", "See them: what's
+  new in X"), and the pop-up's pause line starts with a space.
+- **Measured sums (Look).** The pop-up: `margin-top: clamp(0px, calc(100dvh - 721px), calc(10dvh -
+24px))`, `--wn-chrome` 475px, on the sheet 538px (measured at 360 px wide, where the sheet's
+  footer stacks with Update now full width first); the first-open window: 383px and 410px.
+- **Store.** An invalid build header sends no `build` key, so it never counts as missing. A
+  `'local'` page keeps other builds' keys. On a landed page the hook's `simulate` takes the flag's
+  `to` as the own build.
+- **Smaller choices.** Scroll is restored only when it is more than 1 px off; a report flush that
+  times out is `report-failed`; the carried save toast rides only on the "saved" cover line. Extra
+  props: `UpdateCover { line, coverRef }`, `UpdateDialog { folded, onUnfold, label, stuck }`.
+- **The company day (U8).** Pages don't pass a zone to `AutoRefresh`: the shell gives
+  `UpdateEngine` `tz` (`all.timezone`), which keeps it in `update/companyZone.js` for AutoRefresh
+  (its own `tz` prop still wins; without either, the UTC day).
+- **What's new.** `factsOf(user, approver, { leaveReady = true })`. Two helper files,
+  `whatsNew/useSlides.js` (steps, arrow keys, swipe, preloading, the 600 ms arming) and
+  `useFirstOpen.js` (W6's waits, once per load). With nothing unseen, GET answers the newest
+  listed version up to APP_VERSION with APP_VERSION's own slides (`[]` for someone who joined on
+  or after `since`). The seen route takes a bare JSON string body as `{ version }`. `whatsNewSeen`
+  is a string with a refine, not a union, which lost "That isn't a Daybook version.".
+  `updateImports.test.js` also refuses `next/image`.
+- **Sizes.** `createFlow` (`useUpdateFlow.js`, 230 lines) and `waitForServer` (`serverWait.js`, 96)
+  are closure factories over the ~50-line guide, like `createLiveTab`.
+- **Over the 50-line rule, accepted.** Both stay over CONTRACT 3's 50-line function rule, accepted
+  as `createLiveTab` (229 lines) is: splitting them this late would risk the tested flow. So do
+  `UpdateEngine` (74 lines) and `LandedToast` (57) in `UpdateEngine.jsx`;
+  `tests/unit/updateCodeSize.test.js` measures `update/` and `whatsNew/` and allows only these.
+- **Fixes after review (22 Dec).**
+  - The server wait tells the build that answered ready (`waitForServer` option
+    `onReady({ build, version })`, never for the own build or a rollback); the flow notes it, so
+    the hand-off's `to` is a newer build than the target when one answered, and the landing ends
+    with its toast (U3, U12, U14).
+  - The cover's line rides beside the v1 flag: `writeHandoff(storage, flag, line)` writes
+    `sessionStorage['daybook:update-line']` (`button`, `anyway`, `saved` or `report`); the launch
+    script puts it on `<html data-update-line>` and removes the key; `UpdateLanding` draws the four
+    lines and CSS shows that one (the button's without it). v1 is unchanged.
+  - The pop-up opened again folds slides seen here or in another tab (W5's value); the engine
+    hears `onSeenElsewhere` and folds open slides (`foldIfSeen`). The deck's steps moved to
+    `update/flowDeck.js` (new), so `useUpdateFlow.js` stays under 300 lines.
+  - Focus: the main button is always one `BusyButton`, so focus stays when it turns busy or a stuck
+    save makes it Update Daybook anyway (secondary); in a notice every footer button has
+    `aria-describedby="pu-n"`. Skip, Done, See them and "seen" elsewhere give lost focus to See
+    them or Next (`data-wn-open`, `data-wn-go`); a step that takes away the focused Skip gives it
+    to the window's title. `WhatsNewSlides` has `SlidesHead` and `SlidesNav`.
+  - `/report`'s own refresh after it shows a newer copy (`showLatest`) is skipped while an update
+    is pending (`refreshUnlessUpdating` in `useReportUnsaved.js`), so a save in another tab never
+    updates Daybook by itself (Choice 3).
+  - Flow 8 relies on Today's check-in note being read-only while the check-in is sent
+    (`CheckInCard.jsx`, `readOnly={busy}`), so the note it sends is not typing. Go back after a
+    guarded refresh still leaves a busy check-in card on the old view when another typed field
+    made the notice; a reload shows the check-in.
+- **§28's tick test (final verify, 22 Dec).** `board-motion.spec.js` "a tick waits in the open
+  list" no longer samples 300 ms after Playwright's click returns: under load that sample landed
+  after the leave. It now times the tick in the page (`watchTick`, `tickTimes`) and asks for more
+  than 590 ms in the open list, ticked; §28's Tests line says so. The board is unchanged.
+
+### Choices made in this section (owner confirmed 22 Dec 2026)
+
+1. The calm moment (U6) waits while a text field has focus, so someone typing all afternoon sees
+   the pop-up when they click away.
+2. Later is remembered per build in the browser, not per person on the server.
+3. While an update waits, pages that refresh themselves pause (U9) and the pop-up asks again after
+   15 minutes (U8); the owner chose (22 Dec) that hidden tabs never update by
+   themselves: always ask.
+4. A fix gets the same pop-up without slides (the owner chose this on 22 Dec).
+5. The pictures are cut from the binding 1.15 prototype at 2x (W8), so they show its Thu 10 Dec
+   sample day ("Wed, 9 Dec" for the missed report), not the test data.
+6. The pop-up's X is Later; the first-open window's X is seen.
+
+### Risks to watch
+
+- U9b wraps a Next internal (`window.next.router.refresh`). A Next upgrade could move it; the
+  unit test fails then, and the fallback is the `useAppRouter()` wrapper. Until the live check has
+  noticed the new build (up to 30 s), a save's refresh still makes Next load the page fully (what
+  was saved is kept). A link pressed in an old tab still loads the new page fully.
+- The landing depends on the browser keeping the old frame until the new page paints
+  (Chrome, Edge, Safari and Firefox do for a same-origin reload). If one flashes white, the cover is
+  still drawn in the first paint of the new page.
+- `next.config.mjs` must compute the build id at build time only; a unit test guards it (U1).
+- The timing depends on the host: the 2 to 3 seconds hold with the cache warmed; a cold cPanel
+  start adds the server wait (the cover says so after 8 s).
+
+## 32. Leave by hours (company request, Daybook 1.15)
+
+On 22 Dec 2026, while 1.15 was in review, the owner asked:
+
+> "the leave can also can apply for specific hours also"
+
+Today leave is a full day or a half: `part ENUM('full','first_half','second_half')` in
+`leave_entries` (018, CONTRACT 25 Data 2) and `leave_requests`
+(`db/migrations/022_leave_requests.js:30`), and the person's day expects 0, 0.5 or 1
+(`src/modules/attendance/calendar.js:125-171`). The orchestrator asked four questions. The owner
+answered:
+
+1. It ships in 1.15, with the CONTRACT 30 work and the CONTRACT 31 pop-up.
+2. Employees pick hours in "Ask for leave" on Today. HR picks hours in "Mark leave", and when it
+   approves or changes a request. One day at a time, in 30-minute steps, inside office hours (the
+   person's own shift when they have one).
+3. Hours on leave are taken off the expected time. Leave at the start of the day moves the late
+   time, so coming in after it isn't late. The day isn't counted as short because of the leave.
+4. Totals show days and hours, for example "Leave: 2 days, 3 h", in the month totals and the Excel
+   download. No odd parts of a day.
+
+So Daybook **'1.15'** also ships leave by hours. The version label stays '1.15'. 1.15 now has
+**two** migrations: 022 (CONTRACT 30) and `db/migrations/023_leave_hours.js` (Data). 001 to 022
+are never edited. **No new npm dependency** and **no new setting**.
+
+DECIDED (22 Dec 2026, fixed, not reopened; extra defaults are under Choices made):
+
+1. **A fourth part, Hours.** "Part of the day" offers Full day, First half, Second half and Hours,
+   wherever it shows today: Ask for leave (Today), Mark leave, Edit leave and Approve leave
+   (Attendance). Hours shows From and To. Sick today stays a full day.
+2. **Hours are for one day**, in 30-minute steps, inside the person's shift (their own shift, else
+   office hours), at least 30 minutes, ending after they start (H1 to H6). Hours that are exactly a
+   half or the whole day are saved as that half or as Full day (H7). The dialogs check the times
+   themselves on every change, and a new From keeps the length (H2, H42).
+3. **The stored shape keeps 1.14 working.** 023 adds `from_time` and `to_time` (TIME NULL) to both
+   tables. An hours leave stores the half that holds most of its hours in `part`, so a 1.14 server
+   reads it as that half day, never as a full day (H9, Between versions).
+4. **The day.** Leave hours are taken off the day's expected time: the short-day and half-day times
+   shrink by them (H18). Leave at the start of the shift moves the late mark to its end plus the
+   company's grace (H17); leave at the end moves the day end (H19). Time inside leave hours is
+   neither present nor worked, and breaks inside them don't use the break allowance (H20). No
+   check-in reminder goes out during leave hours (H23). Leave in the middle of the day means
+   staying checked in (H43).
+5. **Totals in days and hours.** A leave total is whole days plus hours: "2 days, 3h". A full day
+   is a day; a half day and leave by hours count their real minutes ("4h 30m", "2h"). Minutes never
+   roll up into days. Excel's leave day columns keep their places and count whole days; three new
+   hours columns go at the end of the People sheet (H33 to H36).
+6. **Privacy as CONTRACT 30.** A PM may see that someone is on leave for some hours (the times,
+   where they see "first half" today), never the type, reason or note, and never that a request
+   waits. HR's morning summary names the hours where it names "first half" today; nothing else new
+   goes to Slack, and nothing new to Gemini (H38 to H40).
+
+Written against the working tree of 22 Dec 2026 (1.15 built and verified, not committed, with
+the CONTRACT 30 As built year rule) and the maps in `scratch/design-1.15/leave-hours/`
+(`map-rules.md`, `map-screens.md`).
+
+**Builders:** **LJ** (the join: the pure model first, the e2e last), **LS** (server, data, demo),
+**LC** (screens). LJ's model (`leaveHours.js`, `calendarHours.js`, `calendar.js`, `marks.js`,
+`leaveRules.js`) lands first; LS and LC then work in parallel; LJ's e2e runs last. **O** (as CONTRACT 31)
+applies the README and CONTRACT edits. **WN** applies the What's new slide edits in its own files.
+
+**Design:** `scratch/design-1.15/leave-hours/mock.html`, copied by O to
+`docs/design/leave-hours/mock.html` with the six pictures it draws on (`now/10`, `now/25`,
+`now/28`, `img/final-today-employee-1440.png`, `-390.png`, `-1440-dark.png`; the fonts are
+inlined) and `shots/01` to `10`, binding for look, layout and copy. Screens (`?screen=` keys;
+`?bare=1` hides the picker): `ask`, `mark`, `approve`, `requests`, `today`, `day-row`, `month`,
+`error`, `phone` (390 px, and as wide as the window below that), `dark`; `tools/render.mjs`
+renders the shots, `tools/pagecheck.mjs` checks the mock (no page error, no sideways scroll at
+1440, 390 and 360, and the live rules), `tools/slides.mjs` cuts the two What's new pictures. The
+mock draws each new dialog over a real 1.15 screenshot, and its dialogs are live (dates, parts,
+From, To, the check, the preview). Where this section and the mock differ, this section wins.
+Build with Daybook's components and tokens only (`Dialog`, `Field`, `Select`, `Segmented`,
+`Button`); no new token.
+
+> **Company rule (new):** leave can be a few hours of one working day. Hours on leave are never
+> late, short or worked time, and leave totals count whole days and hours apart.
+
+### Who sees and does what
+
+| Who                                     | Sees                                                                                                                                                                                                             | Can                                                              |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| Someone who checks in (Today)           | Hours in Ask for leave; their own leave and requests with times; the moved late mark on the check-in card                                                                                                        | Ask for hours of one working day; cancel while it waits (as now) |
+| HR (`attendance.correct`) and Admins    | Hours in Mark leave, Edit leave and Approve leave; times on requests, day rows, the Leave page, month totals, Excel, the person page                                                                             | Mark, change, approve with hours; change the hours of a request  |
+| PMs and the CEO (`attendance.view_all`) | "On leave, 9:30 AM to 11:30 AM" where they see "On leave, first half" today; the team board's "On leave until 4:00 PM" tag during leave hours (H44); leave totals in days and hours (type and pay never, as now) | Nothing new                                                      |
+| Members (`project.member` only)         | Nothing new                                                                                                                                                                                                      | Nothing new                                                      |
+| Slack, Gemini                           | Slack: HR's morning summary names hours where it names "first half" today (H39). Gemini: nothing new (H40)                                                                                                       |                                                                  |
+
+### Words
+
+Every new or changed string. Times of leave by hours always carry AM or PM (`formatClock`,
+`src/lib/time.js:210`). On screens a no-break space (U+00A0) joins the clock and AM or PM, so a
+line never breaks between them; Excel and Slack get a plain space (H41). "{to}" and "{from}" are
+those times; "{whose}" is "office hours", "your shift" (Ask, someone with their own shift) or
+"{first name}'s shift" (HR, someone with their own shift).
+
+**Leave dialogs** (Ask for leave; Mark leave, Edit leave, Approve leave):
+
+| Where                                           | Text                                                                                                                                                                 |
+| ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Part of the day, fourth item                    | "Hours"                                                                                                                                                              |
+| Part help, first and last day differ (changed)  | "Half days and hours are for one day." (was "Half days are for one day.")                                                                                            |
+| Part help, one day, Full day or a half          | unchanged: "First half: until 2:00. Second half: from 2:00."                                                                                                         |
+| Part help, Hours picked                         | none (the times' help says it)                                                                                                                                       |
+| Approve leave, description (changed)            | "{name} asked for this. Change the days, hours or type if needed, and pick paid or unpaid." (was "… Change the days or the type if needed …", `LeaveDialog.jsx:26`)  |
+| Time field labels                               | "From", "To"                                                                                                                                                         |
+| Time options                                    | "9:30 AM", "10:00 AM" … (`timeSteps`, H2: To lists only times at least 30 minutes after From)                                                                        |
+| Help under From and To                          | "Within {whose}, 9:30 AM to 6:30 PM, in steps of 30 minutes." (U+00A0 also between "30" and "minutes", as the mock; hidden while a time error shows)                 |
+| Hours, before the person's shift is known       | no words: Hours, From and To are disabled for that moment (H42)                                                                                                      |
+| Part, a value the API doesn't know (changed)    | "Pick full day, first half, second half or hours." (was "Pick full day, first half or second half.")                                                                 |
+| Part, Hours on more than one day                | "Hours are for one day. Pick the same first and last day."                                                                                                           |
+| From, missing                                   | "Pick when the leave starts."                                                                                                                                        |
+| To, missing                                     | "Pick when the leave ends."                                                                                                                                          |
+| From, outside the shift                         | "Pick a start within {whose}, 9:30 AM to 6:30 PM."                                                                                                                   |
+| To, outside the shift                           | "Pick an end within {whose}, 9:30 AM to 6:30 PM."                                                                                                                    |
+| From or To, not on a step                       | "Pick a time on the hour or half hour."                                                                                                                              |
+| To, at or before From                           | "The leave must end after it starts."                                                                                                                                |
+| To, under 30 minutes after From                 | "Leave by hours is at least 30 minutes."                                                                                                                             |
+| Delete leave, description, an hours leave (new) | "{name}, {days}. These hours count as working time again." (halves and full days unchanged: "… These days count as working days again.", `LeaveDeleteDialog.jsx:62`) |
+
+The time errors come from the dialog's own check (H42) and, for API callers, from the server; the
+dialogs show the first one per field under its field and never toast it.
+
+**Preview box** (both dialogs; `role="status"`):
+
+| When                                                    | Text (tone)                                                                                                                                                                                   |
+| ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Hours, main line                                        | "2h of leave: 9:30 AM to 11:30 AM." / "1h 30m of leave: 2:00 PM to 3:30 PM." (main)                                                                                                           |
+| Hours that start the shift                              | "Late after 11:30 AM that day." (muted; the moved late mark, H17)                                                                                                                             |
+| Hours that end the shift                                | "The day ends at 4:30 PM." (muted; H19)                                                                                                                                                       |
+| Hours in the middle of the shift (new)                  | "Stay checked in through it, and stop your timer while you're away." (muted; H43)                                                                                                             |
+| A time error shows (H42)                                | no lines; the `role="status"` box stays in the page, unstyled                                                                                                                                 |
+| Hours that are the first half                           | main "Half a working day.", then "That's the first half, so it's saved as First half." (muted)                                                                                                |
+| Hours that are the second half                          | main "Half a working day.", then "That's the second half, so it's saved as Second half." (muted)                                                                                              |
+| Hours that are the whole shift                          | main "1 working day.", then "That's the whole day, so it's saved as Full day." (muted)                                                                                                        |
+| Ask, checked in today, Hours                            | "You checked in today. Time on leave won't count as worked." (warn)                                                                                                                           |
+| Ask, checked in today, Full day or First half (changed) | "You checked in today. To go home early, ask for the second half or for hours." (warn; was "… ask for the second half.")                                                                      |
+| Ask, checked in today, more than one day (changed)      | "You checked in today. To go home early today, ask for today's second half or hours on its own, then the other days." (warn; `leaveAskForm.js:76`)                                            |
+| Ask, overlap with a leave entry (new second line)       | after the unchanged "You already have leave on Wed, 23 Dec." (bad): "To change it, ask {approver}." (muted; {approver} is the dialog description's word: "HR", "an Admin" or "another Admin") |
+| Not a working day                                       | unchanged: "No working days in these dates." (bad)                                                                                                                                            |
+| HR, the person checked in that day                      | unchanged: "Rohit checked in on Wed, 23 Dec. The check-in stays." (warn)                                                                                                                      |
+
+**The days text** (`leaveDaysText`, `leaveDaysLabel`; everywhere the days of a leave or request
+show: Today's request lines, Leave coming up, request tiles, handled rows, bells, audit reasons,
+the person page's changes, the Leave page):
+
+| Leave                | Text                                                               |
+| -------------------- | ------------------------------------------------------------------ |
+| Hours, this year     | "Wed, 23 Dec, 9:30 AM to 11:30 AM"                                 |
+| Hours, another year  | "Fri, 1 Jan 2027, 9:30 AM to 11:30 AM" (the CONTRACT 30 year rule) |
+| Halves and full days | unchanged ("Wed, 23 Dec, first half", "Mon, 28 – Tue, 29 Dec")     |
+
+Audit reasons ("Leave marked: …", "Leave approved: …") use the plain form, a space before AM and PM
+(`leaveDaysText(days, today, { plain: true })`, H41); bells, screens and desktop notices the
+no-break form.
+
+**Today:**
+
+| Where                                                          | Text                                                                                                                 |
+| -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Day notice, approved hours that start the shift                | "You're on leave today until 11:30 AM."                                                                              |
+| Day notice, other approved hours                               | "You're on leave today from 2:00 PM to 4:00 PM."                                                                     |
+| Day notice, second line                                        | unchanged ("Casual leave, paid. Marked by Neha Gupta.")                                                              |
+| Day notice, third line, hours in the middle of the shift (new) | "Stay checked in through it, and stop your timer while you're away." (muted, as the second; H43)                     |
+| Sick today, already checked in (changed, `leaveAsks.js:146`)   | "You've checked in today. To go home sick, ask for the second half or for hours." (was "… ask for the second half.") |
+| Under Check in, a waiting hours request that starts the shift  | "You asked for today off until 11:30 AM. Check in when you start."                                                   |
+| Under Check in, another waiting hours request                  | "You asked for 2:00 PM to 4:00 PM off today. Check in as usual."                                                     |
+| Check-in card subtitle                                         | unchanged code; with hours at the start it reads "Office hours 9:30 to 6:30. Late after 11:30."                      |
+| Leave coming up                                                | "Leave coming up: Wed, 23 Dec, 9:30 AM to 11:30 AM."                                                                 |
+| Request lines                                                  | unchanged forms with the days text ("Waiting for HR: Leave on Wed, 23 Dec, 9:30 AM to 11:30 AM.")                    |
+
+**Labels and lines elsewhere:**
+
+| Where                                                                                  | Text                                                                                                                                                  |
+| -------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PersonDay `label` (day rows, person page, history, log)                                | "On leave, 9:30 AM to 11:30 AM"                                                                                                                       |
+| Day row line under the "On leave" pill (`dayRows.js` `LEAVE_LINES`)                    | "9:30 AM to 11:30 AM" (as "First half" there now)                                                                                                     |
+| Day row line under a check-in, "Not checked in" or Absent                              | "On leave, 9:30 AM to 11:30 AM" (as "On leave, first half")                                                                                           |
+| Person page day rows (`personDayRows.js` `HALVES`, `ON_LEAVE`)                         | the same two forms                                                                                                                                    |
+| History Where note under "On leave" (`history.js:139-147`)                             | "9:30 AM to 11:30 AM" (was the part label, which would read "Hours")                                                                                  |
+| Day row line, "Not checked in", a waiting hours request covers the day                 | "Asked for leave, 4:00 PM to 5:00 PM" (HR and Admins only; other parts keep "Asked for leave")                                                        |
+| Person month calendar, a past hours day without a check-in                             | the Absent tone (`toneOfDay` 'missing', H27), not the Leave tone                                                                                      |
+| Person page changes, details of a leave change (`personChanges.js:164`)                | "Casual, paid, 9:30 AM to 11:30 AM" (was "Casual, paid, first half" form)                                                                             |
+| Team board tag, hours that start the shift, before they end (presence `on_leave`, H21) | "On leave until 11:30 AM" (teal)                                                                                                                      |
+| Team board tag, any other moment inside today's leave hours (H44)                      | "On leave until 4:00 PM" (teal), under the check-in time as "On break" sits, or in place of the dash                                                  |
+| My log day note (`logView.js:27`)                                                      | "On leave, 9:30 AM to 11:30 AM"                                                                                                                       |
+| My log "On leave" count (`logView.js:258-275`)                                         | the amount: "2 days, 3h", "4h 30m" (was "2.5 days"); shown when it isn't nothing                                                                      |
+| Leave and holidays card, sub line                                                      | "9:30 AM to 11:30 AM · Casual, paid" (type and pay for HR and Admins only, as now)                                                                    |
+| Leave page, Days column                                                                | "Wed, 23 Dec, 9:30 AM to 11:30 AM"                                                                                                                    |
+| Leave page, column "Working days" (renamed)                                            | header "Leave"; cells "2 days", "4h 30m", "2h"; "of 3 days" when cut by the month                                                                     |
+| Leave page subtitle                                                                    | "5 people, 7 days, 4h 30m of leave" / "1 person, 2h of leave" / "No leave"                                                                            |
+| HR's Remind, check-in, inside leave hours                                              | "{name} is on leave until 11:30 AM."                                                                                                                  |
+| Approved notice body, hours involved and only the part or times differ                 | "Casual, paid. The hours differ from your request."                                                                                                   |
+| HR morning summary (Slack and bell), someone on leave by hours                         | "Rohit Verma, until 11:30 AM" (hours that start the shift) / "Simran Kaur, 2:00 PM to 4:00 PM" (other hours); plain space before AM and PM (H39, H41) |
+
+**Totals** (`formatAmount`, H34):
+
+| Amount                 | Text                                      |
+| ---------------------- | ----------------------------------------- |
+| 2 days and 180 minutes | "2 days, 3h"                              |
+| 1 day                  | "1 day"                                   |
+| 270 minutes            | "4h 30m"                                  |
+| 1 day and 30 minutes   | "1 day, 30m"                              |
+| nothing                | "0" (a KPI) or "—" (a table cell, as now) |
+
+| Where                             | Text                                                                                                                                                                                                                                                                  |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Month KPI "Leave", value          | the total amount: "2 days, 3h"; the mock's "1 day, 15h 30m" (one day, three half days at 4h 30m, 2h of hours; `shots/07`) takes two lines (Look). The seeded demo has no half days: it reads "1 day, 2h" (Farhan's day, Harsh's 2h) when both fall in the month shown |
+| Month KPI sub                     | "all paid" / "3h unpaid" / "1 day, 3h unpaid"                                                                                                                                                                                                                         |
+| Month table, Leave cell           | the person's amount: "2h"                                                                                                                                                                                                                                             |
+| Month table, Leave cell, line 2   | "2h paid" / "1 day paid, 3h unpaid" (was "0.5 paid", "1 paid, 0.5 unpaid")                                                                                                                                                                                            |
+| Month table, Leave cell, planned  | "2h planned" / "1 day, 2h planned" (the amount, then "planned")                                                                                                                                                                                                       |
+| Person page, month summary        | the same amounts as the month table                                                                                                                                                                                                                                   |
+| Person page, stat label (changed) | "Leave" (was "Leave days", `personMonthData.js:53`); the value is the amount                                                                                                                                                                                          |
+
+**Excel** (month download, `monthExport.js:50-51, 71, 81-84`; day download, `dayExport.js:36-41`):
+
+No column moves: the day columns keep their places with headers that say what changed, and the
+three new columns go at the very end of the People sheet, after "Planned leave (whole days)".
+
+| Sheet, column (new or changed)                                                        | Value                                                                                                                   |
+| ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| People, "Paid leave days" becomes "Paid leave (whole days)"                           | whole days (was days with halves, 2.5)                                                                                  |
+| People, "Unpaid leave days" becomes "Unpaid leave (whole days)"                       | whole days                                                                                                              |
+| People, "Planned leave days" becomes "Planned leave (whole days)" (last column today) | whole days                                                                                                              |
+| People, "Paid leave (hours)" (new, at the end)                                        | half days and leave by hours as hours: 3.00, 4.50 (`HOURS`, the `0.00` format of "Worked (hours)", `monthExport.js:38`) |
+| People, "Unpaid leave (hours)" (new, at the end)                                      | the same for unpaid leave                                                                                               |
+| People, "Planned leave (hours)" (new, at the end)                                     | the same for planned leave                                                                                              |
+| Days, "Leave"                                                                         | "9:30 AM to 11:30 AM" (halves and full days unchanged)                                                                  |
+| Day download, "Leave"                                                                 | "9:30 AM to 11:30 AM", with HR's detail "9:30 AM to 11:30 AM, casual, paid"                                             |
+| My log download (`logExport.js:18-30`), leave                                         | "9:30 AM to 11:30 AM"                                                                                                   |
+
+### Flows
+
+**F1. An employee asks for hours** (Today, "Taking leave? Ask HR"):
+
+1. The dialog opens as now (both days on the next working day, Full day; the mock's Fri, 11 Dec
+   from Thu, 10 Dec). Its first preview answer brings the person's shift (API, H42).
+2. They pick Hours. If the days differ, Hours is disabled with the help "Half days and hours are
+   for one day.". From and To appear under the part help, set to the shift start and two hours
+   later (or the shift end when sooner): "9:30 AM" and "11:30 AM".
+3. Changing From moves To by the same amount, so the length stays (at most the shift end, at least
+   30 minutes): From 2:00 PM gives To 4:00 PM, From 5:30 PM gives To 6:30 PM. To lists only times
+   at least 30 minutes after From. Changing To never moves From (H2).
+4. The dialog checks the times itself (H42), then the preview asks the server
+   (`GET /api/leave-requests/preview` with `part=hours&fromTime=09:30&toTime=11:30`) and shows
+   "2h of leave: 9:30 AM to 11:30 AM." and "Late after 11:30 AM that day.".
+5. Send request. The server checks again (H1 to H7, overlaps as now). The request is stored with
+   its times. Today shows "Waiting for HR: Leave on Fri, 11 Dec, 9:30 AM to 11:30 AM. Cancel".
+6. HR gets the bell "Simran Kaur asked for leave on Fri, 11 Dec, 9:30 AM to 11:30 AM".
+7. Changing the last day to another day while Hours is picked sets the part back to Full day (as
+   halves do now, `keepPart`), and the times are kept for if they come back to one day.
+
+**F2. HR marks hours** (Mark leave from the card or a row; Edit leave from a row): as F1 with the
+Person field. The time lists follow the person's shift, which each preview answer carries (H42).
+When HR changes the person, the picked times stay; once the new person's shift is known, a time
+outside it stays in its list and the dialog's own check shows the error under that field ("Pick a
+start within Aman's shift, 11:00 AM to 8:00 PM."), hides the help and the preview lines, and turns
+Mark leave off until it's fixed (`shots/08`). Save checks again; a fold (H7) saves the half or the
+full day, and the preview said so first.
+
+**F3. HR approves an hours request:** Approve opens the dialog with the request's Hours and times
+(From and To are disabled for the moment until the first preview answer brings the shift, H42).
+HR may keep them, change the times, or pick another part. Approve creates the entry (CONTRACT 30
+L7; it never closes other requests, L8 and H14) and tells the person: "Leave approved for Wed,
+23 Dec, 9:30 AM to 11:30 AM" with "Casual, paid." or, when HR changed only the times (or changed
+the part to or from Hours on the same dates), "Casual, paid. The hours differ from your
+request." (H29).
+
+**F4. Decline and cancel:** unchanged; their words carry the days text with the times.
+
+**F5. The day itself, leave at the start** (leave 9:30 AM to 11:30 AM, shift 9:30 AM to 6:30 PM,
+15 minutes' grace in this example; the demo has none): before 11:30 Today says "You're on leave
+today until 11:30 AM."; HR sees them On leave; no check-in reminder. They check in at 11:35: not
+late (late after 11:45). Their short-day time is 8h − 2h = 6h. Present and worked time start at
+11:35. With the demo's 0 grace, Harsh Vardhan checks in at 11:28 on the demo's hours day and isn't
+late (E2e 3; `shots/06` draws the same row for Vishal in the mock).
+
+**F6. The day itself, leave in the middle** (2:00 PM to 4:00 PM): the person checks in as usual
+and stays checked in; one check-in a day (`service.js:140`) means a check-out at 2:00 would end
+the day. Today's notice says "Stay checked in through it, and stop your timer while you're away."
+The two hours count neither as present nor as worked (H20). A break taken inside them doesn't use
+the break allowance (H20). A project timer left running is asked about as now ("Keep, I was
+working" or "Remove, it was a break"); Remove takes the time off the project, and the away break
+it saves lies inside the leave, so it doesn't use the allowance either (H26). The team board
+shows "On leave until 4:00 PM" from 2:00 to 4:00 (H44).
+
+### Rules
+
+Numbered H1 to H46. Each is tested where Tests says.
+
+**Hours**
+
+- **H1. One day.** `part: 'hours'` needs `fromDate === toDate` (`toDate` blank means the first
+  day). Else VALIDATION_FAILED on `part`: "Hours are for one day. Pick the same first and last
+  day.". The dialogs disable Hours while the days differ.
+- **H2. Steps.** Each time is `'HH:mm'` on :00 or :30, or exactly the shift's start or end (a
+  9:15 shift offers 9:15 AM, 9:30 AM, 10:00 AM …). Else "Pick a time on the hour or half hour.".
+  `timeSteps({ shiftStart, shiftEnd })` lists them. In the dialogs From offers the steps up to 30
+  minutes before the shift end, and To the steps after the shift start that are at least 30
+  minutes after From (`fromSteps`, `toSteps`). A new From keeps the length: To becomes the latest
+  To step not after From + the old length (at least From + 30 minutes, at most the shift end;
+  `movedTo`). A new To never moves From. So in the dialogs H4 and H5 can only fail after a person
+  change (F2); the server still checks them for every caller.
+- **H3. Inside the shift.** The shift is the person's own (`shiftOf`, CONTRACT 25), else office
+  hours, as on the leave's date. `shiftStart ≤ fromTime < shiftEnd` and
+  `shiftStart < toTime ≤ shiftEnd`. Else "Pick a start within {whose}, …" or "Pick an end within
+  {whose}, …" on that field.
+- **H4. Order.** `toTime > fromTime`. Else "The leave must end after it starts." on To (the
+  dialogs' lists can't reach it; API callers can).
+- **H5. Smallest and largest.** At least 30 minutes ("Leave by hours is at least 30 minutes." on
+  To). The largest is the whole shift, which H7 saves as Full day; the largest saved as hours is
+  the shift less 30 minutes (9:30 AM to 6:00 PM).
+- **H6. Missing.** On create, approve and change, hours without From: "Pick when the leave
+  starts."; without To: "Pick when the leave ends.". `checkHours` runs the checks in the order
+  H6, H2, H3, H4, H5, H1 and answers the first failure. On the server the days check
+  (`checkLeaveDays` or `checkAskDays`, H1 included) runs after the schema's `hoursRefine` (H6)
+  and before `checkHours`, so an API call with hours on two days and both times gets H1's message
+  on `part` (the dialogs can't send it: Hours is disabled). The preview never asks for missing times: hours
+  without both times answer `hours: null` and no error (API), so a dialog can ask before it knows
+  the shift (H42). The schemas keep a plain shape and one shared `hoursRefine`, because zod 4
+  throws on `.omit()` and `.partial()` of a refined object (`tools/review/zodOmit.mjs`); PATCH
+  runs the check in the service after merging with the stored entry.
+- **H7. Folding.** After H1 to H6: exactly the shift start to the split is saved as `first_half`;
+  the split to the shift end as `second_half`; the shift start to the shift end as `full`; times
+  are then null. `checkHours` answers `folded: true` with the saved part; the preview's
+  `hours.folded` names that part (API), and the saved entry or request has it. A split that isn't on a step
+  (an odd shift) can't be reached by hours; the half stays available as its own part.
+- **H8. Other parts carry no times.** For full and the halves `fromTime` and `toTime` are ignored
+  and stored null.
+
+**Stored shape**
+
+- **H9. Stored.** An hours leave or request stores `from_time` and `to_time` and, in `part`, its
+  carrier: the half holding more of its minutes (left of the split is the first half); a tie is
+  `first_half`. 9:30 to 11:30 → `first_half`; 2:00 to 4:00 → `second_half`; 1:00 to 3:00 at a
+  2:00 split → `first_half`. Every 1.15 insert and update of either table writes `from_time` and
+  `to_time` once 023 has run (null unless hours), so a change from hours to another part clears
+  them (`leaveHoursWrite.js` `storedPart` gives the row's part and both times).
+- **H10. Read.** A row is hours when both times are set, `from_date = to_date` and `part ≠ 'full'`
+  (`partOfRow`). Every module above the repositories sees `part: 'hours'` with `fromTime` and
+  `toTime`, never the carrier. Two tests guard it. A file scan: every file under `src/` with a
+  knex table call naming a leave table (`/\(\s*['"](leaveEntries|leaveRequests|leave_entries|leave_requests)\b/`)
+  that selects `part` also calls `timeColumns` (today `calendarRepo.js`, `calendarWriteRepo.js`,
+  `leaveAskRepo.js`, `monthRepo.js`). And a service test that saves one hours leave and one hours
+  request, then reads them through every public reader (`listLeave`, `listLeaveEntries`, the
+  leave page, the HR list, Today, the requests card, history) and expects `part: 'hours'` with
+  both times. `migration023.js` names neither table in a string the privacy scan reads
+  (`leaveAskPrivacy.test.js` `TABLE_FILES`).
+- **H11. A shift that changed later.** The leave's window is clipped to the shift of the day it is
+  read; a leave wholly outside counts 0 minutes and changes nothing but its label, which keeps the
+  stored times.
+
+**Overlaps, WFH, holidays**
+
+- **H12. One leave per person per day stays.** Any leave entry sharing a date with another
+  overlaps, whatever the parts and times (CONTRACT 25, CONTRACT 30 L4). The messages don't
+  change. To change a day's hours, HR edits that entry.
+- **H13. Waiting requests** overlap any request sharing a date, as L4.
+- **H14. Closing covered waiting requests** (L8, Mark leave only; Approve and Change leave never
+  close other requests, CONTRACT 30 L8): an entry covers a waiting request of the same person
+  when the request's dates lie inside the entry's and, on a one-day entry that isn't `full`, the
+  request's window lies inside the entry's window. Windows: `full` = the shift, `first_half` =
+  shift start to split, `second_half` = split to shift end, `hours` = from to to. Examples: full
+  covers 9:30 to 11:30; first half covers 9:30 to 11:30; 9:30 to 11:30 doesn't cover the first
+  half; 9:30 to 12:00 covers 10:00 to 11:00; 12:00 to 4:00 covers 2:30 to 3:30. `lockCovered`
+  (`leaveAskRepo.js:104-111`) drops its `part` filter for a non-full entry: it locks the
+  person's waiting requests inside the dates with their times, and `windowInside` keeps the
+  covered ones in JS under the same lock. `closeCoveredWaiting(trx, { actor, userId, fromDate,
+toDate, part, fromTime, toTime, shift, entryId, ip })` gains the times and the shift.
+- **H15. Holidays and days off** give 0 working days: "No working days in these dates." and
+  Send or Save stays off, as now. **WFH** is unchanged: an approved WFH day can carry leave hours,
+  and a WFH request is never blocked by them.
+
+**The day** (PersonDay, CONTRACT 25; shift S to E, split P, company grace g = lateAfter −
+officeStart, leave F to T)
+
+- **H16. PersonDay.** On an hours day `expected` stays 1 (a working day; full leave 0 and halves
+  0.5 as now, `calendar.js:140-141`). New `leaveMinutes`: full = E − S, a half
+  = its side of P, hours = T − F clipped (H11); 0 without leave. `leave` gains `fromTime` and
+  `toTime` (null unless hours). `split` doesn't change. `label` is "On leave, 9:30 AM to 11:30
+  AM".
+- **H17. Late.** Hours with F = S: `expectedStart` = T and `lateMark` = T + g, as first-half leave
+  does with the split. A check-in at or before the mark isn't late; after it, late minutes count
+  as on first-half leave. Other hours: the late mark doesn't change. Examples: g = 15, check-in at
+  11:35 → not late; g = 0, check-in at 11:35 → 5 minutes late, as 9:35 on a normal day. Day rules
+  re-store late minutes when HR's change moves the mark (`dayRules.js`, unchanged).
+- **H18. Short day and Half day.** On an hours day: short = shortDayUnder × factor − leaveMinutes,
+  half = halfDayUnder × factor − leaveMinutes, never below 0 (`marks.js:54-55`). 480 − 120 = 360:
+  6h worked after 2h of leave isn't short. Halves keep the 1.10 rule (no Half day mark, short ×
+  0.5).
+- **H19. Day end.** Hours with T = E: `expectedEnd` = `dayEnd` = F. Left early is measured against
+  it (as second-half leave against the split), and the check-out reminder follows it.
+- **H20. Present and worked.** Time inside leave hours is neither present nor worked:
+  `presentMinutes` = the present window less the leave hours inside it; `workedMinutes` = the
+  present window less the union of breaks and leave hours inside it; `breakMinutes` stays the
+  breaks alone. Example: in 9:30, out 6:30, a 1h lunch, leave 2:00 to 4:00 → present 7h, breaks
+  1h, worked 6h. `rules.js` `dayTime` does it; Today, the day view, the month, the person page,
+  My log (`monthLog.js:106-108`), the dashboard history (`history.js` `presentMinutesOf`), the
+  report page's worked time, check-out's gap line and the Excel files use it. The AI's numbers
+  don't (H40). Breaks inside leave hours don't use the break allowance: `breakTotalsIn`
+  (`breaks.js:155-174`), `overAllowance` (`day.js:44`), the break fixes (`breakFixes.js:80-82`)
+  and HR's "over" list (`hrSummaryData.js:182-183`, through `breakTotalsIn`) count only the
+  break minutes outside the leave window. Example: a 1h lunch and a 2h away break inside leave
+  2:00 to 4:00 use 1h of a 1h allowance, so nothing is over.
+- **H21. Presence.** Today only, before T, someone with hours where F = S and no check-in is
+  `on_leave`; after T, `not_checked_in` until they check in. Other hours never make someone
+  `on_leave` (they were expected before the leave).
+- **H22. A check-in during leave hours** is allowed as any check-in; it isn't late before the
+  mark (H17); the leave stays as marked; the time until T isn't counted (H20). No new flag; HR may
+  change the leave.
+- **H23. Check-in reminder.** `isDue` follows the moved late mark and is false while the
+  company's clock is inside F to T of today's leave hours; the 60-minute window isn't extended.
+  HR's Remind on someone inside leave hours: "{name} is on leave until {to}.".
+- **H24. Waiting requests and morning jobs.** A waiting hours request skips the check-in reminder
+  while the company's clock is inside its F to T, like approved hours (H23); a waiting full day or
+  first half skips it as now. `waitingAskUserIds(date, { at })` (`leaveAskReads.js:164-171`)
+  returns the person when a waiting request is full or first half, or hours with F ≤ at < T; the
+  export name stays, so the privacy exception (`leaveAskPrivacy.test.js`) is unchanged and
+  `checkinReminders.js:64` passes `at`. Examples: waiting 9:30 to 11:30, no reminder at 9:45 or
+  10:00; waiting 2:00 to 4:00, the reminder goes at 9:45. The due bell and the missed-report nudge never count hours as off this morning:
+  `offThisMorning('hours')` is false (`leaveAskRules.js:177`, `dueRules.js:50`,
+  `missedReportRule.js:19`, all unchanged).
+- **H25. Check-out.** The check-out reminder follows `dayEnd` (H19). The missing check-out
+  self-fix limit and the automatic check-out keep the shift end (`missingRules.js:76`,
+  `autoCheckout.js:97`, unchanged).
+- **H26. Away time.** The "I had left" offer starts at `dayEnd` − grace as now, so it moves with
+  H19. Inside leave hours in the middle of the day (F6) a project timer left running is asked
+  about as now (`timers/away.js`): "Keep, I was working" keeps it; "Remove, it was a break" takes
+  the time off the project and saves an away break (`awayAnswer.js`), which lies inside the leave
+  and so doesn't use the allowance (H20). Nothing new on screen.
+- **H27. Day counts.** An hours day is a working day: present 1 with a check-in, absent 1 without
+  one before today. On the person's month calendar such a past day takes the Absent tone:
+  `toneOfDay` (`monthRules.js:254-266`) returns 'missing' for an hours day without a check-in
+  before its `day.leave` check, and `whereFor` already says absent. `dayCounts` gains `leaveAmount` (`{ days, minutes }`): a full leave day not
+  overruled by a check-in is `{ 1, 0 }`, a half `{ 0, its minutes }`, hours `{ 0, minutes }`.
+  Its existing `leave` fraction is 0 for hours (halves keep 0.5), so the AI notes don't change.
+
+**Requests**
+
+- **H28. Ask.** An hours request follows H1 to H7 on preview and on send; the stored request has
+  the times; a fold stores the half or full day.
+- **H29. Approve.** The dialog opens with the request's part and times. `approvedNotice`
+  (`leaveAskRules.js:138-149`) compares the times too: its body is "{Type}, {pay}." when the
+  entry matches the request; "{Type}, {pay}. The hours differ from your request." when the dates
+  match and only the times differ, or the part changes to or from Hours on the same dates;
+  "{Type}, {pay}. The days differ from your request." for any other change of dates or part (as
+  L11). `isStaleDecision` (`leaveForm.js:264-266`) only reads the error code and doesn't change.
+- **H30. Decline, cancel** and their notices are unchanged apart from the days text.
+- **H31. The new-request bell** to HR is "{name} asked for leave on {days text}"; the times are
+  part of the days, never the type or reason.
+- **H32. Sick today** stays a full sick day and stays hidden when leave or a waiting request
+  covers today, hours included. Its checked-in line names hours: "You've checked in today. To go
+  home sick, ask for the second half or for hours." (`leaveAsks.js:146`).
+
+**Totals**
+
+- **H33. A leave amount** is `{ days, minutes }`. On each working day of the person: a full leave
+  day not overruled by a check-in adds a day; a half adds its minutes (4h 30m on 9:30 to 6:30);
+  hours add T − F (H11). Minutes never become days. Paid and unpaid follow the entry's pay.
+- **H34. Words.** `formatAmount`: days ("1 day", "2 days"), then minutes as `formatDuration`
+  ("3h", "4h 30m", "30m"), joined by ", ". Nothing is "0" in a KPI and "—" in a table.
+- **H35. Where.** Month KPI and table (value, paid and unpaid line, planned), the person page's
+  month, My log's "On leave" count (`logView.js:258-275`), the Leave page's "Leave" column and
+  subtitle, and the Excel files (H36).
+- **H36. Excel.** No column moves. The three leave day columns keep their places, renamed "Paid
+  leave (whole days)", "Unpaid leave (whole days)", "Planned leave (whole days)", and hold whole
+  days. Three new columns go at the end of the People sheet: "Paid leave (hours)", "Unpaid leave
+  (hours)", "Planned leave (hours)", minutes ÷ 60 in the `HOURS` format of "Worked (hours)".
+  Leave words in the Days sheet and the day download as Words. The README's 1.15 notes tell
+  anyone who reads the sheet by column name (Deploy notes).
+- **H37. Present and absent days** keep the 1.10 numbers ("15.5 of 16 days so far" stays for a
+  half day). Only leave totals change.
+
+**Year rule**
+
+- **H38.** The CONTRACT 30 year rule applies unchanged: the days text gains its year outside the
+  company's current year ("Fri, 1 Jan 2027, 9:30 AM to 11:30 AM"), and `today` reaches every
+  caller as it does now.
+
+**Privacy**
+
+- **H39. PMs and Slack.** PMs see the times where they see the half today (team board, history,
+  the Leave and holidays card, a person page they can open), never the type, reason, note or a
+  waiting request. Slack: the HR morning summary goes to the same HR people as today and lists
+  hours leave the way it lists "first half" now (`hrSummaryText.js:11, 72-76`): "Rohit Verma,
+  until 11:30 AM" for hours that start the shift, "Simran Kaur, 2:00 PM to 4:00 PM" for others
+  (plain form). Nothing else new goes to Slack. Bells and desktop notices carry the days text, as
+  they carry the half today.
+- **H40. AI.** `src/modules/aiAsk/` and `src/modules/aiSummaries/` don't change. Hours give 0 in
+  `leaveFraction` and in `dayCounts().leave`, so no leave hours reach Gemini.
+- **H41. Text form.** `hoursText` joins clock and AM or PM with U+00A0 on screens; `{ plain: true }`
+  (Excel, Slack, the audit) uses a space. `leaveDaysText(days, today, { plain = false } = {})`
+  passes it on: audit reasons (`leave.js:144, 188, 271`, `leaveAskDecisions.js:137`) pass
+  `plain: true`; bells (`leave.js:119, 239, 288`, `leaveAskRules.js:127, 145, 157`) don't.
+
+**Dialogs, the day and the board (added after review)**
+
+- **H42. The dialogs check, and know the shift.** Every preview answer carries a top-level
+  `shift: { start, end, own }` for its person (the leave's date), kept per person in
+  `useLeavePreview` as `split` is now. Until a person's shift is known, the Hours item and From and
+  To are disabled (`disabled`, as the halves). The dialogs send `fromTime` and `toTime` only when
+  the shift is known and their own check passes; otherwise `part=hours` alone, which the preview
+  answers with `hours: null` and no error. On every change they run `checkHours` (H3 to H5 in
+  H6's order) in the browser: a time error shows under its field (the first per field), the
+  help under From and To hides, the preview shows no lines (its `role="status"` box stays), and
+  Send request, Mark leave, Save or Approve is disabled until it's fixed. A VALIDATION_FAILED on
+  `fromTime` or `toTime` from the preview or the save goes under that field too
+  (`LEAVE_FIELDS`, `ASK_FIELDS`, `PREVIEW_FIELDS` gain both).
+- **H43. Leave in the middle of the day.** Hours with S < F and T < E: the person stays checked in
+  through them (one check-in a day, `service.js:140`). The preview's muted note and the Today day
+  notice's third line say "Stay checked in through it, and stop your timer while you're away."
+  The late mark and the day end don't move (H17, H19).
+- **H44. The team board tag.** While the company's clock is inside today's leave hours (any F to
+  T), the PM team board shows a teal "On leave until {T}" for that person: stacked under the
+  check-in time as "On break" is (`TeamBoardCells.jsx` `checkInStack`), or in place of the dash
+  without a check-in. `teamBoard.js` gains `leaveTag` next to `offTagOf` (`teamBoard.js:28-36`),
+  which keeps "On leave until …" for presence `on_leave` (H21). The tag shows times only, as H39.
+- **H45. Waiting hours on a day row.** HR and Admins see "Asked for leave, 4:00 PM to 5:00 PM"
+  under "Not checked in" when a waiting hours request covers the day (`dayRows.js:61-66`); other
+  parts keep "Asked for leave". `askedOn` (`leaveRequestsCard.js`) returns a Map of person to
+  request instead of a Set, and `covers` (`leaveRequestsCard.js:13`) stays a date check.
+- **H46. Overlap in Ask for leave.** Under the red "You already have leave on {day}." the preview
+  adds a muted "To change it, ask {approver}." ({approver} as the dialog description: "HR", "an
+  Admin" or "another Admin"), since only they can change a leave entry (H12).
+
+### Modules
+
+Within CONTRACT 3: at most 300 lines per file and 50 per function. Many files this section grows
+are near the limit today (`service.js` 301, `breakFixes.js` 300, `leave.js` 296, `month.js` 290,
+`monthExport.js` 287, `monthLog.js` 282, `calendar.js` 279, `day.js` 273, `overview.js` 268,
+`breaks.js` 267, `monthRules.js` 265; on the client `todayData.js` 298, `dayRows.js` 287,
+`leaveForm.js` 276, `logView.js` 274), so the new code goes into helper files: `calendarHours.js`
+(LJ), `leaveHoursWrite.js` and `monthLeave.js` (LS), `leaveHoursForm.js` and `LeaveTimes.jsx`
+(LC). `service.js` comes back to 300 lines or fewer, and `breakFixes.js` stays at 300 or fewer:
+its H20 change (`:80-82`) is `dayTime(…).allowanceBreakMinutes` with the row's PersonDay
+(`getDay`, read in the `Promise.all` at `:65`); a helper moves out of the file if a line is
+needed.
+`LeaveFields.jsx` (main function 114 lines, not measured today) only gains the `<LeaveTimes>`
+element. `tests/unit/leaveCodeSize.test.js` measures the seven new files and every file of that
+list.
+`leaveHours.js` is pure and client-safe (imports only `@/lib/time`), so the dialogs, the server
+and the tests share one set of checks and words.
+
+**`src/modules/attendance/leaveHours.js` (new, LJ):**
+
+```js
+/** Steps and the smallest leave by hours, in minutes (H2, H5). */
+export const STEP_MINUTES = 30;
+export const MIN_HOURS_MINUTES = 30;
+/** A leave amount with nothing in it (H33). */
+export const NO_LEAVE = Object.freeze({ days: 0, minutes: 0 });
+
+/**
+ * The part of a stored row (H10): 'hours' with its times when both times are set, the row is one
+ * day and its part isn't 'full'; else the stored part with null times.
+ * @param {{ part: string, fromDate: string, toDate: string, fromTime?: string | null,
+ *   toTime?: string | null }} row times as MySQL returns TIME ('09:30:00') or 'HH:mm'
+ * @returns {{ part: 'full' | 'first_half' | 'second_half' | 'hours', fromTime: string | null,
+ *   toTime: string | null }} times 'HH:mm'
+ */
+export function partOfRow(row) {}
+
+/**
+ * The carrier half of hours (H9): the half holding more of the minutes from `fromTime` to `toTime`
+ * (left of the split is the first half); a tie is 'first_half'.
+ * @param {{ fromTime: string, toTime: string, split: string }} input 'HH:mm'
+ * @returns {'first_half' | 'second_half'}
+ */
+export function carrierPart(input) {}
+
+/**
+ * What a write stores (H8, H9): for hours the carrier half (`carrierPart`) and both times; else
+ * the part and null times.
+ * @param {{ part: string, fromTime?: string | null, toTime?: string | null, split: string }} leave
+ * @returns {{ part: 'full' | 'first_half' | 'second_half', fromTime: string | null,
+ *   toTime: string | null }}
+ */
+export function storedPart(leave) {}
+
+/**
+ * Every step of a shift (H2): each :00 and :30 inside it plus its start and end.
+ * @param {{ shiftStart: string, shiftEnd: string }} shift 'HH:mm'
+ * @returns {string[]} ascending 'HH:mm'
+ */
+export function timeSteps(shift) {}
+
+/**
+ * From's options (H2): the steps up to 30 minutes before the shift end.
+ * @param {{ shiftStart: string, shiftEnd: string }} shift
+ * @returns {string[]} ascending 'HH:mm'
+ */
+export function fromSteps(shift) {}
+
+/**
+ * To's options (H2): the steps after the shift start and at least 30 minutes after `fromTime`
+ * (every step after the start when `fromTime` is null).
+ * @param {{ shiftStart: string, shiftEnd: string }} shift
+ * @param {string | null} fromTime
+ * @returns {string[]} ascending 'HH:mm'
+ */
+export function toSteps(shift, fromTime) {}
+
+/**
+ * To after a new From (H2): the latest To step not after newFrom + the old length; the first To
+ * step when none is (so at least 30 minutes, at most the shift end).
+ * @param {{ shiftStart: string, shiftEnd: string }} shift
+ * @param {{ fromTime: string, toTime: string }} old the times before the change
+ * @param {string} newFrom
+ * @returns {string} 'HH:mm'
+ */
+export function movedTo(shift, { fromTime, toTime }, newFrom) {}
+
+/**
+ * Checks hours (H1 to H6, in H6's order) and folds a whole half or day (H7). The dialogs run it
+ * on every change (H42); the preview runs it only with both times (H6).
+ * @param {{ fromDate: string, toDate?: string | null, fromTime?: string | null,
+ *   toTime?: string | null, shiftStart: string, shiftEnd: string, split: string,
+ *   whose: string }} input whose: 'office hours' | 'your shift' | "Aman's shift"
+ * @returns {{ ok: true, part: 'full' | 'first_half' | 'second_half' | 'hours',
+ *   fromTime: string | null, toTime: string | null, folded: boolean }
+ *   | { ok: false, field: 'part' | 'fromTime' | 'toTime', message: string }}
+ */
+export function checkHours(input) {}
+
+/**
+ * Whose hours the words name (Words): 'office hours' without an own shift; 'your shift' for the
+ * person themselves; "{first name}'s shift" for HR (the first word of `name`).
+ * @param {{ ownShift: boolean, self: boolean, name?: string }} input
+ * @returns {string} 'office hours' | 'your shift' | "Aman's shift"
+ */
+export function whoseHours(input) {}
+
+/**
+ * The window of a day's leave, clipped to the shift (H11, H14, H16), or null (no leave, or hours
+ * wholly outside the shift).
+ * @param {{ leave: { part: string, fromTime?: string | null, toTime?: string | null } | null,
+ *   shiftStart: string, shiftEnd: string, split: string }} input
+ * @returns {{ from: string, to: string, minutes: number } | null}
+ */
+export function leaveWindow(input) {}
+
+/**
+ * True when window `inner` lies inside `outer`, ends included (H14).
+ * @param {{ from: string, to: string }} inner 'HH:mm'
+ * @param {{ from: string, to: string }} outer 'HH:mm'
+ * @returns {boolean}
+ */
+export function windowInside(inner, outer) {}
+
+/**
+ * One clock as the Words write it: "11:30 AM" (U+00A0 before AM and PM; `plain` a space, H41).
+ * For the "until 11:30 AM" forms (Today's notice, the board tag, Remind, the HR summary).
+ * @param {string} clock 'HH:mm' @returns {string}
+ */
+export function clockText(clock, { plain = false } = {}) {}
+
+/**
+ * "9:30 AM to 11:30 AM": `clockText` of both, joined by " to " (H41).
+ * @param {{ fromTime: string, toTime: string }} times 'HH:mm' @returns {string}
+ */
+export function hoursText({ fromTime, toTime }, { plain = false } = {}) {}
+
+/**
+ * "Within office hours, 9:30 AM to 6:30 PM, in steps of 30 minutes." (Words; `whose` from
+ * `whoseHours`; U+00A0 between "30" and "minutes", as the mock).
+ * @param {{ shiftStart: string, shiftEnd: string, whose: string }} input @returns {string}
+ */
+export function hoursHelp({ shiftStart, shiftEnd, whose }) {}
+
+/**
+ * Adds amounts (H33); minutes never become days.
+ * @param {{ days: number, minutes: number }} a @param {{ days: number, minutes: number }} b
+ * @returns {{ days: number, minutes: number }}
+ */
+export function addAmounts(a, b) {}
+
+/**
+ * "2 days, 3h", "1 day", "4h 30m", "1 day, 30m"; "0" for nothing (H34). Callers that show "—"
+ * for nothing test `isNoLeave` first.
+ * @param {{ days: number, minutes: number }} amount @returns {string}
+ */
+export function formatAmount({ days, minutes }) {}
+
+/** True when an amount has no days and no minutes. @returns {boolean} */
+export function isNoLeave({ days, minutes }) {}
+
+/**
+ * Hours as Excel's number: 270 minutes → 4.5 (H36).
+ * @param {number} minutes @returns {number}
+ */
+export function amountHours(minutes) {}
+```
+
+**`src/modules/attendance/calendar.js` (LJ, changed):**
+
+- `LEAVE_PARTS` = `['full', 'first_half', 'second_half', 'hours']` (both zod enums use it).
+- `PART_LABELS` gains `hours: 'Hours'`; `LEAVE_LABELS` (`:24`) has no hours entry (`labelOf`
+  builds it).
+- `shiftOf(person, settings)` (`:70`) is exported, unchanged (`{ start, end }`, 'HH:mm'), for
+  H3 and `leaveHoursWrite.js`.
+- `leaveOf(leave, leaveDetail)` (`:101`) keeps `fromTime` and `toTime` (null unless hours);
+  `'hours'` without both times is read as `'full'`, as an unknown part is now.
+- `personDay(...)` (`:125-171`): H16 to H19 for hours; `leaveMinutes` for every day.
+- `labelOf({ weekday, holiday, isWorkingDay, employed, leave })` (`:107`): "On leave,
+  {hoursText}" for hours.
+- `presenceOf({ day, row, at, tz })` (`:183-193`): H21.
+- `leaveFraction(day)` (`:196-199`): 0 for hours.
+- `dayCounts({ day, row, past })` (`:226-253`): H27; adds `leaveAmount`, `leavePaidAmount`,
+  `leaveUnpaidAmount` (`{ days, minutes }`, from `leaveAmountOf`); `NO_COUNTS` (`:201-213`) gains
+  the three as `NO_LEAVE`. Its other numbers don't change for full days and halves (H37).
+- To stay under 300 lines (279 today), the hours parts live in **`calendarHours.js`** (new, LJ,
+  pure, imports only `./leaveHours.js` and `@/lib/time`). `calendar.js` imports both functions.
+
+```js
+// calendar.js
+/**
+ * What Daybook expects of one person on one date (CONTRACT 25 PersonDay; CONTRACT 32 H16 to H19).
+ * Input as today (`calendar.js:113-124`); `leave` may carry fromTime and toTime ('HH:mm' or
+ * null).
+ * @param {{ date: string, person: object, settings: object, holiday?: object | null,
+ *   leave?: { id: number, part: string, fromTime?: string | null, toTime?: string | null,
+ *   paid?: boolean, leaveType?: string } | null, wfhApproved?: boolean,
+ *   leaveDetail?: boolean }} input
+ * @returns {PersonDay} adds leaveMinutes: number; leave: { id, part, fromTime, toTime, paid?,
+ *   leaveType? } | null
+ */
+export function personDay({
+  date,
+  person,
+  settings,
+  holiday = null,
+  leave = null,
+  wfhApproved = false,
+  leaveDetail = false,
+}) {}
+
+// calendarHours.js
+/**
+ * The hours parts of a PersonDay (H16 to H19, through `leaveWindow`). For full days and halves it
+ * returns today's values (`calendar.js:141-151`) and their leaveMinutes.
+ * @param {{ leave: { part: string, fromTime: string | null, toTime: string | null } | null,
+ *   shift: { start: string, end: string }, split: string, grace: number, expected: number,
+ *   lateAfterShift: string | null }} input grace = lateAfter − officeStart in minutes;
+ *   lateAfterShift = `lateMarkFor`'s answer for a normal day
+ * @returns {{ leaveMinutes: number, expectedStart: string | null, expectedEnd: string | null,
+ *   dayEnd: string, lateMark: string | null }}
+ */
+export function hoursDay(input) {}
+
+/**
+ * `dayCounts`' amounts for one day (H27, H33): a full leave day not overruled by a check-in is
+ * { days: 1, minutes: 0 }; a half { 0, its minutes }; hours { 0, day.leaveMinutes }; else
+ * NO_LEAVE. Paid or unpaid by `day.leave.paid` (no detail: paid).
+ * @param {{ day: PersonDay, leave: number }} input leave = the day's counted leave fraction
+ * @returns {{ leaveAmount: object, leavePaidAmount: object, leaveUnpaidAmount: object }}
+ */
+export function leaveAmountOf(input) {}
+```
+
+**`src/modules/attendance/marks.js` (LJ, changed):** `dayMarks({ row, day, worked, settings })`
+takes `day.leaveMinutes` off both times on an hours day (H18); halves unchanged.
+
+**`src/modules/attendance/leaveRules.js` (LJ, changed):**
+
+```js
+/**
+ * Part and days (CONTRACT 25, 32 H1): halves and hours are one day. Throws VALIDATION_FAILED
+ * (`fieldError`) as now (`leaveRules.js:32-47`): the part message becomes "Pick full day, first
+ * half, second half or hours."; hours on two days give H1's message on `part`. Callers
+ * (`leave.js:138, 170`, `leaveAskDecisions.js:130`, `leavePreview.js:77`) then run `checkHours`
+ * with the shift, through `leaveHoursWrite.js`.
+ * @returns {{ fromDate: string, toDate: string, part: string, fromTime: string | null,
+ *   toTime: string | null }} toDate filled; times null unless hours
+ */
+export function checkLeaveDays({ fromDate, toDate, part, fromTime, toTime }) {}
+
+/**
+ * The working days of an entry inside a range, and its amount there (H33): each working day of a
+ * full entry adds a day; a half or hours adds that day's `leaveMinutes` (`personDay` with the
+ * entry as its leave, so clipped as H11). Check-ins aren't read here (`leaveList.js` counts them
+ * on `dates`, as now). `days` (`leaveRules.js:136`) is dropped: its one caller,
+ * `leaveList.js:104-105`, uses `amount`.
+ * @param {{ entry: { fromDate: string, toDate: string, part: string, fromTime?: string | null,
+ *   toTime?: string | null }, person: object, settings: object, holidays: Map, from?: string,
+ *   to?: string }} input as today (`leaveRules.js:117-125`)
+ * @returns {{ dates: string[], amount: { days: number, minutes: number } }}
+ */
+export function leaveDaysIn({ entry, person, settings, holidays, from, to }) {}
+
+/**
+ * "Wed, 23 Dec, 9:30 AM to 11:30 AM" (H38; halves and full days unchanged). `plain` puts a space
+ * before AM and PM, for audit reasons (H41).
+ * @param {{ fromDate: string, toDate: string, part?: string, fromTime?: string | null,
+ *   toTime?: string | null }} days
+ * @param {string | null} [today] the company's date (the CONTRACT 30 year rule)
+ * @returns {string}
+ */
+export function leaveDaysText(
+  { fromDate, toDate, part, fromTime, toTime },
+  today = null,
+  { plain = false } = {},
+) {}
+
+/** What the audit keeps: adds fromTime and toTime (null unless hours). */
+export function leaveSnapshot(entry) {}
+```
+
+**`src/modules/attendance/rules.js` (LS, new function):**
+
+```js
+/**
+ * Present, break, worked and leave minutes of one row (H20). Leave hours inside the present
+ * window are neither present nor worked; breaks keep their own minutes. `allowanceBreakMinutes`
+ * is the break minutes outside the day's leave window (`leaveWindow`), the ones that use the
+ * break allowance (`breakTotalsIn`, `overAllowance`, the break fixes, HR's "over" list). Only an
+ * hours leave changes the numbers; full days and halves keep today's (H37). Pure.
+ * @param {{ row: object | null, breaks: object[], day: PersonDay, at: Date, tz: string }} input
+ *   breaks as `breakMinutesWithin` takes them; at = now, for an open row or break
+ * @returns {{ presentMinutes: number, breakMinutes: number, workedMinutes: number,
+ *   leaveMinutes: number, allowanceBreakMinutes: number }} all 0 without a row; without leave
+ *   they equal today's `presentMinutes`, `breakMinutesWithin` and `workedMinutes`
+ */
+export function dayTime(input) {}
+```
+
+`presentMinutes`, `breakMinutesWithin` and `workedMinutes` stay as they are (the AI calls them).
+
+**`src/modules/attendance/migration023.js` (new, LS):**
+
+```js
+/** True for errno 1054 naming from_time or to_time: 023 hasn't run. */
+export function isMissing023(error) {}
+
+/**
+ * A read that names the time columns: run(true); before 023, a warning once per process and
+ * run(false) (no hours rows can exist then). Call it inside guard018's read, so 018's 1054 rule
+ * never sees 023's error first.
+ * @template T @param {(withTimes: boolean) => Promise<T>} run @returns {Promise<T>}
+ */
+export async function read023(run) {}
+
+/**
+ * A write (H9): run(true) writes both time columns, null unless hours. Before 023 (1054 on a time
+ * column): an hours write throws UPDATE_NEEDED (503); any other write warns once and runs
+ * run(false), without the columns. MySQL keeps the transaction after a failed statement.
+ * @param {(withTimes: boolean) => Promise<T>} run @param {{ hours: boolean }} options
+ */
+export async function write023(run, { hours }) {}
+
+/**
+ * ['<alias>.from_time as fromTime', '<alias>.to_time as toTime']; with a prefix,
+ * `timeColumns('e', 'entry')` gives entryFromTime and entryToTime (`requestRows`).
+ */
+export function timeColumns(alias, prefix = '') {}
+
+export function resetMigration023WarningForTests() {}
+```
+
+**Other LS changes** (each named with its rule):
+
+- Reads with times through `read023` and `partOfRow` (H10), inside `guard018Read` where they are
+  today: `calendarRepo.js` (`listLeave({ from, to, userIds, withMarkedBy = false, withTimes =
+false }, trx = db)`, `:31`: `withTimes` adds `timeColumns('l')`; its callers
+  `calendarReads.js:81` and `leaveReads.js:42, 81, 113` pass `withTimes` from `read023` and map
+  with `partOfRow`; an empty `userIds` still answers `[]`, `calendarRepo.js:32-45`),
+  `calendarWriteRepo.js` (`LEAVE_COLUMNS` and its selects `:70, :86, :125`), `leaveList.js`,
+  `monthRepo.js` (`listLeaveEntries`, `:127`), `leaveAskRepo.js` (`COLUMNS` `:8-22`;
+  `requestRows` adds `timeColumns('e', 'entry')` next to `'e.part as entryPart'`; `listWaitingOn`
+  adds `r.fromDate`, `r.toDate` and the times; `lockCovered` as H14), `leaveAskReads.js`
+  (`listWaitingLeave` adds `fromTime` and `toTime`; `waitingAskUserIds(date, { at } = {})` as
+  H24, where `at` is minutes after the company's midnight; without `at` hours requests never
+  count, so other callers keep today's answer).
+- **`leaveHoursWrite.js`** (new, LS, pure). Used by `leave.js`, `leaveAsks.js`,
+  `leaveAskDecisions.js`, `leavePreview.js` and `leaveAskReads.js` (`previewMyLeave`):
+
+```js
+/**
+ * The shift leave hours are checked against (H3): the person's own (`shiftOf`), else office
+ * hours; the split (`halfDayAt`); `whose` from `whoseHours` (`self` for Ask). Shifts aren't dated,
+ * so a write uses the shift as it is now (H11 clips later reads).
+ * @param {{ person: { name: string, shiftStart?: string | null, shiftEnd?: string | null },
+ *   settings: object, self: boolean }} input
+ * @returns {{ shiftStart: string, shiftEnd: string, split: string, own: boolean,
+ *   whose: string }} own = the person has their own shift (`Boolean(person.shiftStart)`)
+ */
+export function shiftFor(input) {}
+
+/**
+ * H1 to H7 after the days check (`checkLeaveDays`, or `checkAskDays` for Ask; both pass the times
+ * on). For hours it runs `checkHours({ ...days, ...shift })` and throws `fieldError(field,
+ * message)` on its failure; other parts get null times (H8).
+ * @param {{ fromDate: string, toDate: string, part: string, fromTime: string | null,
+ *   toTime: string | null }} days
+ * @param {ReturnType<typeof shiftFor>} shift
+ * @returns {{ fromDate: string, toDate: string, part: 'full' | 'first_half' | 'second_half' |
+ *   'hours', fromTime: string | null, toTime: string | null, folded: boolean }}
+ * @throws VALIDATION_FAILED on part, fromTime or toTime
+ */
+export function checkLeaveHours(days, shift) {}
+
+/**
+ * The part and both times to write (H9): `storedPart({ ...leave, split: shift.split })`.
+ * @param {{ part: string, fromTime: string | null, toTime: string | null }} leave checked
+ * @param {{ split: string }} shift
+ * @returns {{ part: 'full' | 'first_half' | 'second_half', fromTime: string | null,
+ *   toTime: string | null }}
+ */
+export function storedRow(leave, shift) {}
+```
+
+- Writes through `storedRow` and `write023`; every insert and update writes both time columns once
+  023 has run (H9): `calendarWriteRepo.js`, `leaveAskRepo.js`.
+- `leave.js`: create and change call `checkLeaveHours` (H1 to H7); a change merges the body with
+  the stored entry first, then checks (H6); `sameDays` (`:183`) compares the times; audit reasons
+  pass `plain: true` (H41); Mark leave passes the times and the shift to `closeCoveredWaiting`
+  (H14).
+- `leavePreview.js` `previewDays({ person, fromDate, toDate, part, fromTime, toTime, excludeId,
+self = false })` and `previewLeave` take `fromTime` and `toTime`; every answer gains `shift`
+  (`{ start, end, own }` from `shiftFor`) and `hours` (API): with both times, `checkLeaveHours`,
+  then `personDay` of the first day with the checked hours as its leave gives `minutes`
+  (`leaveMinutes`), `lateMark` (when F = S) and `dayEnd` (when T = E). `workingDays` (`:49`) stays
+  `working × (full ? 1 : 0.5)` for full and halves; for unfolded hours it is `working` (1, or 0
+  on a holiday or day off, H15); a fold counts as its saved part (0.5 or 1). `leaveAskReads.js`
+  `previewMyLeave({ user, fromDate, toDate, part, fromTime, toTime })` (`:57`) passes the times
+  through `checkAskDays` and `previewDays` (`self: true`) and returns `shift` and `hours` too.
+- `leaveAsks.js` (ask; Sick today's checked-in line, H32), `leaveAskDecisions.js` (approve, H29;
+  it closes no other request, H14), `leaveAskClose.js` (`closeCoveredWaiting`, H14; still called
+  only by `createLeave`), `leaveAskRules.js` (`checkAskDays` `:42-61` as `checkLeaveDays`;
+  `approvedNotice` `:138-149`, H29; `askSnapshot` gains the times; `offThisMorning` unchanged).
+  `leaveSnapshot` (LJ) gains the times too.
+- `leaveList.js`: entries gain `amount` and `entryAmount` in place of `workingDays` and
+  `entryWorkingDays`; the summary gains `amount` in place of `workingDays`. `listLeavePeople`
+  doesn't change (the shift comes with each preview answer, H42).
+- `checkinReminders.js` `isDue(day, minutes, after)` (`:29`, H23) and
+  `waitingAskUserIds(date, { at: minutes })` (`:64`, H24; `minutes` is `duePeople`'s own, `:50`);
+  `remindRules.js` `checkInSkip` (`:34-42`, H23): before its `on_leave` line (`:36`), an hours
+  leave of today with F ≤ now < T answers "{name} is on leave until {to}." (`clockText`), so an
+  `on_leave` person with hours never reads "… is on leave today.".
+- `breaks.js` (`breakTotalsIn` `:155-174` counts break minutes outside the leave window, H20),
+  `breakFixes.js` (`:80-82`), `day.js` (`overAllowance` `:44`; Today), `service.js` (Today; back
+  to 300 lines or fewer), `checkout.js` (`:52-54`).
+- **`monthLeave.js`** (new, LS, pure): leave amounts per person and in total (H33 to H36), used by
+  `month.js` (totals `leave` and `unpaidLeave` amounts in place of `leaveDays` and
+  `unpaidLeaveDays`, `:249-250`; `MATCHES.leave` `:226` becomes `!isNoLeave(person.leave.total)`),
+  `monthRules.js` `summarizePerson` (`leave` `:219-224` from `personLeave`) and `monthExport.js`
+  (H36's columns). `monthRules.js` also changes `toneOfDay` (H27) and the MonthDay `leave`
+  (`:120-127`) gains `fromTime` and `toTime`. `dayExport.js`, `personMonth.js`,
+  `personChanges.js` (`:164-185`: details "Casual, paid, 9:30 AM to 11:30 AM").
+
+```js
+/**
+ * A person's leave of the period (H33): paid and unpaid from the days up to `through`
+ * (`counts.leavePaidAmount`, `counts.leaveUnpaidAmount`), total = their sum, planned = the leave
+ * of their own working days after `through` (`leaveAmountOf({ day, leave: leaveFraction(day) })`
+ * of each, so a check-in never overrules it). Replaces `summarizePerson`'s numbers (`monthRules.js:219-224`).
+ * @param {{ soFar: Array<MonthDay & { counts: object }>, later: Array<MonthDay> }} input
+ * @returns {{ paid: Amount, unpaid: Amount, total: Amount, planned: Amount }}
+ *   Amount = { days: number, minutes: number }
+ */
+export function personLeave({ soFar, later }) {}
+
+/**
+ * The company's leave of the period: `leave` = every person's total, `unpaidLeave` = every
+ * person's unpaid (`monthTotals`, `month.js:249-250`).
+ * @param {MonthPerson[]} people @returns {{ leave: Amount, unpaidLeave: Amount }}
+ */
+export function companyLeave(people) {}
+
+/**
+ * The People sheet's leave cells (H36): the three "(whole days)" columns take `amount.days`; the
+ * three "(hours)" columns take `amountHours(amount.minutes)`.
+ * @param {{ paid: Amount, unpaid: Amount, planned: Amount }} leave
+ * @returns {{ paidDays: number, unpaidDays: number, plannedDays: number, paidHours: number,
+ *   unpaidHours: number, plannedHours: number }}
+ */
+export function leaveCells(leave) {}
+```
+
+- `hrSummaryData.js` (the "over" list through `breakTotalsIn`, H20) and `hrSummaryText.js` (H39).
+- `src/modules/timers/away.js` and `awayRules.js` (H26).
+- `src/modules/dashboard/teamBoard.js` (`offTagOf` `:28-36` gives "On leave until {to}" for an
+  hours leave, H21; the new `leaveTag({ day, at, tz })` returns `{ label: 'On leave until 4:00
+PM', tone: 'teal' }` while `at` (`ctx.now`, a dayjs) is inside today's leave hours of `day`, else
+  null; `boardRow` (`:62`) adds `leaveTag` from `ctx.now` and `ctx.tz` for rows outside the off
+  group, H44; still pure),
+  `history.js` (`presentMinutesOf` uses `dayTime`; the Where note `:139-147` gives the times for
+  hours), `overview.js` (`hoursKpi`, `:50`: an hours day expects the office day less its leave
+  minutes).
+- `src/modules/reports/logExport.js` (`:18-30`) and `monthLog.js` (`:96`, times passed on;
+  `:106-108` uses `dayTime`; `countDays` `:132-144` adds the leave amount for My log).
+- `src/app/(app)/report/page.js` `workedFor` uses `dayTime` (H20).
+- `src/modules/attendance/index.js` (the facade other modules and pages import): adds `dayTime`,
+  `shiftOf` and, from `leaveHours.js`, `hoursText`, `clockText`, `formatAmount`, `isNoLeave` and
+  `addAmounts`, next to `halfDayAt` (`:48`). Pages and client files import `leaveHours.js`
+  directly (it is client-safe).
+
+**Client (LC).** `leaveForm.js` (276 lines) gains only calls; the hours model goes into a new pure
+file both dialogs share, and From, To and their help into one component:
+
+```js
+// src/app/(app)/attendance/leaveHoursForm.js (new, LC, pure)
+/**
+ * The form after a part, From or To change (H2, F1 steps 2, 3 and 7). Picking Hours sets From to
+ * the shift start and To to two hours later, or the shift end when sooner (kept times stay); a new
+ * From moves To (`movedTo`); a new To never moves From. `keepPart` (`leaveForm.js:116`) sets
+ * Hours back to Full day when the days differ, as the halves, and keeps the times.
+ * @param {object} form the dialog form, which gains fromTime and toTime ('HH:mm' or '')
+ * @param {{ field: 'part' | 'fromTime' | 'toTime', value: string }} change
+ * @param {{ start: string, end: string } | null} shift the preview's `shift`
+ * @returns {object} the next form
+ */
+export function withHoursChange(form, change, shift) {}
+
+/**
+ * The From and To row (H2, H42): shown while Hours is picked; disabled until the shift is known;
+ * the options (`fromSteps`, `toSteps`, labels as `clockText`); the help (`hoursHelp`, hidden while
+ * an error shows); and `checkHours`' first error per field, else the server's (`invalid`).
+ * @param {{ form: object, shift: { start: string, end: string, own: boolean } | null,
+ *   split: string | null, self: boolean, name?: string,
+ *   invalid?: Record<string, string> | null }} input self = Ask for leave; name = the person
+ * @returns {{ show: boolean, disabled: boolean, fromOptions: Array<{ value: string,
+ *   label: string }>, toOptions: Array<{ value: string, label: string }>, help: string | null,
+ *   errors: { fromTime?: string, toTime?: string }, ok: boolean }} ok = no time error
+ */
+export function hoursFieldsOf(input) {}
+
+/**
+ * The preview query's hours fields (H42): `fromTime` and `toTime` only when the part is Hours, the
+ * shift is known and `ok`; else none, so the query asks `part=hours` alone.
+ * @param {object} form @param {{ ok: boolean, shiftKnown: boolean }} state
+ * @returns {Record<string, string>} added to the URLSearchParams of `previewQuery`/`askPreviewQuery`
+ */
+export function hoursQuery(form, state) {}
+
+/**
+ * The preview's hours lines (Words, Preview box), for a preview answer with `hours`: the main line,
+ * then the late, day-end or middle note, or a fold's main line and note; [] while a time error
+ * shows. `previewLines` (`leaveForm.js:220`) and `selfPreviewLines` (`leaveAskForm.js`) put them
+ * where the main line goes now.
+ * @param {{ preview: object, ok: boolean }} input
+ * @returns {Array<{ text: string, tone: 'main' | 'note' }>}
+ */
+export function hoursPreviewLines(input) {}
+```
+
+- **`LeaveTimes.jsx`** (new, LC, `src/app/(app)/attendance/`, with `LeaveTimes.module.css`):
+  `<LeaveTimes fields={hoursFieldsOf(…)} form={form} onChange={(change) => …} idPrefix="…" />`
+  renders the `.pair` row of two `Field` + `Select` (From, To) and the `.timesHelp` line (Look,
+  Accessibility). `LeaveFields.jsx` and `LeaveAskFields.jsx` render it under the part help.
+- `useLeavePreview.js` keeps `shifts` per user next to `splits` (`:31`) and returns `shift`.
+- `leaveForm.js` and `leaveAskForm.js`: `LEAVE_FIELDS`, `ASK_FIELDS` gain `fromTime`, `toTime`;
+  `partItems(form, { shiftKnown })` also disables Hours until the shift is known; `partHelp`
+  says "Half days and hours are for one day." and none while Hours is picked; `leaveBody`,
+  `approveBody`, `askBody` send the times for Hours only; `initialLeaveForm` (`:70`) reads the
+  entry's or request's times; the checked-in lines change as Words.
+- `today/leaveAskOptions.js` `askedTodayText(part, split, hours = null)` (`:73`): with `hours` (`{
+fromTime, toTime, startsShift }`) the two Under Check in lines of Words. `today/todayLeave.js`
+  `LeaveAsk` gains `askedHours` (that object for a waiting hours request of today, else null;
+  `startsShift` = `fromTime === day.shiftStart`), and `SickToday.jsx` passes it on.
+- `today/todayDay.js` `dayNotice(day, upcoming)` returns `{ text, more, note }` (`note` = the
+  H43 line, else null); `TodayDayNotice.jsx` renders `note` with the `.more` style, after `more`.
+
+### API
+
+Every changed body and query adds two optional fields, parsed in `calendarSchemas.js` and
+`leaveAskSchemas.js`:
+
+```js
+const clock = z
+  .string()
+  .regex(/^([01]\d|2[0-3]):[0-5]\d$/, { error: 'Pick a time on the hour or half hour.' });
+const part = z.enum(LEAVE_PARTS, { error: 'Pick full day, first half, second half or hours.' });
+// calendarSchemas.js: a plain shape, so .omit() and .extend() keep working. zod 4 throws on
+// .omit() or .partial() of a refined object (tools/review/zodOmit.mjs).
+export const leaveCreateShape = z.object({
+  /* today's fields */ fromTime: clock.nullish(),
+  toTime: clock.nullish(),
+});
+/** H6: part 'hours' needs both times ('Pick when the leave starts.' on fromTime, '… ends.' on toTime). */
+export function hoursRefine(value, ctx) {}
+export const leaveCreateSchema = leaveCreateShape.superRefine(hoursRefine);
+// leaveUpdateSchema stays a plain partial shape with the two fields; the service runs H6 after
+// merging the body with the stored entry. The two preview schemas take the fields, no refine.
+// leaveAskSchemas.js:48:
+export const leaveAskApproveSchema = leaveCreateShape
+  .omit({ userId: true })
+  .superRefine(hoursRefine);
+// The ask body gets the same two fields and .superRefine(hoursRefine).
+```
+
+H1 to H7 need the person's shift, so the services run `checkLeaveHours` and answer
+VALIDATION_FAILED with `fields: { part | fromTime | toTime: message }`. A unit test imports both
+schema files (a throw at import fails it) and parses an hours body without times.
+
+| Route                                                                           | Change                                                                                                                                                                                      |
+| ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /api/leave`, `PATCH /api/leave/[id]`                                      | body gains `fromTime`, `toTime`; answer's entry gains them, `part` may be `'hours'`                                                                                                         |
+| `GET /api/leave/preview`                                                        | query gains `fromTime`, `toTime`; answer gains `shift` and `hours` (below)                                                                                                                  |
+| `GET /api/leave`                                                                | entries gain `fromTime`, `toTime`, and `amount`, `entryAmount` (`{ days, minutes }`) in place of `workingDays`, `entryWorkingDays`; the summary's `amount` replaces its `workingDays` (H35) |
+| `POST /api/leave-requests`                                                      | body gains `fromTime`, `toTime`                                                                                                                                                             |
+| `GET /api/leave-requests/preview`                                               | query gains `fromTime`, `toTime`; answer gains `shift` and `hours`                                                                                                                          |
+| `GET /api/leave-requests/mine`, `GET /api/leave-requests`                       | requests (and their approved entries) gain `fromTime`, `toTime`                                                                                                                             |
+| `POST /api/leave-requests/[id]/approve`                                         | body as `POST /api/leave`                                                                                                                                                                   |
+| `GET /api/attendance/month`                                                     | totals `leave`, `unpaidLeave` and each person's `leave.{paid, unpaid, total, planned}` are amounts `{ days, minutes }`                                                                      |
+| `POST /api/leave-requests/sick-today`, decline, cancel, `GET /api/leave/people` | unchanged                                                                                                                                                                                   |
+
+Every preview answer (both routes, every part) gains `shift` for its person on its first day,
+the one source of the shift for the dialogs (H42); the `hours` part is null unless `part=hours`
+with both times and H1 to H5 pass (CONTRACT 30 L10 gains both):
+
+```js
+shift: { start: 'HH:mm', end: 'HH:mm', own: boolean },
+hours: {
+  fromTime: 'HH:mm', toTime: 'HH:mm', minutes: number,
+  folded: null | 'first_half' | 'second_half' | 'full',
+  lateMark: 'HH:mm' | null, // T + grace when the hours start the shift (H17)
+  dayEnd: 'HH:mm' | null,   // F when the hours end the shift (H19)
+} | null
+```
+
+`folded` is `checkHours`' part when it folded (H7), else null; a fold keeps the asked times and
+`minutes` in `hours`, with `lateMark` and `dayEnd` null (the half's or full day's lines show).
+`workingDays` keeps its CONTRACT 30 meaning; for unfolded hours it is 1, or 0 when the day isn't
+a working day (H15), and a fold counts as its saved part (Modules, `leavePreview.js`).
+
+`part=hours` without both times answers `hours: null` and no error (H6). A preview that fails H1
+to H5 answers VALIDATION_FAILED with the field, which the dialogs show under that field
+(CONTRACT 30 L10, as now); it carries no `shift`, so the dialog keeps the last one. Before 023, a save with `part: 'hours'` answers 503
+UPDATE_NEEDED "This needs the latest database update. Ask an Admin."; the preview still answers.
+
+### Data
+
+**`db/migrations/023_leave_hours.js`** (new, LS). Raw single-statement DDL per table, as 018 to
+022, `config = { transaction: false }`, on one pinned connection with
+`SET SESSION lock_wait_timeout = 30` (020's `onPinnedConnection`, copied), each statement run
+unless already there (`runUnlessThere`, ALREADY_THERE = 1060, checked again after the error):
+
+```sql
+ALTER TABLE `leave_entries`
+  ADD COLUMN `from_time` TIME NULL,
+  ADD COLUMN `to_time` TIME NULL
+```
+
+```sql
+ALTER TABLE `leave_requests`
+  ADD COLUMN `from_time` TIME NULL,
+  ADD COLUMN `to_time` TIME NULL
+```
+
+- `up`: `leave_entries` first, then `leave_requests`. A table that isn't there is skipped with a
+  log line; a table where `hasColumn(table, 'from_time')` is skipped (one ALTER adds both
+  columns, so a table has both or neither). `hasTable` runs first, because Knex's `hasColumn`
+  runs SHOW COLUMNS, which fails with 1146 on a missing table. An "Aborted" run between the two
+  runs again and adds the missing one.
+- No ENUM change, no default, no index, no CHECK, no generated column, no `ALGORITHM` clause.
+  Columns go at the end, so MySQL 8.4 and MariaDB 10.4 add them in place without copying the
+  table; the 30 s lock wait bounds a busy moment.
+- Safe while the old server runs: 1.14 names its columns on insert, so the new columns stay NULL;
+  its reads ignore them; and an hours row already reads as its carrier half (H9).
+- `down`: `leave_requests` first, then `leave_entries`, on the same pinned connection. For each
+  table that is there (`hasTable`), the columns of the two that are there (`hasColumn`, each)
+  are dropped in one statement, as 021's down (`021_task_work_status.js:117-133`):
+  ``ALTER TABLE `<table>` DROP COLUMN `from_time`, DROP COLUMN `to_time` `` (or the one left). No
+  column there, no statement; so a down stopped part way runs again, and it is a no-op on a table
+  that is gone. A 1091 (the stopped run's DROP finished first) is checked again with `hasColumn`
+  and taken as done, as `runUnlessThere` takes 1060 on the way up. The times are lost; every row stays as its carrier half, which is what 1.14
+  reads. Roll 023 down before 022 and 018: 022's down drops `leave_requests` and 018's
+  `leave_entries`, and a 023 still recorded as run would never add its columns to the tables they
+  create again. `.github/workflows/migration-check.yml` does so (Deploy notes), and so does every
+  test that rolls back past 023, through a new `rollBackTo(db, name)` in `tests/helpers/migrations.js`
+  (LS; `await rollBackTo(db, name)` runs `db.migrate.down()` one at a time while `name` is in
+  `db.migrate.list()`'s completed list, so 023 goes first and nothing before `name` moves): the
+  bare `migrate.down()` of `attendancePage.leaveAsks.test.js:113` and `todayLeaveAsk.test.js:134`
+  (it would roll back 023, the last, instead of 022), and the named 022 downs of
+  `attendanceLeaveAskDecide.test.js:372`, `dashboardNavBadges.test.js:241`,
+  `attendanceLeaveAskGuard.test.js:83`, `migration018.test.js:55` (`rollBack022`),
+  `migration018Rerun.test.js:98` and `migration022.test.js:46` (its `down`, used at `:91, :179,
+:226, :263`) all become `rollBackTo(db, '022_leave_requests.js')`. The named 018 downs after
+  them (`migration018.test.js:167, :551`, `migration018Rerun.test.js:99`,
+  `migration022.test.js:227`) stay as they are: 023 and 022 are down by then. Named downs of 019
+  to 021 don't touch the leave tables and stay. `migration022Kit.js` `expectSchema` allows 023's
+  two columns.
+- Names are under 64 characters. TIME comes back as `'09:30:00'`; `partOfRow` cuts it to
+  `'09:30'`.
+
+### Between versions
+
+| Code and database                                  | What happens                                                                                                                                                                                                                                   |
+| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1.15 code, 023 not run yet (deploy before migrate) | Reads fall back without times (`read023`, one warning). No hours rows exist. Full days and halves save without the time columns (`write023`). Hours shows in the dialogs and the preview answers; a save with hours answers 503 UPDATE_NEEDED. |
+| 1.14 code, 023 run (the minute before Restart)     | An hours leave reads as its carrier half: half-day rules, "On leave, first half". The times are ignored.                                                                                                                                       |
+| 1.15 code, 023 run                                 | Everything in this section. Every write sets both time columns, so changing hours to a half or a full day clears them.                                                                                                                         |
+| Back to 1.14, database kept (README)               | As the second row. A change HR makes in 1.14 to an hours leave's part can leave old times on a one-day half; README asks HR to remove and mark it again instead (Risks).                                                                       |
+| 023 rolled down                                    | The times are gone; every hours leave is its carrier half.                                                                                                                                                                                     |
+
+### Look
+
+Measured against the 1.15 screens in `now/`; nothing new in tokens.
+
+- **Part of the day:** the existing `Segmented` with four items and a new class `.parts` in
+  `LeaveDialog.module.css` / `LeaveAskDialog.module.css` (the `.full` rules: flex, each item
+  `flex: 1 1 0`). In the 520 px dialog each item is 115 px; track 40 px, items 34 px, 13 px text,
+  the selected item `--surface`, 600. At 520 px and below `.parts` is a 2 × 2 grid
+  (`grid-template-columns: 1fr 1fr; gap: 2px; height: auto`), items 44 px (the existing 640 px
+  rule), track 96 px.
+- **From and To:** right under the part help, a `.pair` row in `LeaveTimes.module.css` (shared
+  by both dialogs; the rules of `LeaveDialog.module.css` `.row.pair`, `:120`: two columns, 12 px
+  gap; 10 px and still two columns at 640 px and below), each a `Field` with a `Select` (44 px, radius 10,
+  15 px; 16 px on phones), labels 13/18 600 `--ink-2`. The help sits under the row, not under a
+  field: `.timesHelp` 12/16 `--muted`, 5 px above. An error shows under its own field
+  (`Field` error, 13/18 500 `--red-text`; the Select gets `aria-invalid` and a `--red` border).
+  While From or To shows an error the help under the row is hidden (the error names the range),
+  the preview shows no lines (its `role="status"` box stays, unstyled), and the main button is
+  disabled (`.button:disabled`, opacity 0.5) (`shots/08`). Before the person's shift is known,
+  Hours (`.disabled` of `Segmented`) and the two selects (`.control:disabled`) look disabled.
+  The row appears at once when Hours is picked (no motion) and goes when another part is picked.
+- **Order in the dialog:** dates, Part of the day and its help, From and To and their help, then
+  as now (Type, Pay, Note or Reason, the preview).
+- **Preview:** the existing box; the hours main line in `.previewMain` 14/20 600, notes `.note`
+  13/18 muted, the checked-in line `.warn`.
+- **Approve leave** grows past the 852 px of a 900 px window; the body scrolls as Dialog does
+  (`max-height: calc(100vh - 48px)`).
+- **Request tiles and handled rows:** the days text in the tile's days style; it wraps between
+  words, never inside a time (H41).
+- **Day row:** the line under the place (12/16 `--muted`) wraps to three lines in the 96 px
+  column: "On leave," / "9:30 AM to" / "11:30 AM" (`shots/06`). Under the "On leave" pill the
+  line is the times alone, two lines.
+- **Today's day notice:** the third line for hours in the middle (H43) is the second line's style
+  (13/18 `--muted`), so the card is 18 px taller (`shots/05`, bottom).
+- **Team board tag (H44):** the existing teal offTag style, under the check-in time where "On
+  break" stacks, or in place of the dash.
+- **Month KPI:** the Kpi value (32/36 700 heading font) "2 days, 3h" is 157 px of the 171 px
+  value row at 1440 and fits one line; its sub wraps under it, as `valueRow` allows. The mock's
+  "1 day, 15h 30m" (94 + 137 px) doesn't fit, so it breaks after the comma: "1 day," / "15h 30m",
+  then the sub. The cards stretch to the tallest, as the grid does now: 171 px instead of 115 px
+  at 1440 (`shots/07`). At 1279 px and below the KPIs are 3 or 2 to a row and wider.
+- **The comma of an amount:** numbers in the heading font use tabular figures
+  (`Kpi.module.css:49`, `month/page.module.css:138`, the person page's `.statValue`), and there
+  the comma takes a digit's width: "2 days , 3h". `AmountValue` (new,
+  `src/app/(app)/attendance/AmountValue.jsx`, LC) renders an amount with its ", " in a span set
+  `font-variant-numeric: normal` (`AmountValue.module.css`). Each part ("1 day," and "15h 30m")
+  is `white-space: nowrap`, so a long amount breaks only after ", ", never inside "15h 30m". The
+  person page's `.statValue` drops its `nowrap` for an AmountValue (26 px; "12 days, 4h 30m" takes
+  two lines there instead of overflowing). The month page passes
+  `value={<AmountValue text={kpi.value} />}` to `Kpi` (Kpi takes a node; `Kpi.jsx` unchanged);
+  `MonthTable.jsx` and the person page's stat use it too. Text stays "2 days, 3h" for readers.
+- **Month table:** the Leave cell's number style for the amount; the paid line 12/16 `--muted`.
+- **Dark:** tokens only; the mock's `dark` screen.
+
+### Accessibility
+
+- Part of the day stays a labelled group of four toggle buttons (`aria-pressed`); a disabled
+  Hours is `disabled`, as the halves are (`Segmented.jsx:63`); on two days the help says why.
+- From and To are native selects with visible labels. While the help shows, both point at it
+  with `aria-describedby`. While a field shows an error, that field points at its error only
+  (with `aria-invalid`) and the other drops the help id, since the help is hidden: no id dangles.
+- The preview box stays in the page with no lines while a time error shows, so the answer after
+  the fix is read out. A disabled main button is a native disabled button; the error says why.
+- A re-render keeps focus on the control that had it (From after a From change).
+- Picking Hours keeps focus on Hours; Tab reaches From, then To. Picking another part removes the
+  row; focus stays on the part.
+- The preview stays `role="status"`, so a fold ("That's the first half, so it's saved as First
+  half.") is read out.
+- Times read as "9:30 AM"; the no-break space doesn't change speech.
+- Phones: every item and field 44 px; the 2 × 2 part grid keeps "Second half" whole.
+- Contrast: existing text and token pairs only.
+
+### Files and owners
+
+LJ starts. LS and LC start when LJ's model files pass their tests. A file listed for one builder is
+edited only by that builder; no file is in two rows, and none is in a CONTRACT 31 row (O, UP, WN;
+checked against `CONTRACT.md` from `:17322`). `leaveCodeSize.test.js` (LJ) lists LS's and LC's
+new and grown files too, by name (Modules).
+
+| Owner | Builder | Files                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ----- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| LJ    | LJ      | new: `src/modules/attendance/leaveHours.js`, `src/modules/attendance/calendarHours.js`, `tests/unit/leaveHours.test.js`, `tests/unit/calendarHours.test.js`, `tests/unit/marksHours.test.js`, `tests/e2e/leave-hours.spec.js` (last); edits: `src/modules/attendance/calendar.js`, `marks.js`, `leaveRules.js`, `tests/unit/leaveCodeSize.test.js`; the existing unit tests of those three files                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| LS    | LS      | new: `db/migrations/023_leave_hours.js`, `src/modules/attendance/migration023.js`, `src/modules/attendance/leaveHoursWrite.js`, `src/modules/attendance/monthLeave.js`, `tests/helpers/migrations.js`, `tests/services/migration023.test.js`, `tests/unit/migration023Guard.test.js`, `tests/unit/leaveHoursSchemas.test.js`, `tests/services/leaveHours.test.js`, `tests/unit/leaveHoursReads.test.js`, `tests/unit/leaveHoursWrite.test.js`, `tests/unit/teamBoardHours.test.js`; edits: `src/modules/attendance/` (`rules.js`, `day.js`, `service.js`, `checkout.js`, `breaks.js`, `breakFixes.js`, `calendarRepo.js`, `calendarReads.js`, `calendarWriteRepo.js`, `calendarSchemas.js`, `leave.js`, `leaveReads.js`, `leaveList.js`, `leavePreview.js`, `leaveAsks.js`, `leaveAskRepo.js`, `leaveAskReads.js`, `leaveAskRules.js`, `leaveAskDecisions.js`, `leaveAskClose.js`, `leaveAskSchemas.js`, `checkinReminders.js`, `remindRules.js`, `monthRules.js`, `month.js`, `monthRepo.js`, `monthExport.js`, `dayExport.js`, `personMonth.js`, `personChanges.js`, `hrSummaryData.js`, `hrSummaryText.js`, `index.js`), `src/modules/timers/away.js`, `src/modules/timers/awayRules.js`, `src/modules/dashboard/teamBoard.js`, `history.js`, `overview.js`, `src/modules/reports/logExport.js`, `monthLog.js`, `src/app/(app)/report/page.js`, `db/demo/hrTools.js`, `db/demo/leaveRequests.js`, `db/demo/rows.js`, `.github/workflows/migration-check.yml`, `tests/services/migration018.test.js`, `tests/services/migration018Rerun.test.js`, `tests/services/migration022.test.js`, `tests/services/migration022Kit.js`, `tests/services/attendanceLeaveAskGuard.test.js`, `tests/services/attendancePage.leaveAsks.test.js`, `tests/services/todayLeaveAsk.test.js`, `tests/services/attendanceLeaveAskDecide.test.js`, `tests/services/dashboardNavBadges.test.js`, `tests/unit/leaveAskPrivacy.test.js`, `tests/unit/hostScripts.test.js`, `tests/unit/attendanceRemindRules.test.js`; the existing tests of those files |
+| LC    | LC      | edits: `src/app/(app)/attendance/` (`leaveForm.js`, `LeaveFields.jsx`, `LeaveDialog.jsx`, `LeaveDialog.module.css`, `LeaveDeleteDialog.jsx`, `useLeavePreview.js`, `useLeaveDialog.js`, `leaveRequestsCard.js`, `dayRows.js`, `LeaveCard.jsx`, `attendanceData.js`, `leave/LeaveTable.jsx`, `leave/leaveData.js`, `month/monthData.js`, `month/MonthTable.jsx`, `month/page.js`, `people/[userId]/personDayRows.js`, `people/[userId]/personMonthData.js`, `people/[userId]/page.js`; new: `AmountValue.jsx`, `AmountValue.module.css`, `leaveHoursForm.js`, `LeaveTimes.jsx`, `LeaveTimes.module.css`), `src/app/(app)/today/` (`LeaveAskFields.jsx`, `LeaveAskDialog.jsx`, `LeaveAskDialog.module.css`, `leaveAskForm.js`, `leaveAskOptions.js`, `todayDay.js`, `todayLeave.js`, `todayData.js`, `TodayDayNotice.jsx`, `SickToday.jsx`), `src/app/(app)/team/TeamBoardCells.jsx`, `src/app/(app)/log/logView.js`, new `tests/unit/leaveHoursForm.test.js`; the existing unit tests of those files and new cases in them                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+
+O (CONTRACT 31's owner of `README.md` and `docs/CONTRACT.md`) applies Deploy notes and Other
+section edits, and copies the mock folder to `docs/design/leave-hours/` (`mock.html`, the six
+pictures it uses, `shots/`; CONTRACT 31 already lists the design folder under O). WN applies the slide text and recuts two pictures in its own files
+(`src/config/whatsNew.js`, `public/whats-new/1.15/`), as Other section edits says.
+
+Demo data (LS): `hrTools.js` adds one hours leave to `LEAVE` (`:44-53`), Harsh Vardhan, 9:30 to
+11:30, casual, paid, on working-day offset 5 (always before this week, so this week's numbers of
+05 and 11 stay), marked by Neha the day before at 4:10 PM; `planHrTools` sets that day's check-in
+to 11:28 with no late minutes (`rows.js` turns it into the row, as now). Not Vishal: his days 0
+to 21 are the 03 and 06 canvas (`checks.js:55-68`, 9:36 average check-in), and offset 3 is his
+self-entered check-out. `leaveRequests.js` adds one waiting hours request to `LEAVE_REQUESTS`,
+Harsh Vardhan, the next working day, 2:00 to 4:00, casual, "Bank visit to sign my home loan
+papers.", sent at [1, '18:20'] (not Simran: E2e 1 asks for her next working day, which a waiting
+request would block, H13). HR's card then says "3 waiting". `db/demo/base.js` (WN's) is not
+touched, so nobody in the demo has an own shift (`base.js:40`); E2e 6 sets one. The demo company
+has no grace (late after 9:30), so Harsh's 11:28 isn't late; the 15 minutes' grace example of F5
+and `shots/06` is for the unit and service tests. The demo has no half days, so the month's Leave
+KPI reads "1 day, 2h" (Farhan's day and Harsh's 2h, when both fall in the month shown), not the
+mock's "1 day, 15h 30m".
+
+### Tests
+
+**Unit** (node only):
+
+- `leaveHours.test.js` (LJ): `timeSteps` for 9:30 to 6:30 (19 steps; `fromSteps` 18;
+  `toSteps(…, '09:30')` 18, `toSteps(…, '14:00')` 9), for 9:15 to 6:15 (the edges added), and for
+  11:00 to 8:00; `movedTo` keeps the length (9:30 to 11:30, From 2:00 PM → 4:00 PM), stops at the
+  shift end (From 5:30 PM → 6:30 PM) and gives at least 30 minutes; `checkHours` every message of Words in H6's
+  order, each field; folds to `first_half`, `second_half`, `full`; 9:30 to 6:00 stays hours;
+  `carrierPart` and `storedPart` for 9:30 to 11:30, 2:00 to 4:00, 1:00 to 3:00 (tie), and
+  `storedPart` of `full` and each half with times given (null times, H8); `partOfRow`
+  for `'09:30:00'`, a two-day row with times (not hours), a `full` row with times (not hours);
+  `leaveWindow` clipping (H11); `windowInside` for H14's four examples; `clockText` and
+  `hoursText` with U+00A0 and `plain`; `hoursHelp` (U+00A0 in "30 minutes"); `whoseHours` for
+  the three forms; `addAmounts` (minutes never become days); `formatAmount` for every row of the
+  Totals table and `isNoLeave`; `amountHours(270)` = 4.5; every string equals Words; no " - " or
+  "—".
+- `calendarHours.test.js` (LJ, tests `calendarHours.js` through `personDay`): `personDay` for hours at the start, middle and end, with g = 0 and
+  g = 15 (expected, leaveMinutes, expectedStart, lateMark, expectedEnd, dayEnd, split, label);
+  halves and full unchanged (a snapshot of 1.15's values); `presenceOf` before and after T, middle
+  hours; `leaveFraction` 0 for hours; `dayCounts` amounts with and without a check-in, paid and
+  unpaid, and for a day off (`NO_LEAVE`); `dayCounts`' other numbers for a half day equal
+  1.14's (with a check-in present 0.5 and leave 0.5; without one, in the past, leave 0.5 and
+  absent 0.5: H37).
+- `marksHours.test.js` (LJ): 2h of leave: worked 6h not short, 5h 59m short; Half day threshold
+  150; left early against `dayEnd` for hours at the end; halves give the 1.10 marks.
+- `leaveRules` tests (LJ): `checkLeaveDays` throws H1's message for hours on two days and the
+  new part message, and returns the times; `leaveDaysText` with hours this year and next year,
+  and with `plain`; `leaveSnapshot` times; `leaveDaysIn` amounts (a full entry over a holiday,
+  a half, hours) and no `days` key.
+- `leaveCodeSize.test.js` (LJ): measures the seven new files (`leaveHours.js`, `calendarHours.js`,
+  `migration023.js`, `leaveHoursWrite.js`, `monthLeave.js`, `leaveHoursForm.js`,
+  `LeaveTimes.jsx`) and the near-limit files of Modules (`breakFixes.js` and `service.js`
+  included).
+- `leaveHoursWrite.test.js` (LS, new, `tests/unit/`): `shiftFor` with and without an own shift and `self`;
+  `checkLeaveHours` throws on each field and gives null times for other parts (H8); `storedRow`;
+  `personLeave`, `companyLeave` and `leaveCells` for a full day, a half and hours, paid and
+  unpaid, planned.
+- Team board and reminders (LS: new `tests/unit/teamBoardHours.test.js`, `teamBoard.js` being
+  pure; and `tests/unit/attendanceRemindRules.test.js`):
+  `offTagOf` "On leave until 11:30 AM" for hours at the start; `leaveTag` at 1:59, 2:00, 3:59 and
+  4:00 PM for 2:00 to 4:00; `checkInSkip` gives "{name} is on leave until 11:30 AM." for an
+  `on_leave` person with hours, and "… is on leave today." still for a full day; `isDue` false
+  inside F to T.
+- `leaveHoursSchemas.test.js` (LS): imports `calendarSchemas.js` and `leaveAskSchemas.js` (a throw
+  at import fails it); an hours create, approve and ask body without times gives the two H6
+  messages; `leaveUpdateSchema` takes a body with only the times; the previews take
+  `part=hours` without times.
+- `migration023Guard.test.js` (LS): `isMissing023` for 1054 naming `from_time`, `e.to_time`, and
+  not for 1054 naming another column or 1146; `read023` retries once without times and warns once;
+  `write023` throws UPDATE_NEEDED; inside `guard018` the 023 error never reads as 018 missing.
+- `leaveHoursReads.test.js` (LS): the file scan of H10: every file under `src/` with a knex table
+  call naming a leave table that also selects `part` calls `timeColumns`; the list it finds is
+  at least the four repositories of H10 (so the scan can't go quiet).
+- `leaveAskPrivacy.test.js` (LS): the PM's team board (with H44's tag), history and Leave card
+  answers carry times but no type, reason or note; the HR morning summary's Slack text names
+  hours as H39 and nothing more; `migration023.js` doesn't name a leave table.
+- `hostScripts.test.js` (LS): as Deploy notes says (the 1.15 steps name 022 and 023; the way back
+  checks out both files in one line before the push; the Deployment notes say "two database
+  updates"; "Changes from the build guide" has the CONTRACT 32 bullet).
+- LC's existing tests gain cases: `leaveForm` (four part items; Hours disabled on two days and
+  until the shift is known; `keepPart` from hours; default times; From's and To's lists; a new
+  From moves To; the client check's error per field, the hidden help, no preview lines and the
+  disabled main button; a server error on `fromTime` under From; times sent only with a known
+  shift; `previewLines` for each preview row of Words; the person change keeps times),
+  `leaveAskForm` (`askPreviewQuery` with times; main lines; the middle-hours note; the two
+  checked-in lines; the overlap line's "To change it, ask HR."), `leaveAskOptions`
+  (`askedTodayText` hours at the start and in the middle), `todayDay` (`dayNotice` with its third
+  line, `comingUpLines` for hours), `dayRows` and `personDayRows` (the line under a check-in and
+  under the pill; "Asked for leave, 4:00 PM to 5:00 PM"), `monthData` (KPI value and sub, the
+  cell lines), `leaveRequestsCard` (tile days; `askedOn` as a Map), `leaveData` (subtitle, the
+  "Leave" column), `logView` (note, the "On leave" amount), the delete description for hours,
+  `TeamBoardCells` (the tag under a check-in and in place of the dash), `leaveHoursForm` (new
+  `tests/unit/leaveHoursForm.test.js`: `withHoursChange` for F1 steps 2, 3 and 7,
+  `hoursFieldsOf` before and after the shift is known and with each error, `hoursQuery`,
+  `hoursPreviewLines` for each preview row of Words), and the Ask preview on a holiday with
+  Hours ("No working days in these dates.", Send disabled, H15). `todayLeave.js`'s `askedHours`
+  and its `sickToday` false under a waiting hours request of today (H32) are cases in
+  `tests/services/todayLeaveAsk.test.js`, which LS owns and writes to Modules' Client
+  contract; they pass once LC's change is in.
+
+**Service** (a real MariaDB test database, as the other service tests):
+
+- `migration023.test.js` (LS): up adds four columns; up again changes nothing; with only
+  `leave_entries` altered by hand, up adds `leave_requests`' and goes on; a 1060 race (the
+  `hasColumn` check stubbed false once) is taken as done; down drops them and runs twice; down
+  with only `to_time` left on a table (dropped by hand) drops it and goes on; a 1091 race on down
+  (the `hasColumn` check stubbed true once) is taken as done; down after 022's
+  down; `rollBackTo(db, '022_leave_requests.js')` takes 023 and 022 down and leaves 021 run; an
+  hours row written by 1.15 reads in 1.14's shape (`part` the carrier) and, after down, as that
+  half.
+- `leaveHours.test.js` (LS): mark hours (stored carrier and times; read back `'hours'`); each fold;
+  overlap with any part on the same day; edit hours to a half or to full clears the times; the
+  preview's `shift` for every part, its `hours`, and `hours: null` without times; ask, approve
+  unchanged and with changed times (H29's bodies: only times, hours to a half on the same date,
+  other dates), decline, cancel; approve closes no other request; Mark leave's
+  `closeCoveredWaiting` for H14's examples, including 12:00 to 4:00 closing 2:30 to 3:30 and a
+  first half closing 10:00 to 11:00; one hours leave and one hours request read through every
+  public reader (H10); a check-in at 11:35 with g = 15 not late and with g = 0 five minutes late;
+  `dayTime` for H20's example; a 1h lunch and a 2h away break inside leave 2:00 to 4:00 not over
+  a 1h allowance (`breakTotalsIn`, `overAllowance`, HR's "over" list); the check-in reminder not
+  due inside leave hours and due at T + g + the reminder minutes; `waitingAskUserIds` at 9:45
+  with a waiting 9:30 to 11:30 (skipped) and 2:00 to 4:00 (reminded); HR's Remind words; month
+  totals and the person summary amounts (2 days, 3h); a past hours day without a check-in has the
+  Absent tone; the month Excel's columns (three renamed in place, three new at the end); the day
+  download's words; My log's and history's worked time; the person changes' details; the team
+  board's tag at 2:30 PM; the HR summary's two hours forms. Also: marking `full` or a half with
+  times stores null times (H8); a second waiting request on the same day as a waiting hours
+  request is refused (H13); an hours preview on a holiday answers `workingDays: 0` (H15); an API
+  ask with hours on two days and both times gets H1's message on `part` (H6); the check-out
+  reminder for hours at the end goes from F, and the missing check-out self-fix limit stays the
+  shift end (H25); the "I had left" offer for hours at the end starts at F − grace (H26); the
+  new-request bell "Harsh Vardhan asked for leave on …, 2:00 PM to 4:00 PM" with U+00A0 (H31);
+  Sick today on a day with a waiting hours request answers the overlap refusal, and its
+  checked-in line names hours (H32); the audit reasons "Leave marked: …, 9:30 AM to 11:30 AM" and
+  "Leave approved: …" with plain spaces (H41); the month filter "leave" (`MATCHES.leave`) keeps a
+  person with only hours; `dayTime`'s `allowanceBreakMinutes` in the break fixes' answer.
+- The tests that roll back past 023 (LS; Data): `migration018.test.js`,
+  `migration018Rerun.test.js`, `migration022.test.js`, `attendanceLeaveAskGuard.test.js`,
+  `attendancePage.leaveAsks.test.js`, `todayLeaveAsk.test.js`,
+  `attendanceLeaveAskDecide.test.js` and `dashboardNavBadges.test.js` use `rollBackTo`.
+
+**E2e** (`tests/e2e/leave-hours.spec.js`, LJ, last, on the demo data):
+
+1. Simran opens Ask for leave on Today, picks Hours: From "9:30 AM", To "11:30 AM" show, the help
+   names office hours, the preview reads "2h of leave: 9:30 AM to 11:30 AM."; From 2:00 PM moves
+   To to 4:00 PM, and From back to 9:30 AM moves it to 11:30 AM; picking a later Last day
+   disables Hours and goes back to Full day; the same day again, Hours; Send; Today lists
+   "Waiting for HR: Leave on …, 9:30 AM to 11:30 AM.".
+2. Neha (HR) sees the tile's days with the times, presses Approve: the dialog shows Hours, 9:30 AM
+   and 11:30 AM; she sets To 12:00 PM and approves; Simran's bell reads "… The hours differ from
+   your request.".
+3. Neha opens Attendance on Harsh's demo hours day (`?date=` of working-day offset 5, through
+   `demoDayBefore`): his row reads "On leave, 9:30 AM to 11:30 AM" with no late mark.
+4. Month view of the payroll month holding that day (`?month=`): Harsh's Leave cell reads "2h" and
+   "2h paid"; the Leave KPI's value ends in "2h" and nothing overflows its card.
+5. At 390 × 844 and 360 × 780 the Ask dialog shows the part as a 2 × 2 grid and both time
+   fields, nothing cut, and the page doesn't scroll sideways.
+6. The spec first gives Aman Singh his own shift, 11:00 AM to 8:00 PM, with `PATCH
+/api/users/<id>` as Neha (`people.manage`), and clears it again in a `finally` (`shiftStart:
+null, shiftEnd: null`), since the demo has no own shifts. Neha opens Mark leave for Vishal with
+   Hours, then picks Aman Singh: the error "Pick a start within Aman's shift, 11:00 AM to 8:00
+   PM." shows under From and Mark leave is disabled until From is 11:00 AM.
+7. `PATCH /api/leave/<id>` with `fromTime: '08:00'` answers 400 with "Pick a start within office
+   hours, 9:30 AM to 6:30 PM." on `fromTime`.
+
+### Deploy notes
+
+- **Build:** no change.
+- **README (O last)**, "Deployment notes", the "- Daybook 1.15 (leave requests and Sick today, …" item: "(leave requests
+  and Sick today, a notice …" becomes "(leave requests and Sick today, leave by hours, a notice
+  …", and "one database update (migration 022 adds the `leave_requests` table)" becomes "two
+  database updates (migration 022 adds the `leave_requests` table, migration 023 adds two time
+  columns to `leave_entries` and `leave_requests`)". Then append the Excel note below to that
+  line.
+- **README**, "For 1.15 (leave requests, blocked and due notices, Daily reports), step by step:":
+  - Step 2: the paragraph right after the first migrate block starts with "It runs two
+    database updates: 022 (leave requests) and 023 (times for leave by hours). Both take
+    seconds." and goes on with the unchanged "It ends with "Batch … run". If it stops …".
+  - Step 4: "(no "022_leave_requests.js" left to run)" becomes "(no
+    "022_leave_requests.js" or "023_leave_hours.js" left to run)".
+  - Step 5, Test: after "pick a day next week," add "pick Hours, From 9:30 AM, To 11:30
+    AM,".
+- **README**, "To go back to 1.14, step by step:":
+  - Step 2: "Put the database update file back." becomes "Put the database update
+    files back."; "(1.14 never reads the new table)" becomes "(1.14 never reads the new table or
+    columns)"; the block becomes
+    `git checkout <the 1.15 commit> -- db/migrations/022_leave_requests.js db/migrations/023_leave_hours.js`.
+  - Step 6, append: "Leave by hours shows in 1.14 as the half day that holds most of
+    its hours; its times stay in the database and show again when 1.15 is back. In 1.14, to change
+    such a leave, remove it and mark it again."
+- **README**, "Changes from the build guide", a new last bullet, in the list's style: "- **Leave
+  by hours** (company request, CONTRACT 32, Daybook 1.15): employees ask for, and HR marks, leave
+  from one time to another on one day, in 30-minute steps inside office hours or the person's
+  own shift. The hours come off the day's expected time and move the late mark when they start
+  the day; totals show days plus hours ("2 days, 3h"). One database update (migration 023 adds
+  two time columns)."
+- **README**, the Excel note appended to the 1.15 Deployment notes line: "The month Excel's People
+  sheet: "Paid leave days", "Unpaid leave days" and "Planned leave days" are now "… (whole days)"
+  and count whole days only; half days and leave by hours are in three new columns at the end,
+  "Paid leave (hours)", "Unpaid leave (hours)" and "Planned leave (hours)". A sheet or formula
+  that reads these columns by name needs the new names."
+- **`tests/unit/hostScripts.test.js`** (LS) follows the README: the 1.15 steps contain
+  '023_leave_hours.js' as well as '022_leave_requests.js' (`:187`); the way-back blocks
+  (`:196-202`) expect the one-line checkout of both files, with both before `git push` and both
+  files there; the Deployment notes (`:244-246`) expect "two database updates (migration 022 adds
+  the `leave_requests` table, migration 023 adds two time columns to `leave_entries` and
+  `leave_requests`)"; "Changes from the build guide" contains "**Leave by hours** (company request, CONTRACT 32, Daybook 1.15)".
+- **Migration check workflow** (`.github/workflows/migration-check.yml`, LS):
+  - "Migrate down for 022, then 018" (`:107-111`) becomes "Migrate down for 023, 022, then 018",
+    with `migrate:down 023_leave_hours.js` first.
+  - The 022 cycle's two downs (`:141-142`, `:147-148`) become "Migrate down for 023, then 022"
+    and "… again", each with `migrate:down 023_leave_hours.js` first.
+  - A 023 cycle follows the 022 cycle, as 021's (`:122-135`): "Migrate down for 023", "Migrate
+    up again after 023", "Migrate down for 023 again", "Migrate up again after the second 023
+    down" (latest, then list).
+  - "The 1.15 service tests on MySQL 8.4" (`:202`) adds `tests/services/migration023.test.js`
+    (first) and `tests/services/leaveHours.test.js`.
+  - The header comment (`:1-12`) names 023 (CONTRACT 32) and its cycle.
+
+### Other section edits
+
+- **§25, Leave** (`CONTRACT.md:2066`): "A half day (first or second half) is always one date."
+  becomes "A half day (first or second half) or leave by hours (CONTRACT 32) is always one date."
+- **§25, Expected** (`:2072`), append: "Leave by hours keeps expected 1 and takes its minutes off
+  the day's times (CONTRACT 32 H16 to H20)."
+- **§25, Leave day** (`:2142`), append: "Totals show leave as whole days plus hours since CONTRACT
+  32; a half day counts its minutes there."
+- **§25, PersonDay** (`:2273`): `leave: { id, part: 'full' | 'first_half' | 'second_half' |
+'hours', fromTime: 'HH:mm' | null, toTime: 'HH:mm' | null } | null`; add `leaveMinutes: number,
+// CONTRACT 32 H16`.
+- **§25, `PART_LABELS`** (`:2318`): adds `hours: 'Hours'`.
+- **§25, Data 2 `leave_entries`** (`:2410`), append: "023 adds `from_time` and `to_time` TIME
+  NULL (CONTRACT 32 Data)."
+- **§30, intro** (`CONTRACT.md:13635-13636`): "1.15 has **one** migration,
+  `db/migrations/022_leave_requests.js` (001 to 021 are never edited)" becomes "1.15 has two
+  migrations, `db/migrations/022_leave_requests.js` and, since CONTRACT 32,
+  `db/migrations/023_leave_hours.js` (001 to 021 are never edited)".
+- **§30, DECIDED 1j** (`:13677`): "Migration 022 (the only migration) adds" becomes "Migration 022
+  (CONTRACT 32's 023 is the other 1.15 migration) adds".
+- **§30, DECIDED 6** (`:13732`): "Exactly one migration (022)." becomes "Two migrations: 022, and
+  023 (CONTRACT 32)."
+- **§30, DECIDED 1b**, append: "Since CONTRACT 32 the part can also be Hours."
+- **§30, Words**, "Off this morning", append: "Leave by hours never makes someone off this morning
+  (CONTRACT 32 H24)."
+- **§30, L2** (`:14196-14198`): item 7 becomes "Part not one of the four: "Pick full day, first
+  half, second half or hours." (`part`)"; item 8 gains a second sentence: "Hours with `toDate !==
+fromDate`: "Hours are for one day. Pick the same first and last day." (`part`); the times are
+  then checked as CONTRACT 32 H2 to H7."
+- **§30, L8**: "the part test" becomes "the window test of CONTRACT 32 H14" (still Mark leave
+  only).
+- **§30, L10**: the preview gains `hours` (CONTRACT 32 API).
+- **§30, L11**: the approved body gains "{Type}, {pay}. The hours differ from your request."
+- **§30, L12**: append "A waiting hours request skips the reminder only while the clock is inside
+  its hours (CONTRACT 32 H24)."
+- **§30, As built** (the year rule): add the example "Fri, 1 Jan 2027, 9:30 AM to 11:30 AM".
+- **§31, intro**: "022 stays the only 1.15 migration" becomes "022 and 023 (CONTRACT 32) are the
+  1.15 migrations; this part adds none".
+- **§31, slides** (WN applies in `src/config/whatsNew.js`; limits 40, 90, 120):
+
+| id              | Field                   | New text                                                                                                  | Length |
+| --------------- | ----------------------- | --------------------------------------------------------------------------------------------------------- | ------ |
+| `ask-leave`     | Line 2                  | "Ask for days, half a day or a few hours. You'll hear when they decide."                                  | 70     |
+| `ask-leave`     | Alt, hr                 | "The Ask for leave window: first and last day, then full day, a half or hours, here 9:30 AM to 11:30 AM." | 103    |
+| `ask-leave`     | Alt, admin, other-admin | "Leave request fields: first and last day, then full day, a half or hours."                               | 73     |
+| `approve-leave` | Line 1                  | "Approve fills in the leave. Change the days, hours or type, pick paid or unpaid."                        | 80     |
+
+Titles and the other lines stay. **Pictures recut:** `ask-leave.webp` and `ask-leave-plain.webp`
+are cut again from the mock's `ask` screen (Hours picked, From 9:30 AM, To 11:30 AM; First and
+Last day Fri, 11 Dec, the working day after the deck's Thu 10 Dec sample day,
+`CONTRACT.md:18375`) by `tools/slides.mjs` and `tools/slides.py`: a desktop crop 512 CSS px wide
+at 2x, 1.75 : 1 (W8 allows 420 to 520, `CONTRACT.md:17746-17753`), inside the dialog's edges,
+no close button, no focus ring. `ask-leave` starts 6 px above the description (description,
+dates, the four parts, From and To and their help); `ask-leave-plain` starts 10 px above "First
+day" and ends on the dialog's own surface. They are 840 × 480 WebP at quality 80, 16.8 KB and
+12.5 KB: `slides/115-ask-leave.webp`, `slides/115-ask-leave-plain.webp` in this folder, which
+WN copies to `public/whats-new/1.15/` as `ask-leave.webp` and `ask-leave-plain.webp`.
+`approve-leave.webp` stays. **W8 note** (O adds to §31 W8): "The ask-leave pictures come from
+`docs/design/leave-hours/mock.html` (CONTRACT 32), not from the 1.15 prototype; they are
+desktop crops, 512 px wide."
+
+### As built (where the code differs from the text above, for a sound reason)
+
+Filled in by LJ at the join (22 Dec 2026) from the builders' notes and a read of the code.
+
+- **Model (LJ).** `leaveHours.js` also exports `PART_MESSAGE` and `HOURS_ONE_DAY`, the exact
+  Words, for the schemas and `checkAskDays`. `whoseHours` for someone else with an own shift and
+  no name says "their shift" (Words has no form for it). `storedPart` throws a TypeError for hours
+  without both times (`checkHours` refuses them first; H9 has no stored shape), and such a row (a
+  read before 023, a broken row) reads as the whole shift, `full`, as 1.15 showed it.
+  `timeSteps` of a shift that ends at or before its start is []. H19 applies only when the hours
+  don't also start the shift: a window over the whole shift (only after a shift change) moves the
+  start alone. In totals a half counts its minutes whenever it counts as leave (a check-in on a
+  half still counts it, as 1.14's 0.5); hours count theirs even with a check-in. `amountHours`
+  rounds to 2 decimals, as the Excel's other hour cells.
+- **Code size.** `leaveCodeSize.test.js` allows the seven functions already over 50 lines before
+  32 at their size (service.js checkIn 51, monthLog.js getMonthLog 53, overview.js
+  needsAttention 56, monthRules.js classifyDay 53, todayData.js loadToday 114, dayRows.js kpis
+  51, logView.js panelFooter 51); they fail if they grow. New functions stay at 50 or fewer.
+- **Server (LS).** Extra exports: `migration023.js` (`isMissing023`, `read023`, `write023`,
+  `timeColumns(alias, prefix)`, `withHoursPart`, `withoutTimes`), `calendarReads.readLeaveRows`,
+  `leaveHoursWrite.js` (`shiftFor`, `checkLeaveHours`, `storedRow`, `storedLeave`, `mergedDays`,
+  `sameLeaveDays`, `shiftAnswer`, `hoursAnswer`), `checkinReminders.isDue`; `insertLeaveIn` needs
+  the person's `shift`; `history.presentMinutesOf` takes an optional `day`. The facade adds
+  `dayTime`, `shiftOf`, `hoursText`, `clockText`, `formatAmount`, `isNoLeave`, `addAmounts`.
+  Approve that would cover another waiting request is refused with CONFLICT ("… Decide that
+  request first."), as in 1.15, and never closes it (H14). My log keeps `attendance.leave` (the
+  day count) and adds `leaveAmount`. The month Excel's "People" sheet keeps its 1.10 name,
+  "Summary {month}"; the three hours columns are at its end as written.
+- **Screens (LC).** The leave list's `days` stays the range; the screens add the times
+  (`withHoursText`), so they never show twice. Extra exports for the unit tests (`whereOf`,
+  `statsOf`, `monthKpis`, `leaveOf`, `subtitleOf`, `DaysCell`, `LeaveAmountCell`,
+  `deleteDescription`). Below 480 px the month Leave KPI value drops to 26 px when a part of the
+  amount has 7 characters ("29h 30m", "12 days") and to 22 px from 8 ("150h 30m"): at 32 px it ran
+  up to 20 px into a half-width card's padding at 360 px. Wider screens keep 32 px.
+- **Tests.** Extra files outside the owner rows: `tests/services/attendanceHoursDay.test.js`,
+  `attendanceHoursMonth.test.js`, `tests/unit/attendanceDayTime.test.js`,
+  `leaveHoursDetails.test.js`; the shared `tests/services/reportsTestKit.js` fake gains `dayTime`,
+  `addAmounts` and `hoursText`. E2e 4 checks the Leave KPI against the sum of the table's Leave
+  cells ("2h" when Harsh's is the only one): in a full run `holidays-leave.spec.js` marks a first
+  half in the same payroll month first. E2e 6 sets Aman's shift through `PATCH /api/users/[id]`
+  and clears it after. `leave-requests.spec.js` (CONTRACT 30) expects the new Approve description,
+  and `tests/services/reportsEditRequests.test.js` My log's `leaveAmount` (H35).
+- **Breaks inside leave (LS).** HR's summary "over" list comes from `listDay`, so `day.js`
+  `timeOf` takes the leave window out (`allowanceBreakMinutes`), and `breakTotalsIn` also counts
+  only the minutes outside the leave.
+- **Where the hours cases live (LS).** The service cases of Tests' `leaveHours.test.js` list also
+  live in `tests/services/attendanceHoursDay.test.js` and `attendanceHoursMonth.test.js`, and in
+  the unit files `attendanceDayTime`, `leaveHoursDetails` and `teamBoardHours`.
+- **Fixes after review (22 Dec).** My log's `leaveAmount` (`monthLog.js` `countDays`) adds
+  today's amount before the today skip, so hours today count before a check-in, as the month
+  view and the person page count them (H33, H35); working, present, leave and absent days keep
+  their 1.10 numbers (H37). Mark, Edit and Approve leave (`useLeaveDialog.js` `useLeaveForm`
+  `update`) clear the save's errors on every change, as Ask for leave does, so a fixed time no
+  longer keeps a save error under From or To (H42); Approve's `_` line goes the same way. New
+  `tests/unit/leaveDialogErrors.test.js` covers it.
+
+### Choices made in this section (for the owner, short)
+
+1. Hours keep the day a working day for present and absent day counts; only leave totals use days
+   and hours (H37).
+2. A half day now counts its real minutes in leave totals ("4h 30m"), so totals never show 0.5.
+3. Returning from leave gets the company's usual grace, no more (H17). With no grace (the demo's
+   setting), 11:35 after leave ending 11:30 is 5 minutes late, as 9:35 is on a normal day.
+4. One leave per person per day stays: two separate hours on one day are one change by HR.
+5. Times always say AM or PM, and step on the hour and half hour.
+6. Hours that are exactly a half or the whole day are saved as that half or Full day.
+7. PMs see the times, as they see "first half" today. HR's morning summary on Slack names the
+   hours ("until 11:30 AM") where it names "first half" today, to the same HR people.
+8. Before 023 runs, Hours shows but saving it asks for the database update (a few minutes at most).
+9. Today's day bar doesn't draw leave hours in 1.15.
+10. A past hours day without a check-in counts as 1 absent day, as any working day does; a half
+    day off without a check-in counts 0.5 absent today. Kept as is; say if the owner wants hours
+    days to count less.
+11. Leave in the middle of the day means staying checked in: one check-in a day, so checking out
+    at 2:00 would end the day. Breaks inside the leave don't use the break allowance.
+12. Only HR or an Admin can change a leave entry, so Ask for leave on a day that already has leave
+    says "To change it, ask HR." under the overlap line.
+13. Excel keeps its column places: the three leave day columns are renamed "(whole days)", and
+    three hours columns go at the end.
+
+### Risks to watch
+
+- **A 1.14 edit of an hours leave** (the minute before Restart, or after going back to 1.14) that
+  changes it to the other half on the same day leaves its times behind (1.14 doesn't know the
+  columns); 1.15 then reads hours again. README asks HR to remove and mark instead; HR can fix
+  one by editing it in 1.15, which writes both columns (H9).
+- **A missed reader of `part`** would show the carrier half for an hours leave. The source scan of
+  H10 guards it; the e2e's day row and month checks catch the usual places.
+- **Present time drops by the leave hours** where someone stays checked in through them; HR may
+  ask why Present is lower than the check-in span. The day row shows the leave line next to it.
+- **Odd shifts** (a split off the half hour) can't express a half as hours; the half parts stay.
+- **Approve leave scrolls** on a 900 px tall window; the Approve button stays in the footer.
+- **Long amounts** take two lines (Look): the month KPI row grows by 56 px with the mock's "1 day, 15h 30m"
+  at 1440, and the person page's stat wraps after the comma. LC checks both at 1440 and 1024.
+- **Excel readers by column name** need the renamed columns (Deploy notes). Readers by position
+  keep working, since no column moves.
+- **The team board tag** depends on the board's refresh: it shows within one live refresh of F
+  and goes within one of T.

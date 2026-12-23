@@ -2,6 +2,8 @@
 // effectiveLateMinutes and missingWindow with holidays. Pure, no database.
 import { describe, expect, it } from 'vitest';
 import {
+  LEAVE_PARTS,
+  PART_LABELS,
   dayCounts,
   effectiveLateMinutes,
   halfDayAt,
@@ -9,6 +11,7 @@ import {
   leaveFraction,
   personDay,
   presenceOf,
+  shiftOf,
 } from '@/modules/attendance/calendar';
 import { missingWindow } from '@/modules/attendance/day';
 
@@ -93,9 +96,17 @@ describe('personDay', () => {
     const leave = { id: 9, part: 'full', paid: false, leaveType: 'sick', note: 'HR only' };
     const full = dayOf({ leave });
     expect(full).toMatchObject({ expected: 0, lateMark: null, label: 'On leave' });
-    expect(full.leave).toEqual({ id: 9, part: 'full' }); // no leaveDetail: id and part only
+    // No leaveDetail: id, part and the times (null unless hours, CONTRACT 32 H16) only.
+    expect(full.leave).toEqual({ id: 9, part: 'full', fromTime: null, toTime: null });
     const detailed = dayOf({ leave, leaveDetail: true });
-    expect(detailed.leave).toEqual({ id: 9, part: 'full', paid: false, leaveType: 'sick' });
+    expect(detailed.leave).toEqual({
+      id: 9,
+      part: 'full',
+      fromTime: null,
+      toTime: null,
+      paid: false,
+      leaveType: 'sick',
+    });
     const first = dayOf({ leave: { id: 9, part: 'first_half' } });
     expect(first).toMatchObject({
       expected: 0.5,
@@ -131,6 +142,51 @@ describe('personDay', () => {
       lateMark: '10:05',
       dayEnd: '19:00',
     });
+  });
+});
+
+describe('calendar.js for leave by hours (CONTRACT 32)', () => {
+  it('knows a fourth part, Hours, with no day label of its own', () => {
+    expect(LEAVE_PARTS).toEqual(['full', 'first_half', 'second_half', 'hours']);
+    expect(PART_LABELS).toEqual({
+      full: 'Full day',
+      first_half: 'First half',
+      second_half: 'Second half',
+      hours: 'Hours',
+    });
+  });
+
+  it('exports shiftOf: the own shift, else the office hours', () => {
+    expect(shiftOf(PERSON, SETTINGS)).toEqual({ start: '09:30', end: '18:30' });
+    const own = { shiftStart: '11:00:00', shiftEnd: '20:00:00' };
+    expect(shiftOf(own, SETTINGS)).toEqual({ start: '11:00', end: '20:00' });
+    expect(shiftOf(null, SETTINGS)).toEqual({ start: '09:30', end: '18:30' });
+  });
+
+  it('keeps the times of hours on the leave, and reads hours without both times as full', () => {
+    const hours = dayOf({ leave: { id: 4, part: 'hours', fromTime: '09:30:00', toTime: '11:30' } });
+    expect(hours.leave).toEqual({ id: 4, part: 'hours', fromTime: '09:30', toTime: '11:30' });
+    const half = dayOf({
+      leave: { id: 4, part: 'first_half', fromTime: '09:30', toTime: '11:30' },
+    });
+    expect(half.leave).toEqual({ id: 4, part: 'first_half', fromTime: null, toTime: null });
+    const oneTime = dayOf({ leave: { id: 4, part: 'hours', fromTime: '09:30' } });
+    expect(oneTime.leave).toEqual({ id: 4, part: 'full', fromTime: null, toTime: null });
+    expect(oneTime).toMatchObject({ expected: 0, label: 'On leave' });
+    const unknown = dayOf({ leave: { id: 4, part: 'quarter' } });
+    expect(unknown.leave.part).toBe('full');
+  });
+
+  it('gives every day its leave minutes', () => {
+    expect(dayOf().leaveMinutes).toBe(0);
+    expect(dayOf({ date: SAT, leave: { id: 1, part: 'full' } }).leaveMinutes).toBe(0);
+    expect(dayOf({ leave: { id: 1, part: 'full' } }).leaveMinutes).toBe(540);
+    expect(dayOf({ leave: { id: 1, part: 'first_half' } }).leaveMinutes).toBe(270);
+    expect(dayOf({ leave: { id: 1, part: 'second_half' } }).leaveMinutes).toBe(270);
+    const hours = { id: 1, part: 'hours', fromTime: '14:00', toTime: '16:00' };
+    expect(dayOf({ leave: hours }).leaveMinutes).toBe(120);
+    const own = { ...PERSON, shiftStart: '10:00', shiftEnd: '19:00' };
+    expect(dayOf({ person: own, leave: { id: 1, part: 'first_half' } }).leaveMinutes).toBe(270);
   });
 });
 
@@ -249,9 +305,16 @@ describe('dayCounts', () => {
     const before = dayOf({ person: { ...PERSON, joinedOn: '2026-12-01' } });
     expect(dayCounts({ day: before, row: null, past: true }).absent).toBe(0);
     const lastDay = dayOf({ person: { ...PERSON, leftOn: THU } });
-    expect(
-      Object.values(dayCounts({ day: lastDay, row: null, past: true })).filter(Boolean),
-    ).toEqual([]);
+    const { leaveAmount, leavePaidAmount, leaveUnpaidAmount, ...numbers } = dayCounts({
+      day: lastDay,
+      row: null,
+      past: true,
+    });
+    expect(Object.values(numbers).filter(Boolean)).toEqual([]);
+    // The amounts (CONTRACT 32 H27) hold nothing either.
+    for (const amount of [leaveAmount, leavePaidAmount, leaveUnpaidAmount]) {
+      expect(amount).toEqual({ days: 0, minutes: 0 });
+    }
     expect(dayCounts({ day: lastDay, row: office, past: true }).present).toBe(1);
   });
 

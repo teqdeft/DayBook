@@ -1,0 +1,69 @@
+/* The Daily reports toolbar (CONTRACT 30): no card, 12 px gaps, wraps. On a phone "Group by" and
+   its switch take one row and the pills the next, every target 44 px; below 400 px the switch is
+   full width with two 44 px halves. */
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.groupBy {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.label {
+  font-size: var(--text-small);
+  font-weight: 500;
+  line-height: 18px;
+  white-space: nowrap;
+  color: var(--muted);
+}
+
+.segmented button {
+  padding: 0 12px;
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+@media (max-width: 640px) {
+  .groupBy {
+    flex: 1 1 100%;
+  }
+
+  .segmented {
+    height: 44px;
+  }
+
+  .segmented button {
+    position: relative;
+    height: 38px;
+  }
+
+  /* 44 px targets: each button's hit area reaches the track's edges */
+  .segmented button::before {
+    content: '';
+    position: absolute;
+    inset: -3px 0;
+  }
+}
+
+@media (max-width: 400px) {
+  .groupBy .segmented {
+    flex: 1 1 auto;
+    height: 50px;
+  }
+
+  .segmented button {
+    flex: 1 1 0;
+    height: 44px;
+  }
+}

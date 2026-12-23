@@ -6,6 +6,7 @@ import { initials } from '@/lib/text';
 import { locksAtFor, minutesBetween, now } from '@/lib/time';
 import { dayCounts, effectiveLateMinutes } from '@/modules/attendance/calendar';
 import { listHolidaysBetween, loadCalendar } from '@/modules/attendance/calendarReads';
+import { addAmounts, hoursText } from '@/modules/attendance/leaveHours';
 import { createUser } from '../helpers/db.js';
 
 function publicUser(row) {
@@ -62,6 +63,14 @@ export const fakeAttendance = {
   listHolidaysBetween,
   dayCounts,
   effectiveLateMinutes,
+  // Leave by hours (CONTRACT 32): dayTime as presentMinutes above, without leave hours (the real
+  // facade's tests cover those), and the real amounts and words.
+  dayTime({ row, at }) {
+    const presentMinutes = row ? fakeAttendance.presentMinutes(row, at) : 0;
+    return { presentMinutes, breakMinutes: 0, workedMinutes: presentMinutes, leaveMinutes: 0 };
+  },
+  addAmounts,
+  hoursText,
 };
 
 // The timers service as the report module uses it (CONTRACT 15): canUse and getDaySummary. Tests

@@ -1,7 +1,9 @@
 // The Leave page's reads (CONTRACT 25, item 9): the leave entries touching a payroll month, each
 // with its leave days inside that month (and in all), the days of it the person checked in anyway,
 // who marked it, and the note only for HR and Admins and never for the person it is about (not
-// even when they are HR). Also the people HR may pick. Admins' leave only for Admins.
+// even when they are HR). Also the people HR may pick. Admins' leave only for Admins. Leave by
+// hours (CONTRACT 32): an entry reads as part 'hours' with its times (calendarWriteRepo), and its
+// leave inside the month and in all is an amount { days, minutes } (H33, H35), as is the summary.
 import { AppError } from '@/lib/errors';
 import { can } from '@/lib/permissions';
 import { initials } from '@/lib/text';
@@ -12,15 +14,16 @@ import { LEAVE_TYPE_LABELS, PART_LABELS } from './calendar';
 import * as calendarRepo from './calendarRepo';
 import { dayPersonOf } from './calendarReads';
 import * as writeRepo from './calendarWriteRepo';
+import { NO_LEAVE, addAmounts } from './leaveHours';
 import { leaveDaysIn } from './leaveRules';
 import { guard018Read } from './migration018';
 import { payrollPeriod, resolvePayrollMonth } from './payroll';
-import { hidesAdmins, showsAttendanceOf } from './rules';
+import { hidesAdmins, showsAttendanceOf, todayFor } from './rules';
 import { formatDayRange } from './wording';
 
 const MAX_RANGE_DAYS = 400;
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
-const NO_SUMMARY = { people: 0, workingDays: 0 };
+const NO_SUMMARY = { people: 0, amount: NO_LEAVE };
 
 /**
  * The dates a list covers: `from`..`to` when both are given, else the payroll month asked for
@@ -54,8 +57,8 @@ async function holidaysFor(rows) {
 
 const who = (id, name) => (id ? { id, name: name ?? null } : null);
 
-/** One row as the API shows it (LeaveEntry). */
-function toEntry(row, { viewer, inPeriod, whole, checkedInDays }) {
+/** One row as the API shows it (LeaveEntry); `days` has its year outside today's. */
+function toEntry(row, { viewer, inPeriod, whole, checkedInDays, today }) {
   const showNote = !viewer || (can(viewer, 'attendance.correct') && viewer.id !== row.userId);
   return {
     id: row.id,
@@ -70,15 +73,17 @@ function toEntry(row, { viewer, inPeriod, whole, checkedInDays }) {
     },
     fromDate: row.fromDate,
     toDate: row.toDate,
-    days: formatDayRange(row.fromDate, row.toDate),
+    days: formatDayRange(row.fromDate, row.toDate, today),
     part: row.part,
+    fromTime: row.fromTime ?? null,
+    toTime: row.toTime ?? null,
     partLabel: PART_LABELS[row.part] ?? PART_LABELS.full,
     paid: row.paid !== false,
     leaveType: row.leaveType,
     typeLabel: LEAVE_TYPE_LABELS[row.leaveType] ?? LEAVE_TYPE_LABELS.other,
     note: showNote ? (row.note ?? null) : null,
-    workingDays: inPeriod.days,
-    entryWorkingDays: whole.days,
+    amount: inPeriod.amount,
+    entryAmount: whole.amount,
     checkedInDays,
     createdBy: who(row.createdBy, row.createdByName),
     createdAt: row.createdAt,
@@ -97,6 +102,7 @@ async function toEntries(rows, { viewer, current, from, to }) {
   ]);
   const persons = new Map(people.map((user) => [user.id, dayPersonOf(user, current.timezone)]));
   const checkedIn = new Set(checkIns.map((row) => `${row.userId}|${row.workDate}`));
+  const today = todayFor(current);
   return rows.map((row) => {
     const person = persons.get(row.userId) ?? null;
     const base = { entry: row, person, settings: current, holidays };
@@ -107,7 +113,7 @@ async function toEntries(rows, { viewer, current, from, to }) {
       row.part === 'full'
         ? inPeriod.dates.filter((date) => checkedIn.has(`${row.userId}|${date}`)).length
         : 0;
-    return toEntry(row, { viewer, inPeriod, whole, checkedInDays });
+    return toEntry(row, { viewer, inPeriod, whole, checkedInDays, today });
   });
 }
 
@@ -119,11 +125,12 @@ async function toEntries(rows, { viewer, current, from, to }) {
  *   come too); none = the current one, or the one that just closed on the first 3 days of a
  *   period (resolvePayrollMonth); from and to (both) list those dates instead
  * @returns {Promise<{ items: LeaveEntry[], total: number, available: boolean,
- *   period: object, summary: { people: number, workingDays: number } }>} LeaveEntry = { id, user:
+ *   period: object, summary: { people: number, amount: Amount } }>} LeaveEntry = { id, user:
  *   { id, name, initials, designation, role, status, avatarUrl }, fromDate, toDate, days, part,
- *   partLabel, paid, leaveType, typeLabel, note, workingDays, entryWorkingDays, checkedInDays,
- *   createdBy: { id, name } | null, createdAt, updatedBy, updatedAt }; workingDays = its leave
- *   days inside the period, entryWorkingDays = in all; note is null for the viewer's own entry;
+ *   fromTime, toTime, partLabel, paid, leaveType, typeLabel, note, amount, entryAmount,
+ *   checkedInDays, createdBy: { id, name } | null, createdAt, updatedBy, updatedAt }; part 'hours'
+ *   with 'HH:mm' times (else null times); amount = its leave inside the period, entryAmount = in
+ *   all (Amount = { days, minutes }, CONTRACT 32 H33); note is null for the viewer's own entry;
  *   summary covers every entry listed (not only this page); available is false before 018
  * @throws VALIDATION_FAILED (from after to, or more than 400 days)
  */
@@ -147,7 +154,7 @@ export async function listLeave({ viewer, month, from, to, userId, limit = 50, o
   const start = Math.max(Number(offset) || 0, 0);
   const summary = {
     people: new Set(items.map((item) => item.user.id)).size,
-    workingDays: items.reduce((sum, item) => sum + item.workingDays, 0),
+    amount: items.reduce((sum, item) => addAmounts(sum, item.amount), NO_LEAVE),
   };
   return {
     items: items.slice(start, start + size),

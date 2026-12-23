@@ -3,9 +3,11 @@
 // carry who entered a missing check-out (migration 018) but never the check-in or check-out IP.
 // Before 018 the entered-by columns, leave_entries and attendance_alerts are missing (errno 1054
 // or 1146): the rows read again without the columns, the other reads and writes are guarded by
-// their callers (migration018.js).
+// their callers (migration018.js). Leave entries carry their times (migration 023, CONTRACT 32
+// H10) through read023, and read as part 'hours' with 'HH:mm' times, never the stored carrier.
 import { db } from '@/lib/db';
 import { isMissing018 } from './migration018';
+import { read023, timeColumns, withHoursPart } from './migration023';
 
 // ROW_COLUMNS of repo.js without checkInIp and checkOutIp: no attendance IP leaves the day page.
 const ROW_COLUMNS = [
@@ -120,32 +122,37 @@ export function listLateDays({ userIds, from, to }, trx = db) {
 
 /**
  * Leave entries of `userIds` touching `from`..`to`, with the note and who marked them (the month
- * Excel's "Leave note", the person month's Changes). Throws 1146 before migration 018.
+ * Excel's "Leave note", the person month's Changes), part 'hours' with fromTime and toTime for an
+ * hours leave (else null times). Throws 1146 before migration 018.
  * @param {{ userIds: number[], from: string, to: string }} range
  * @param {import('knex').Knex} [trx]
  */
-export function listLeaveEntries({ userIds, from, to }, trx = db) {
-  if (!userIds?.length) return Promise.resolve([]);
-  return trx('leaveEntries as l')
-    .leftJoin('users as c', 'c.id', 'l.createdBy')
-    .select(
-      'l.id',
-      'l.userId',
-      'l.fromDate',
-      'l.toDate',
-      'l.part',
-      'l.paid',
-      'l.leaveType',
-      'l.note',
-      'l.createdBy',
-      'l.createdAt',
-      'c.name as createdByName',
-    )
-    .whereIn('l.userId', userIds)
-    .where('l.fromDate', '<=', to)
-    .where('l.toDate', '>=', from)
-    .orderBy('l.fromDate', 'asc')
-    .orderBy('l.id', 'asc');
+export async function listLeaveEntries({ userIds, from, to }, trx = db) {
+  if (!userIds?.length) return [];
+  const rows = await read023((withTimes) =>
+    trx('leaveEntries as l')
+      .leftJoin('users as c', 'c.id', 'l.createdBy')
+      .select(
+        'l.id',
+        'l.userId',
+        'l.fromDate',
+        'l.toDate',
+        'l.part',
+        'l.paid',
+        'l.leaveType',
+        'l.note',
+        'l.createdBy',
+        'l.createdAt',
+        'c.name as createdByName',
+      )
+      .select(withTimes ? timeColumns('l') : [])
+      .whereIn('l.userId', userIds)
+      .where('l.fromDate', '<=', to)
+      .where('l.toDate', '>=', from)
+      .orderBy('l.fromDate', 'asc')
+      .orderBy('l.id', 'asc'),
+  );
+  return rows.map(withHoursPart);
 }
 
 /**

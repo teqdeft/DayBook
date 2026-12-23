@@ -207,7 +207,7 @@ test('an employee on the project gets the read-only page', async ({ signInAs }) 
   await expect(tabs.getByRole('link')).toHaveText(['Board', 'Files']);
 
   const band = page.getByRole('region', { name: 'Progress and phases' });
-  await expect(band).toContainText(/19 of 29 tasks done/);
+  await expect(band).toContainText(/19 of 32 tasks done/);
   await expect(band).toContainText('Your hours this month');
   await expect(page.getByText(/^Off track:|^At risk:|^On track:/)).toHaveCount(0);
   for (const name of ['Change deadline', /^Move to /, 'More phase actions', 'New task']) {
@@ -227,7 +227,7 @@ test('an employee on the project gets the read-only page', async ({ signInAs }) 
   await expect(page.getByRole('button', { name: DRAGGED, exact: true })).toHaveCount(0);
   await expect(
     page.getByText(
-      'Only your tasks and tasks for anyone on the project are shown. Progress counts all 29 tasks.',
+      'Only your tasks and tasks for anyone on the project are shown. Progress counts all 32 tasks.',
     ),
   ).toBeVisible();
 

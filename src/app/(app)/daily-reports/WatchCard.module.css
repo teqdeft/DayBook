@@ -1,0 +1,164 @@
+/* Tasks to watch across the team (CONTRACT 30): full width, rows on one grid (subgrid, so the
+   title, person and project columns line up across rows) with 1 px dividers. Under 1180 px the
+   project goes under the person; under 640 px a row stacks: the tag and the project, the title
+   and its meta, the person; every link there is 44 px tall. */
+.card {
+  overflow: hidden;
+}
+
+.card > .head {
+  padding: 18px 22px 16px;
+}
+
+/* the subtitle 2 px under the title, as on the canvas */
+.head h2 + p {
+  margin-top: 2px;
+}
+
+/* the outer tracks hold the row's 22 px side padding and half the 16 px column gap */
+.list {
+  display: grid;
+  grid-template-columns: calc(148px + 30px) minmax(0, 1fr) calc(220px + 16px) auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line);
+}
+
+.row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  grid-template-areas: 'tag main person project';
+  align-items: center;
+  gap: 6px 16px;
+  padding: 12px 22px;
+  border-bottom: 1px solid var(--line);
+}
+
+.row:last-child {
+  border-bottom: 0;
+}
+
+.tag {
+  grid-area: tag;
+}
+
+.main {
+  display: flex;
+  grid-area: main;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.title {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.meta {
+  font-size: var(--text-small);
+  line-height: 18px;
+  color: var(--muted);
+}
+
+.person {
+  display: flex;
+  grid-area: person;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: var(--text-small);
+  line-height: 18px;
+}
+
+.name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--ink);
+}
+
+.title:hover,
+a.name:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.project {
+  display: flex;
+  grid-area: project;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
+.more {
+  padding: 12px 20px;
+  border-top: 1px solid var(--line);
+}
+
+.capped {
+  padding: 0 22px 14px;
+  font-size: var(--text-small);
+  line-height: 18px;
+  color: var(--muted);
+}
+
+/* the text button gets a 44 px target on a phone and on touch (the Button's text variant has none) */
+@media (max-width: 640px), (pointer: coarse) {
+  .hit {
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 1179px) {
+  .list {
+    grid-template-columns: calc(148px + 30px) minmax(0, 1fr) calc(220px + 30px);
+  }
+
+  .row {
+    grid-template-areas:
+      'tag main person'
+      'tag main project';
+  }
+
+  .project {
+    justify-content: flex-start;
+  }
+}
+
+@media (max-width: 640px) {
+  .card > .head {
+    padding: 16px 16px 14px;
+  }
+
+  .list {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .row {
+    grid-template-areas:
+      'tag project'
+      'main main'
+      'person person';
+    padding: 12px 16px;
+  }
+
+  .title,
+  .name {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  .person {
+    min-height: 44px;
+  }
+
+  .project {
+    justify-content: flex-end;
+  }
+}

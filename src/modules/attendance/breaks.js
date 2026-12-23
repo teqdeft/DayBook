@@ -8,8 +8,10 @@ import { dayjs, formatDuration, now, nowDate, workDate as localDate } from '@/li
 import { notifications } from '@/modules/notifications';
 import { settings } from '@/modules/settings';
 import { timers } from '@/modules/timers';
+import { users } from '@/modules/users';
+import { getDay } from './calendarReads';
 import * as repo from './repo';
-import { breakMinutesWithin, forgottenBreakEnd, isOpenRow, nowToSecond, todayFor } from './rules';
+import { dayTime, forgottenBreakEnd, isOpenRow, nowToSecond, todayFor } from './rules';
 
 /**
  * @typedef {{ id: number, userId: number, attendanceId: number, workDate: string,
@@ -141,29 +143,39 @@ export async function endBreak({ user }) {
   };
 }
 
+/** The person's day of a work date (CONTRACT 25), for the leave hours of CONTRACT 32 H20. */
+async function dayOfUser(userId, workDate) {
+  const person = await users.findById(userId);
+  return person ? getDay({ person, date: workDate }) : null;
+}
+
 /**
  * A day's break minutes inside the caller's transaction, after a break ended or an away break was
  * saved (call it under the attendance row lock, so of two that end together exactly one sees the
  * crossing): `before` without that break, `total` with it, and whether it took the day over the
  * allowance (allowance above 0, before at or under it, total over it). Only finished breaks
- * count: a break still open counts once it ends, so it never crosses twice.
+ * count: a break still open counts once it ends, so it never crosses twice. Only the minutes
+ * outside the day's leave hours count: those inside don't use the allowance (CONTRACT 32 H20,
+ * dayTime's allowanceBreakMinutes).
  * @param {{ userId: number, workDate: string, breakId: number }} input
  * @param {import('knex').Knex.Transaction} trx
  * @returns {Promise<{ before: number, total: number, crossed: boolean,
  *   overAllowanceMinutes: number }>}
  */
 export async function breakTotalsIn({ userId, workDate, breakId }, trx) {
-  const [current, row, breaks] = await Promise.all([
+  const [current, row, breaks, day] = await Promise.all([
     settings.getAll(),
     repo.findByUserAndDate(userId, workDate, trx),
     repo.listBreaksByUserDate(userId, workDate, trx),
+    dayOfUser(userId, workDate),
   ]);
   const at = now();
   const tz = current.timezone;
+  const counted = (list) => dayTime({ row, breaks: list, day, at, tz }).allowanceBreakMinutes;
   const finished = breaks.filter((item) => item.endedAt);
-  const total = breakMinutesWithin(finished, row, at, tz);
+  const total = counted(finished);
   const others = finished.filter((item) => Number(item.id) !== Number(breakId));
-  const before = breakMinutesWithin(others, row, at, tz);
+  const before = counted(others);
   const allowance = Number(current.breakAllowanceMinutes) || 0;
   return {
     before,

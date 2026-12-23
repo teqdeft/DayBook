@@ -191,11 +191,7 @@ export default async function EmployeePage({ params, searchParams }) {
                       <ProjectLabel project={task.project} />
                       <p className={styles.taskTitle}>{task.title}</p>
                     </div>
-                    <Tag
-                      tone={task.stuck ? 'marigold' : 'neutral'}
-                      size="lg"
-                      className={styles.taskTag}
-                    >
+                    <Tag tone={task.tone} size="lg" className={styles.taskTag}>
                       {task.label}
                     </Tag>
                   </li>

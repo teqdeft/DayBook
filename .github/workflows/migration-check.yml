@@ -1,12 +1,17 @@
-# Migrations 018 (CONTRACT 25), 019 (CONTRACT 27), 020 (CONTRACT 28) and 021 (CONTRACT 29) on
-# MySQL 8.4, the engine production may run. Local development runs MariaDB 10.4 (XAMPP), so this is
-# where they meet MySQL 8.4 before the live migrate: migrate up from an empty database, down for 020
-# and then 019 (019's down can't drop project_files while task_file_links points at it), up again,
-# down for 018 only, up again, down for 020 only, up again, down for 021, up, down and up again (its
-# down puts back the created_by key InnoDB had generated, so it never stops with errno 1553), then
-# the 018, 019, 020 and 021 service tests, and the 1.13 and 1.14 service tests whose new grouped
-# and locking reads must pass MySQL 8.4's ONLY_FULL_GROUP_BY. It runs on main and pull requests to
-# main only, never on the deploy branch, and publishes nothing.
+# Migrations 018 (CONTRACT 25), 019 (CONTRACT 27), 020 (CONTRACT 28), 021 (CONTRACT 29), 022
+# (CONTRACT 30) and 023 (CONTRACT 32) on MySQL 8.4, the engine production may run. Local
+# development runs MariaDB 10.4 (XAMPP), so this is where they meet MySQL 8.4 before the live
+# migrate: migrate up from an empty database, down for 020 and then 019 (019's down can't drop
+# project_files while task_file_links points at it), up again, down for 023, 022 and then 018 (023
+# first: 022's and 018's downs drop the tables it adds its columns to; 018's down can't drop
+# leave_entries while leave_requests points at it: MySQL 8.4 refuses with errno 3730 after 018's
+# down has already dropped its columns and two tables, and leaves 018 half undone but recorded), up
+# again, down for 020 only, up again, down for 021, up, down and up again (its down puts back the
+# created_by key InnoDB had generated, so it never stops with errno 1553), down for 023 and 022, up,
+# down and up again, down for 023, up, down and up again (its two time columns on both leave
+# tables), then the 018, 019, 020 and 021 service tests, and the 1.13, 1.14 and 1.15 service tests
+# whose new grouped and locking reads must pass MySQL 8.4's ONLY_FULL_GROUP_BY. It runs on main and
+# pull requests to main only, never on the deploy branch, and publishes nothing.
 name: Migration check
 
 on:
@@ -101,8 +106,13 @@ jobs:
       - name: Migrate up again after 019
         run: node --disable-wasm-trap-handler node_modules/knex/bin/cli.js migrate:latest
 
-      - name: Migrate down for 018 only
-        run: node --disable-wasm-trap-handler node_modules/knex/bin/cli.js migrate:down 018_hr_tools.js
+      # 023 first (its columns sit on the tables 022 and 018 drop), then 022: 018's down can't drop
+      # leave_entries while leave_requests points at it (errno 3730).
+      - name: Migrate down for 023, 022, then 018
+        run: |
+          node --disable-wasm-trap-handler node_modules/knex/bin/cli.js migrate:down 023_leave_hours.js
+          node --disable-wasm-trap-handler node_modules/knex/bin/cli.js migrate:down 022_leave_requests.js
+          node --disable-wasm-trap-handler node_modules/knex/bin/cli.js migrate:down 018_hr_tools.js
 
       - name: Migrate up again after 018
         run: node --disable-wasm-trap-handler node_modules/knex/bin/cli.js migrate:latest
@@ -127,6 +137,42 @@ jobs:
         run: node --disable-wasm-trap-handler node_modules/knex/bin/cli.js migrate:down 021_task_work_status.js
 
       - name: Migrate up again after the second 021 down
+        run: |
+          node --disable-wasm-trap-handler node_modules/knex/bin/cli.js migrate:latest
+          node --disable-wasm-trap-handler node_modules/knex/bin/cli.js migrate:list
+
+      # 022 adds one table, leave_requests, in one CREATE TABLE; its down drops it (IF EXISTS).
+      # 023 goes down first: a 023 still recorded as run would never add its columns again.
+      - name: Migrate down for 023, then 022
+        run: |
+          node --disable-wasm-trap-handler node_modules/knex/bin/cli.js migrate:down 023_leave_hours.js
+          node --disable-wasm-trap-handler node_modules/knex/bin/cli.js migrate:down 022_leave_requests.js
+
+      - name: Migrate up again after 022
+        run: node --disable-wasm-trap-handler node_modules/knex/bin/cli.js migrate:latest
+
+      - name: Migrate down for 023, then 022 again
+        run: |
+          node --disable-wasm-trap-handler node_modules/knex/bin/cli.js migrate:down 023_leave_hours.js
+          node --disable-wasm-trap-handler node_modules/knex/bin/cli.js migrate:down 022_leave_requests.js
+
+      - name: Migrate up again after the second 022 down
+        run: |
+          node --disable-wasm-trap-handler node_modules/knex/bin/cli.js migrate:latest
+          node --disable-wasm-trap-handler node_modules/knex/bin/cli.js migrate:list
+
+      # 023 adds from_time and to_time to leave_entries and leave_requests, one ALTER per table;
+      # its down drops the columns still there, leave_requests first.
+      - name: Migrate down for 023
+        run: node --disable-wasm-trap-handler node_modules/knex/bin/cli.js migrate:down 023_leave_hours.js
+
+      - name: Migrate up again after 023
+        run: node --disable-wasm-trap-handler node_modules/knex/bin/cli.js migrate:latest
+
+      - name: Migrate down for 023 again
+        run: node --disable-wasm-trap-handler node_modules/knex/bin/cli.js migrate:down 023_leave_hours.js
+
+      - name: Migrate up again after the second 023 down
         run: |
           node --disable-wasm-trap-handler node_modules/knex/bin/cli.js migrate:latest
           node --disable-wasm-trap-handler node_modules/knex/bin/cli.js migrate:list
@@ -173,3 +219,23 @@ jobs:
           tests/services/projectTasksGiven.test.js
           tests/services/projectTasksWorkStatus.test.js
           tests/services/reportedDone.test.js
+
+      # The 1.15 reads (CONTRACT 30, 32): migrations 023 and 022 up and down again, then every new
+      # grouped query (the morning jobs' reads, the open lines, the Daily reports page) and locking
+      # read (a leave request's overlap read, approve and decline, leave by hours) meets MySQL 8.4's
+      # default ONLY_FULL_GROUP_BY and strict mode here before the live site. One file at a time, as
+      # the 1.13 step.
+      - name: The 1.15 service tests on MySQL 8.4
+        run: >-
+          npx vitest run
+          tests/services/migration023.test.js
+          tests/services/migration022.test.js
+          tests/services/attendanceLeaveAsks.test.js
+          tests/services/attendanceLeaveAskDecide.test.js
+          tests/services/blockedNotice.test.js
+          tests/services/dueReminders.test.js
+          tests/services/openLines.test.js
+          tests/services/dailyReports.test.js
+          tests/services/missedReportNudge.test.js
+          tests/services/slackQueueDms.test.js
+          tests/services/leaveHours.test.js

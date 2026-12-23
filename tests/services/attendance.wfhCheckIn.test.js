@@ -266,10 +266,15 @@ describe('lists, the pending count and the nav badge', () => {
     db.on('query', listen);
     expect(await dashboard.getNavBadges(admin)).toMatchObject({ corrections: 4 });
     db.removeListener('query', listen);
-    // Besides the company's settings (cached in-process outside tests) for today's date, and
-    // the My tasks count (CONTRACT 28, at most one query on project_tasks).
-    const counted = (sql) => !sql.includes('`settings`') && !sql.includes('project_tasks');
+    // Besides the company's settings (cached in-process outside tests) for today's date, the My
+    // tasks count (CONTRACT 28, at most one query on project_tasks) and the waiting leave count
+    // (CONTRACT 30, its own indexed count beside the badge SELECT).
+    const counted = (sql) =>
+      !sql.includes('`settings`') &&
+      !sql.includes('project_tasks') &&
+      !sql.includes('leave_requests');
     expect(queries.filter(counted)).toHaveLength(1);
     expect(queries.filter((sql) => sql.includes('project_tasks')).length).toBeLessThanOrEqual(1);
+    expect(queries.filter((sql) => sql.includes('leave_requests'))).toHaveLength(1);
   });
 });

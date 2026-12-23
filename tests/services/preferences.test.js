@@ -23,6 +23,7 @@ const DEFAULTS = {
   bellTone: 'chime',
   bellPreview: true,
   theme: 'system',
+  whatsNewSeen: '', // CONTRACT 31: no version seen yet
 };
 let alice;
 let bob;

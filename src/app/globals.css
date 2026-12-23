@@ -91,6 +91,8 @@
      viewer (white is above 4.5:1 on it over any page) */
   --photo-veil: rgba(5, 6, 16, 0.86);
   --photo-veil-text: #ffffff;
+  /* behind light-theme screenshots, in both themes (What's new pictures, CONTRACT 31) */
+  --picture-mat: #ffffff;
 
   /* type */
   --font-heading-stack: var(--font-heading), 'Schibsted Grotesk', system-ui, sans-serif;

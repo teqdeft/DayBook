@@ -1,0 +1,37 @@
+/* The first-open window (CONTRACT 31, Look): the Dialog at width 480, hung from a fixed top line
+   like the update pop-up, so the last slide's Done only moves its bottom edge. --wn-chrome is the
+   window's height without the picture, plus its margin (the slides' picture rule). */
+
+.window[role='dialog'] {
+  --wn-chrome: 383px;
+  --wn-chrome-sheet: 410px;
+}
+
+@media (min-width: 521px) {
+  .window[role='dialog'] {
+    align-self: flex-start;
+    margin-top: clamp(0px, calc(100dvh - 721px), calc(10dvh - 24px));
+  }
+}
+
+/* The title takes focus when the window opens: no ring on it (the X and the buttons keep theirs). */
+.titleText:focus-visible {
+  box-shadow: none;
+}
+
+.window[role='dialog'] .skip {
+  margin-right: auto;
+}
+
+/* The bottom sheet: Next full width first, Skip under it. */
+@media (max-width: 520px) {
+  .window[role='dialog'] .next {
+    order: -1;
+    flex-basis: 100%;
+  }
+
+  .window[role='dialog'] .skip {
+    order: 3;
+    margin-right: 0;
+  }
+}

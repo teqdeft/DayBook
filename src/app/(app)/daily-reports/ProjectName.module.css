@@ -1,0 +1,6 @@
+/* A requested project's label: the line colour with --ink-2 text (the prototype's plain label).
+   The doubled class outranks the label's colour class, whatever order the modules load in. */
+.requested.requested {
+  --label-bg: var(--line);
+  --label-text: var(--ink-2);
+}

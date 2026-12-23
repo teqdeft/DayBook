@@ -1,0 +1,21 @@
+/* From and To of a leave by hours (CONTRACT 32, Look): two columns under the part's help, in
+   both leave dialogs; the help sits under the row, not under a field. */
+.pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+}
+
+.timesHelp {
+  margin-top: 5px;
+  font-size: var(--text-tag);
+  line-height: 16px;
+  color: var(--muted);
+}
+
+/* Still two columns on a phone, 10 px apart (LeaveDialog.module.css .row.pair). */
+@media (max-width: 640px) {
+  .pair {
+    gap: 10px;
+  }
+}

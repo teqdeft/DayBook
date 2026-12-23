@@ -1,0 +1,96 @@
+/* Ask for leave and Cancel this request? (CONTRACT 30, Screens): Mark leave's layout and preview
+   box (attendance/LeaveDialog.module.css) without Person, Pay and Note. */
+.fields {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* First day and Last day side by side, also on a phone (two 150 px dates fit a 390 px sheet). */
+.row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+}
+
+/* Part of the day fills its field, each item an equal share (its four items in .parts,
+   CONTRACT 32). */
+.full,
+.parts {
+  display: flex;
+  width: 100%;
+}
+
+.full > *,
+.parts > * {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.optional {
+  font-weight: 400;
+  color: var(--muted);
+}
+
+/* The live preview: a grey box with the main line and one note per line. */
+.preview {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-height: 44px;
+  padding: 12px 14px;
+  border-radius: var(--radius-control);
+  background: var(--surface-muted);
+}
+
+.previewMain {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  color: var(--ink);
+}
+
+.note {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--muted);
+}
+
+.warn {
+  font-weight: 600;
+  color: var(--marigold-text);
+}
+
+.bad {
+  font-weight: 600;
+  color: var(--red-text);
+}
+
+.formError {
+  font-size: var(--text-small);
+  font-weight: 500;
+  line-height: 18px;
+  color: var(--red-text);
+}
+
+/* 44 px to tap each part of the day on a phone (the dialog's own footer buttons are 44 px). */
+@media (max-width: 640px) {
+  .fields .full,
+  .fields .parts {
+    height: auto;
+  }
+
+  .fields .full > *,
+  .fields .parts > * {
+    height: 44px;
+  }
+}
+
+/* Part of the day's four items in a 2 x 2 grid, so "Second half" stays whole (CONTRACT 32). */
+@media (max-width: 520px) {
+  .fields .parts {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 2px;
+  }
+}

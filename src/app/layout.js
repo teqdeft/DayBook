@@ -2,6 +2,7 @@ import { Figtree, Schibsted_Grotesk } from 'next/font/google';
 import LaunchSplash from '@/components/LaunchSplash';
 import ServiceWorker from '@/components/ServiceWorker';
 import { LAUNCH_SCRIPT } from '@/components/launchScript';
+import UpdateLanding from '@/components/update/UpdateLanding';
 import './globals.css';
 
 const heading = Schibsted_Grotesk({
@@ -42,6 +43,9 @@ export default function RootLayout({ children }) {
         {/* Runs while the HTML is parsed, before the splash below can paint (see launchScript.js). */}
         <script dangerouslySetInnerHTML={{ __html: LAUNCH_SCRIPT }} />
         <LaunchSplash />
+        {/* After Update now, the new page lifts the cover the old one left (CONTRACT 31, U14):
+            in the server HTML, shown only under html[data-update="landing"]. */}
+        <UpdateLanding />
         {children}
         <ServiceWorker />
       </body>

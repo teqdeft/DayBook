@@ -1,8 +1,10 @@
 // Loads and shapes the Attendance page (artboard 09). Server only (called from page.js). Every read
 // passes the viewer: HR and PMs never see an Admin's attendance (company rule). HR and Admins also
 // get the work-from-home requests card (CONTRACT 17, wfhCard.js), and in 1.10 (CONTRACT 25) the
-// leave type and pay, reminders, "4th this month", Needs a look and the leave coming up. The rows
-// and number cards are built in dayRows.js.
+// leave type and pay, reminders, "4th this month", Needs a look and the leave coming up. In 1.15
+// (CONTRACT 30) the Leave requests card (leaveRequestsCard.js) and, from its waiting list, the
+// Everyone table's "Asked for leave" (no extra query). The rows and number cards are built in
+// dayRows.js.
 import { can } from '@/lib/permissions';
 import { addDays, formatDayShort, isoWeekday, workDate as localDate } from '@/lib/time';
 import { attendance } from '@/modules/attendance';
@@ -10,6 +12,7 @@ import { FILTERS } from '@/modules/attendance/schemas';
 import { settings } from '@/modules/settings';
 import { kpis, pillsFor, tableRow } from './dayRows';
 import { loadRemindData } from './remindData';
+import { leaveRequestsCard } from './leaveRequestsCard';
 import { clockValue } from './rowActions';
 import { handledSinceFor, wfhCard } from './wfhCard';
 
@@ -54,6 +57,7 @@ function missingCard(missing, { canCorrect, viewerId, tz, today }) {
 function leaveCard({ date, today, onLeave, upcoming, holiday, canCorrect, available }) {
   return {
     date,
+    today,
     isToday: date === today,
     title: date === today ? 'On leave today' : `On leave, ${formatDayShort(date)}`,
     items: onLeave,
@@ -64,9 +68,12 @@ function leaveCard({ date, today, onLeave, upcoming, holiday, canCorrect, availa
   };
 }
 
-/** The HR-only reads: reminders, Needs a look and the leave coming up. */
+/**
+ * The HR-only reads: reminders, Needs a look, the leave coming up and the leave requests (null
+ * before migration 022; the card is extra, so a failed read leaves it out).
+ */
 function hrReads({ canCorrect, viewer, items, date, today, current }) {
-  if (!canCorrect) return [new Map(), null, []];
+  if (!canCorrect) return [new Map(), null, [], null];
   const tomorrow = addDays(today, 1);
   return Promise.all([
     loadRemindData({ items, date, today, viewer, settings: current }),
@@ -77,7 +84,18 @@ function hrReads({ canCorrect, viewer, items, date, today, current }) {
       to: addDays(today, UPCOMING_DAYS),
       limit: 5,
     }),
+    attendance
+      .listLeaveRequests({ viewer, handledSince: handledSinceFor(today), limit: 30 })
+      .catch(() => null),
   ]);
+}
+
+/** The Leave requests card without askedOn (a function stays on the server). */
+function leaveRequestsOf(list, { canCorrect, viewer, tz, today }) {
+  const card = canCorrect ? leaveRequestsCard(list, { viewer, tz, today }) : null;
+  if (!card) return { card: null, askedOn: () => null };
+  const { askedOn, ...data } = card;
+  return { card: data, askedOn };
 }
 
 /**
@@ -109,7 +127,8 @@ export async function loadAttendance({ user, date: asked, filter: askedFilter })
       attendance.nextHoliday(addDays(today, 1), { withinDays: HOLIDAY_DAYS }),
       hrReads({ canCorrect, viewer, items, date, today, current }),
     ]);
-  const [remind, needsLook, upcoming] = hr;
+  const [remind, needsLook, upcoming, leaveList] = hr;
+  const leaveRequests = leaveRequestsOf(leaveList, { canCorrect, viewer, tz, today });
   const ctx = {
     date,
     today,
@@ -121,6 +140,7 @@ export async function loadAttendance({ user, date: asked, filter: askedFilter })
     lateCounts,
     remind,
     calendarAvailable: calendar.available,
+    askedLeave: leaveRequests.askedOn(date),
   };
   const rows = attendance.filterDay(items, filter).map((item) => tableRow(item, ctx));
   return {
@@ -142,6 +162,7 @@ export async function loadAttendance({ user, date: asked, filter: askedFilter })
     // Remind all (builder D) for the Not checked in and On break filters on today.
     remindAll: remindAllFor({ rows, filter, isToday: date === today, canCorrect }),
     wfh: wfhCard(wfh, wfhWaiting, { viewer, tz, today }),
+    leaveRequests: leaveRequests.card,
     corrections: corrections && {
       total: corrections.total,
       items: corrections.items.map((item) => ({ ...item, own: item.userId === user.id })),

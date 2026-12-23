@@ -1,5 +1,6 @@
 // Employee detailed view (artboard 06): profile and five numbers for a range, the month
-// attendance calendar, hours by project, tasks to watch (stuck tasks) and the report history.
+// attendance calendar, hours by project, tasks to watch (blocked lines and stuck tasks, CONTRACT
+// 30) and the report history.
 // The person's day (CONTRACT 25) adds holidays and leave to the calendar and the history, and
 // a holiday never makes a task older. PMs see this page, so leave never carries its type or pay.
 import { AppError } from '@/lib/errors';
@@ -20,8 +21,9 @@ import {
 import { initials } from '@/lib/text';
 import { attendance as attendanceModule } from '@/modules/attendance';
 import { buildCalendar, calendarTitle } from './calendar';
-import { holidaysSince, tasksToWatch } from './employeeTasks';
+import { holidaysSince, TASK_LOOKBACK_DAYS, tasksToWatch } from './employeeTasks';
 import { buildHistory } from './history';
+import { listOpenLines } from './openLinesRepo';
 import * as repo from './repo';
 import {
   hoursBars,
@@ -34,8 +36,6 @@ import {
 import { todoToday } from './todo';
 
 export const DETAIL_RANGES = ['week', 'month', 'custom'];
-// Only tasks whose latest version was reported in the last 30 days are considered.
-const TASK_LOOKBACK_DAYS = 30;
 
 const min = (a, b) => (a < b ? a : b);
 const NBSP = String.fromCharCode(0xa0);
@@ -173,7 +173,9 @@ async function loadDetail({ person, period, monthDays, ctx }) {
       repo.listRevisions(userId, period.from, historyTo),
       repo.listOpenEditRequests(userId, period.from, historyTo),
       repo.hoursByProject({ from: period.from, to: period.end, userId }),
-      repo.listOpenTasks(userId, addDays(ctx.today, -TASK_LOOKBACK_DAYS)),
+      // Only lines whose latest version was reported in the last 30 days (TASK_LOOKBACK_DAYS);
+      // no active filter: a deactivated person's page still lists their open lines.
+      listOpenLines({ userIds: [userId], since: addDays(ctx.today, -TASK_LOOKBACK_DAYS) }),
       todoToday(person, ctx),
       loadDashboardCalendar({ from: spanFrom, to: spanTo }),
     ]);

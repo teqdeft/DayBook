@@ -2,7 +2,7 @@
 // and threads and refuses Node's WebAssembly memory reservation, so each one starts Node itself with
 // the trap handler off and a small V8 pool. A bare `knex migrate:latest` printed only "Aborted" on
 // the live server. The README's cPanel steps run migrations, seeds, doctor and reset the same way,
-// without npm, one command per code block (CONTRACT 28 and 29, README).
+// without npm, one command per code block (CONTRACT 28, 29 and 30, README).
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
@@ -171,6 +171,49 @@ describe('the scripts the host runs', () => {
     expect(existsSync(new URL('db/migrations/021_task_work_status.js', ROOT))).toBe(true);
   });
 
+  it('give the 1.15 steps the pull, the migrate line, the unlock line and the doctor line', () => {
+    // CONTRACT 30: one migration (022), no new npm dependency and no new setting; CONTRACT 32 adds
+    // a second (023, the times of leave by hours) to the same steps.
+    expect(cpanel).toContain(
+      'For 1.15 (leave requests, blocked and due notices, Daily reports), step by step:',
+    );
+    const steps = stepsFor('1.15');
+    expect(blocksOf(steps).map((block) => block.trim())).toEqual([
+      'git pull origin deploy',
+      lean('migrate:latest'),
+      lean('migrate:unlock'),
+      lean('migrate:latest'),
+      DOCTOR,
+    ]);
+    expect(steps).toContain('Lock wait timeout exceeded');
+    expect(steps).toContain('022_leave_requests.js');
+    expect(steps).toContain('023_leave_hours.js');
+    expect(steps).toContain('"Migration check"');
+  });
+
+  it('keep the 1.15 database update files when going back to 1.14, before the push', () => {
+    // 1.14 never reads leave_requests or the leave times, but Knex refuses a folder without a
+    // migration it has run: both files (022 and 023, CONTRACT 32) in one checkout line. Waiting
+    // requests are answered first: 1.14 has no screen that shows them.
+    const back = backSlice('To go back to 1.14, step by step:');
+    const files = ['db/migrations/022_leave_requests.js', 'db/migrations/023_leave_hours.js'];
+    expect(blocksOf(back).map((block) => block.trim())).toEqual([
+      'git revert --no-commit <the 1.15 commit>',
+      `git checkout <the 1.15 commit> -- ${files.join(' ')}`,
+      'git commit -m "Back to 1.14"',
+      'git push',
+      'git pull origin deploy',
+    ]);
+    for (const file of files) {
+      expect(back.indexOf(file), file).toBeLessThan(back.indexOf('git push'));
+      expect(existsSync(new URL(file, ROOT)), file).toBe(true);
+    }
+    const flat = back.replace(/\s+/g, ' ');
+    const clear = flat.indexOf('approve or decline every request on the Leave requests card');
+    expect(clear).toBeGreaterThan(-1);
+    expect(clear).toBeLessThan(flat.indexOf('1. On your computer'));
+  });
+
   it('run no host command through npm run, and npm ci only to install', () => {
     // npm commands abort on the host. Local development (Getting started, Scripts) keeps npm run.
     const commands = blocksOf(cpanel);
@@ -204,5 +247,13 @@ describe('the scripts the host runs', () => {
     expect(notes.replace(/\s+/g, ' ')).toContain(
       'one database update (migration 021 adds three columns and two indexes to `project_tasks`)',
     );
+    expect(notes.replace(/\s+/g, ' ')).toContain(
+      'two database updates (migration 022 adds the `leave_requests` table, migration 023 adds two time columns to `leave_entries` and `leave_requests`)',
+    );
+  });
+
+  it('list leave by hours in Changes from the build guide (CONTRACT 32)', () => {
+    const changes = readme.slice(readme.indexOf('Changes from the build guide'));
+    expect(changes).toContain('**Leave by hours** (company request, CONTRACT 32, Daybook 1.15)');
   });
 });

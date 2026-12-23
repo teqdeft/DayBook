@@ -1,7 +1,8 @@
 // Scripts that run before the page paints. The launch check for LaunchSplash (src/app/layout.js),
 // which also applies the theme kept in localStorage, and the signed-in layout's theme script
 // (ThemeSync, CONTRACT 21). A plain module (not 'use client') so the root layout gets the string
-// itself.
+// itself. Since 1.15 (CONTRACT 31, U13) the launch script runs the update's hand-off lines first.
+import { HANDOFF_SCRIPT } from '@/components/update/handoff';
 import { THEME_STORAGE_KEY } from '@/lib/theme';
 
 /** sessionStorage key: set the first time Daybook opens in a window, so reloads don't replay. */
@@ -16,8 +17,11 @@ const FORCED_THEMES = Object.freeze(['light', 'dark']);
  * data-launch="skip" on <html>, which hides it before the first paint.
  * First it puts the theme kept in localStorage on <html> (only 'light' or 'dark'; anything else
  * follows the computer), so pages don't flash. Blocked storage just follows the computer.
+ * Before all that, HANDOFF_SCRIPT: a page an update reloads into shows its landing cover (and
+ * skips the splash) from the first paint.
  */
-export const LAUNCH_SCRIPT = `(function () {
+export const LAUNCH_SCRIPT = `${HANDOFF_SCRIPT}
+(function () {
   var root = document.documentElement;
   try {
     var theme = localStorage.getItem('${THEME_STORAGE_KEY}');

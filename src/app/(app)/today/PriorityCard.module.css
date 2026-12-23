@@ -16,6 +16,8 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
+  /* A jump to #priority-tasks (the due bell, CONTRACT 30) lands under the top bar. */
+  scroll-margin-top: var(--main-padding-y);
 }
 
 .priorityCell {

@@ -14,6 +14,7 @@ import {
   workDate as localDate,
 } from '@/lib/time';
 import { attendance } from '@/modules/attendance';
+import { formatAmount } from '@/modules/attendance/leaveHours';
 import { dashboard } from '@/modules/dashboard';
 import { settings } from '@/modules/settings';
 import { subtitleOf, switcherOf } from '../../month/monthWords';
@@ -37,8 +38,11 @@ async function load(viewer, userId, month) {
   }
 }
 
-/** The six numbers of the profile card. */
-function statsOf(totals, period) {
+/**
+ * The six numbers of the profile card; Leave is an amount ("1 day, 2h", CONTRACT 32), shown with
+ * AmountValue (`amount`).
+ */
+export function statsOf(totals, period) {
   const late = totals.lateDays ? `Late days, ${formatDuration(totals.lateMinutes)}` : 'Late days';
   const shortDays = totals.halfDays + totals.shortDays;
   return [
@@ -50,7 +54,7 @@ function statsOf(totals, period) {
         : ` of ${totals.workingDays}`,
       label: 'Days present',
     },
-    { key: 'leave', value: trimNumber(totals.leave.total), label: 'Leave days' },
+    { key: 'leave', value: formatAmount(totals.leave.total), label: 'Leave', amount: true },
     { key: 'absent', value: trimNumber(totals.absentDays), label: 'Absent days' },
     { key: 'late', value: String(totals.lateDays), label: late },
     {

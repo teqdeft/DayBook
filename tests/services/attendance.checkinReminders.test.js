@@ -1,7 +1,10 @@
 // The automatic check-in reminder (CONTRACT 25, item 5): due at the own late mark + 30 minutes,
 // once a day (two ticks, two workers), never on a weekend, a holiday or full-day leave, after the
 // split on first-half leave, stopped by HR's remind earlier that day, off at 0, never after the
-// day end or more than an hour late, and nothing but one warning before migration 018.
+// day end or more than an hour late, and nothing but one warning before migration 018. Since 1.15
+// (CONTRACT 30, L12) nobody is reminded while waiting for HR's answer about the day: a waiting
+// leave request (full day or first half) or a pending work-from-home request; before migration
+// 022 only the work-from-home part counts.
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db } from '@/lib/db';
 import { logger } from '@/lib/logger';
@@ -31,7 +34,9 @@ beforeEach(async () => {
   for (const table of ['attendanceReminders', 'notifications', 'auditLogs', 'slackOutbox']) {
     await db(table).del();
   }
-  for (const table of ['attendance', 'leaveEntries', 'holidays']) await db(table).del();
+  for (const table of ['leaveRequests', 'wfhRequests', 'attendance', 'leaveEntries', 'holidays']) {
+    await db(table).del();
+  }
   // Only the people a test creates are due.
   await db('users').whereNot({ id: hr.id }).update({ status: 'deactivated' });
   await setSettings({
@@ -181,5 +186,103 @@ describe('before migration 018', () => {
     expect(warnings).toHaveLength(1);
     expect(error).not.toHaveBeenCalled();
     expect(await db('notifications').count({ n: '*' }).first()).toEqual({ n: 0 });
+  });
+});
+
+describe('waiting for HR (CONTRACT 30, L12)', () => {
+  const ask = (user, part, status = 'waiting', extra = {}) =>
+    db('leaveRequests').insert({
+      userId: user.id,
+      fromDate: TODAY,
+      toDate: TODAY,
+      part,
+      leaveType: 'sick',
+      status,
+      ...extra,
+    });
+
+  it('a waiting full-day or first-half request and a pending WFH request skip; a second half, declined or cancelled one and approved WFH do not', async () => {
+    const full = await person('Asha Full');
+    const morning = await person('Bina Morning');
+    const afternoon = await person('Chetan Afternoon');
+    const declined = await person('Dev Declined');
+    const cancelled = await person('Esha Cancelled');
+    const home = await person('Farah Home');
+    const homeOk = await person('Gopal Home Approved');
+    const later = await person('Hari Later');
+    await ask(full, 'full');
+    await ask(morning, 'first_half');
+    await ask(afternoon, 'second_half');
+    await ask(declined, 'full', 'declined', { decidedBy: hr.id, decidedAt: at('09:00') });
+    await ask(cancelled, 'full', 'cancelled', { decidedBy: cancelled.id, decidedAt: at('09:00') });
+    // A waiting request for other days doesn't cover today.
+    await ask(later, 'full', 'waiting', { fromDate: '2026-11-20', toDate: '2026-11-23' });
+    await db('wfhRequests').insert({
+      userId: home.id,
+      fromDate: '2026-11-18',
+      toDate: '2026-11-20',
+      status: 'pending',
+      reason: 'Plumber visit',
+    });
+    await db('wfhRequests').insert({
+      userId: homeOk.id,
+      fromDate: TODAY,
+      toDate: TODAY,
+      status: 'approved',
+      reason: 'Again',
+      handledBy: hr.id,
+      handledAt: at('09:00'),
+    });
+
+    expect(await tick()).toEqual({ reminded: 5 });
+    const told = await db('notifications')
+      .where({ type: 'attendance.checkin_reminder' })
+      .select('userId');
+    expect(told.map((row) => Number(row.userId)).sort((a, b) => a - b)).toEqual(
+      [afternoon, declined, cancelled, homeOk, later].map((user) => Number(user.id)),
+    );
+    expect(await remindersOf(full)).toHaveLength(0);
+    expect(await remindersOf(morning)).toHaveLength(0);
+    expect(await remindersOf(home)).toHaveLength(0);
+  });
+
+  it("a waiting request of someone who can't ask now (a PM) doesn't count; nobody due reads nothing", async () => {
+    const priya = await person('Priya Sharma');
+    await ask(priya, 'full');
+    await db('users').where({ id: priya.id }).update({ role: 'pm' });
+    // A PM has no attendance.self: nobody is due, so the waiting requests aren't read at all.
+    const queries = [];
+    const watch = (query) => queries.push(query.sql);
+    db.on('query', watch);
+    try {
+      expect(await tick()).toEqual({ reminded: 0 });
+    } finally {
+      db.off('query', watch);
+    }
+    expect(queries.some((sql) => /leave_requests|wfh_requests/.test(sql))).toBe(false);
+    expect(await attendance.listWaitingLeave({ date: TODAY })).toEqual([]);
+  });
+
+  it('before migration 022 only the pending WFH request skips, without an error', async () => {
+    const priya = await person('Priya Sharma');
+    const home = await person('Farah Home');
+    await ask(priya, 'full');
+    await db('wfhRequests').insert({
+      userId: home.id,
+      fromDate: TODAY,
+      toDate: TODAY,
+      status: 'pending',
+      reason: 'Plumber visit',
+    });
+    const error = vi.spyOn(logger, 'error');
+    await db.raw('RENAME TABLE `leave_requests` TO `leave_requests_hidden`');
+    try {
+      expect(await tick()).toEqual({ reminded: 1 });
+    } finally {
+      await db.raw('RENAME TABLE `leave_requests_hidden` TO `leave_requests`');
+    }
+    expect(await remindersOf(priya)).toHaveLength(1);
+    expect(await remindersOf(home)).toHaveLength(0);
+    expect(error).not.toHaveBeenCalled();
   });
 });

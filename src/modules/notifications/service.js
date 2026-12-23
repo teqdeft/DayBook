@@ -7,6 +7,7 @@ import * as repo from './repo';
 import { READ_IDS_MAX, notifySchema } from './schemas';
 
 const LIVE_LIMIT_MAX = 50;
+const EACH_CHUNK_ROWS = 500; // rows per INSERT statement of notifyEach (CONTRACT 30, Limits)
 const warnedTypes = new Set();
 
 /**
@@ -51,6 +52,59 @@ export async function notify(input, trx = db) {
     trx,
   );
   return ids.length;
+}
+
+/** A positive whole user id, or null. */
+function eachUserId(item) {
+  const id = Number(item?.userId);
+  return Number.isSafeInteger(id) && id > 0 ? id : null;
+}
+
+/**
+ * The items notifyEach writes: bad ids dropped, the first item per person and type kept, each
+ * parsed (and cut) as notify parses one.
+ */
+function eachRows(items) {
+  const seen = new Set();
+  const rows = [];
+  for (const item of Array.isArray(items) ? items : []) {
+    const userId = eachUserId(item);
+    if (userId === null) continue;
+    const { type, title, body, link } = notifySchema.parse({ ...item, userIds: [userId] });
+    const key = `${userId} ${type}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    rows.push({ userId, type, title, body, link });
+  }
+  return rows;
+}
+
+/**
+ * Creates many in-app notifications at once, each with its own words (CONTRACT 30: the morning
+ * due bell and the missed-report nudge). The same rows as notify (the bell's live check and the
+ * desktop push read them alike), written in one INSERT statement per 500 rows inside the caller's
+ * transaction, all with one created time. Items whose userId isn't a positive whole number are
+ * dropped; the first item per person and type wins (so two jobs' rows for one person never clash,
+ * and one job never writes two of its own). Titles are cut to 200, bodies to 500, links to 300.
+ * Every type must be listed in ALERT_TYPES (CONTRACT 26), as for notify.
+ * @param {Array<{ userId: number, type: string, title: string, body?: string | null,
+ *   link?: string | null }>} items for example [{ userId: 4, type: 'project_task.due',
+ *   title: 'Due today: Go live', body: 'On acme-store.', link: '/today#priority-tasks' }]
+ * @param {import('knex').Knex} [trx]
+ * @returns {Promise<number>} how many notifications were created (0, and no query, for none)
+ * @throws ZodError when a type or title is missing (a programming error); Error under Vitest when a
+ *   type has no alert level (production logs a warning instead)
+ */
+export async function notifyEach(items, trx = db) {
+  const rows = eachRows(items);
+  if (rows.length === 0) return 0;
+  for (const type of new Set(rows.map((row) => row.type))) checkClassified(type);
+  const at = nowDate();
+  const stamped = rows.map((row) => ({ ...row, createdAt: at, updatedAt: at }));
+  for (let start = 0; start < stamped.length; start += EACH_CHUNK_ROWS) {
+    await repo.insertMany(stamped.slice(start, start + EACH_CHUNK_ROWS), trx);
+  }
+  return stamped.length;
 }
 
 /**

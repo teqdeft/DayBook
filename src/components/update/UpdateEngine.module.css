@@ -1,0 +1,112 @@
+/* "Updated to Daybook X" with See what's new (CONTRACT 31, U14): the engine's own toast, drawn
+   like ToastProvider's and stacked under them in its slot (.stacked); in the same corner by itself
+   (.region) only without a ToastProvider. */
+.region {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 70;
+  pointer-events: none;
+}
+
+.stacked {
+  pointer-events: none;
+}
+
+.toast {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: 360px;
+  max-width: calc(100vw - 32px);
+  padding: 14px 12px 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 12px 32px color-mix(in srgb, var(--navy) 14%, transparent);
+  pointer-events: auto;
+  animation: landed-in var(--dur-toast-in) var(--ease-out);
+}
+
+.icon {
+  flex: none;
+  margin-top: 1px;
+  color: var(--green);
+}
+
+.text {
+  flex: 1;
+  min-width: 0;
+}
+
+.title {
+  font-size: var(--text-body);
+  font-weight: 600;
+  line-height: 22px;
+  color: var(--ink);
+}
+
+.body {
+  margin-top: 2px;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--muted);
+}
+
+.action {
+  margin-top: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--primary);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  cursor: pointer;
+}
+
+.action:hover {
+  color: var(--primary-hover);
+  text-decoration: underline;
+}
+
+.close {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  margin: -3px 0;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+}
+
+.close:hover {
+  background: var(--surface-muted);
+  color: var(--ink);
+}
+
+@keyframes landed-in {
+  from {
+    transform: translateY(var(--shift-toast));
+    opacity: 0;
+  }
+}
+
+@media (max-width: 640px) {
+  .region {
+    right: 16px;
+    bottom: 16px;
+    left: 16px;
+  }
+
+  .toast {
+    width: auto;
+    max-width: none;
+  }
+}

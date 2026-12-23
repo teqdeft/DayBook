@@ -13,7 +13,9 @@ import { settings } from '@/modules/settings';
 import { users } from '@/modules/users';
 import { dayPersonOf, loadCalendar, publicPerson } from './calendarReads';
 import { isPastLastSeen } from './checkoutEntered';
+import { isNoLeave } from './leaveHours';
 import { guard018Read } from './migration018';
+import { companyLeave } from './monthLeave';
 import * as monthRepo from './monthRepo';
 import { classifyDay, isListedDay, summarizePerson } from './monthRules';
 import { MONTH_FILTERS } from './monthSchemas';
@@ -223,7 +225,7 @@ const MATCHES = {
   late: (person) => person.lateDays > 0,
   short: (person) => person.halfDays + person.shortDays > 0,
   absent: (person) => person.absentDays > 0,
-  leave: (person) => person.leave.total > 0,
+  leave: (person) => !isNoLeave(person.leave.total), // only hours count too (CONTRACT 32)
   missing: (person) => person.missingCheckouts > 0,
 };
 
@@ -246,8 +248,7 @@ function monthTotals(summary, workingDays) {
     lateAverageMinutes: lateDays ? Math.round(lateMinutes / lateDays) : 0,
     shortDays: total(people, (person) => person.halfDays + person.shortDays),
     leftEarlyDays: total(people, (person) => person.leftEarlyDays),
-    leaveDays: total(people, (person) => person.leave.total),
-    unpaidLeaveDays: total(people, (person) => person.leave.unpaid),
+    ...companyLeave(people), // leave, unpaidLeave: amounts { days, minutes } (CONTRACT 32 H35)
     absentDays: total(people, (person) => person.absentDays),
     absentPeople: people.filter(MATCHES.absent).length,
   };

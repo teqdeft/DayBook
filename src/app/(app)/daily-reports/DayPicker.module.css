@@ -1,0 +1,26 @@
+/* The day picker (CONTRACT 30): the date input and "Show", both 44 px at every width. Below 1024 px
+   it takes its own row in the top bar and the input grows. */
+.form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.form .input {
+  width: 170px;
+}
+
+@media (max-width: 1023px) {
+  .form {
+    flex: 1 1 100%;
+  }
+
+  .form .input {
+    flex: 1 1 auto;
+    width: auto;
+  }
+
+  .show {
+    flex: none;
+  }
+}

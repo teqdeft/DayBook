@@ -92,6 +92,13 @@ describe('globals.css without light-dark()', () => {
     expect(fallback.has('--photo-veil-text')).toBe(false);
   });
 
+  it('keeps the mat behind the What’s new pictures white in both themes (CONTRACT 31)', () => {
+    // A plain :root token, not light-dark(): the pictures are light-theme screenshots.
+    expect(rootToken('--picture-mat')).toBe('#ffffff');
+    expect(themedTokens().has('--picture-mat')).toBe(false);
+    expect(fallbackTokens().has('--picture-mat')).toBe(false);
+  });
+
   it('covers the yellow project colour (CONTRACT 23)', () => {
     const fallback = fallbackTokens();
     expect(themedTokens().get('--label-yellow-bg')).toBe('#f6f2c0');

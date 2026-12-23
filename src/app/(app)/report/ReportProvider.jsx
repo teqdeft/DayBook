@@ -22,6 +22,7 @@ import {
 } from './reportState';
 import { clearBackup, writeBackup } from './reportBackup';
 import { useCarrySuggestions } from './useCarrySuggestions';
+import { refreshUnlessUpdating, useReportUnsaved } from './useReportUnsaved';
 import { useTimerFill } from './useTimerFill';
 
 const ReportContext = createContext(null);
@@ -293,7 +294,7 @@ export default function ReportProvider({ data, children }) {
       state.changes !== changes;
     if (!view?.version || view.version === state.version || busy) return;
     adopt(view);
-    router.refresh();
+    refreshUnlessUpdating(router); // not while an update waits (CONTRACT 31, U9b)
   }, [adopt, router]);
 
   // The autosave loop, and the changes still waiting when the person leaves: sent with keepalive
@@ -362,6 +363,7 @@ export default function ReportProvider({ data, children }) {
       else sendPending();
     };
   }, [block, saveDraftRows]);
+  useReportUnsaved({ live, autosaveRef, errors }); // Update now asks it first (CONTRACT 31, U10)
 
   // The day's timers and Fill report from timers; in required mode a draft's hours follow the
   // timers (after the autosave loop above exists, so a follow that saves goes out like typing).

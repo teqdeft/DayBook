@@ -630,7 +630,7 @@ describe('getNavBadges', () => {
     expect(await badges(null)).toEqual({ requests: 0, corrections: 0, myTasks: 0 });
   });
 
-  it('counts with one query, plus one for My tasks (CONTRACT 28)', async () => {
+  it('counts with one query, plus one for My tasks and one for leave (CONTRACT 28, 30)', async () => {
     // The company day comes from the settings cache, which is warm on a page load in the app
     // (tests read settings from the database unless the cache is turned on).
     settings.setCacheTtlForTests(60_000);
@@ -645,7 +645,11 @@ describe('getNavBadges', () => {
       settings.setCacheTtlForTests(null);
     }
     const myTasks = queries.filter((sql) => sql.includes('project_tasks'));
-    expect(queries.length - myTasks.length).toBe(1);
+    // CONTRACT 30: waiting leave requests are their own indexed count beside the badge SELECT
+    // (never inside it, so a missing table can't wipe the other badges).
+    const leave = queries.filter((sql) => sql.includes('leave_requests'));
+    expect(queries.length - myTasks.length - leave.length).toBe(1);
     expect(myTasks.length).toBeLessThanOrEqual(1); // projectTasks.countMineDue: one count
+    expect(leave).toHaveLength(1); // attendance.countWaitingLeave: one count
   });
 });

@@ -1,8 +1,10 @@
 // The Team board's rows (artboard 05): each person's group, Report cell, live status (CONTRACT
 // 15), today's to-do (CONTRACT 24) and, for someone off today, the tag (CONTRACT 25: leave, a
-// holiday or a day off; never the leave type or pay). Pure: team.js does the reads.
-import { formatDuration, formatTime } from '@/lib/time';
+// holiday or a day off; never the leave type or pay), and while today's leave hours run the
+// "On leave until 4:00 PM" tag (CONTRACT 32 H44; times only). Pure: team.js does the reads.
+import { clockToMinutes, formatDuration, formatTime, toLocal } from '@/lib/time';
 import { initials } from '@/lib/text';
+import { attendance } from '@/modules/attendance';
 import { todoOf } from './todo';
 import { isOff, isoOrNull } from './shared';
 
@@ -21,18 +23,55 @@ function groupOf(row) {
 }
 
 /**
- * The tag of someone off today (CONTRACT 25): "On leave" or "On leave, first half" teal, "Holiday"
- * green, "Day off" neutral; never the leave type or pay. Null for everyone else.
+ * A day's leave hours clipped to the shift (H11): minutes after midnight and the end's clock
+ * ('HH:mm'), or null (no leave by hours, or hours wholly outside the shift).
+ */
+function hoursWindow(day) {
+  const leave = day?.leave;
+  if (leave?.part !== 'hours' || !leave.fromTime || !leave.toTime) return null;
+  const from = Math.max(clockToMinutes(leave.fromTime), clockToMinutes(day.shiftStart));
+  const until =
+    clockToMinutes(leave.toTime) > clockToMinutes(day.shiftEnd) ? day.shiftEnd : leave.toTime;
+  const to = clockToMinutes(until);
+  return to > from ? { from, to, until } : null;
+}
+
+/** "On leave until 4:00 PM" (U+00A0 before PM, CONTRACT 32 H41). */
+const untilText = (clock) => `On leave until ${attendance.clockText(clock)}`;
+
+/**
+ * The tag of someone off today (CONTRACT 25): "On leave", "On leave, first half" or, for leave by
+ * hours that start the shift, "On leave until 11:30 AM" (CONTRACT 32 H21) teal, "Holiday" green,
+ * "Day off" neutral; never the leave type or pay. Null for everyone else.
  * @returns {{ label: string, tone: 'teal' | 'green' | 'neutral' } | null}
  */
 export function offTagOf({ presence, day }) {
   if (presence === 'holiday') return { label: 'Holiday', tone: 'green' };
   if (presence === 'day_off') return { label: 'Day off', tone: 'neutral' };
   if (presence !== 'on_leave') return null;
+  const window = hoursWindow(day);
+  if (window) return { label: untilText(window.until), tone: 'teal' };
   return {
     label: day?.leave?.part === 'first_half' ? 'On leave, first half' : 'On leave',
     tone: 'teal',
   };
+}
+
+/**
+ * The "On leave until 4:00 PM" tag (CONTRACT 32 H44) while `at` is inside today's leave hours of
+ * `day` (any from to to, the end not included), else null. Times only, never the type or pay.
+ * @param {{ day: PersonDay | null, at: import('dayjs').Dayjs | Date, tz: string }} input at in
+ *   company time = ctx.now
+ * @returns {{ label: string, tone: 'teal' } | null}
+ */
+export function leaveTag({ day, at, tz }) {
+  const window = hoursWindow(day);
+  if (!window || !at) return null;
+  const local = toLocal(at, tz);
+  if (local.format('YYYY-MM-DD') !== day.date) return null;
+  const minutes = local.hour() * 60 + local.minute();
+  if (minutes < window.from || minutes >= window.to) return null;
+  return { label: untilText(window.until), tone: 'teal' };
 }
 
 /**
@@ -53,7 +92,8 @@ function boardReportStatus({ checkedIn, reportStatus, off }, due) {
 /**
  * One team board row. Logged is the submitted report's total. reportLabel is the Report cell's
  * words when they aren't the status's own ('Due 6:30 PM'). offTag is the Off today group's tag
- * (offTagOf) and lateMinutes the effective late (CONTRACT 25). onBreak, breakSince and workingOn
+ * (offTagOf), leaveTag the tag during today's leave hours for the other groups (leaveTag,
+ * CONTRACT 32 H44) and lateMinutes the effective late (CONTRACT 25). onBreak, breakSince and workingOn
  * are the live status (CONTRACT 15). todo is today's to-do (CONTRACT 24, null without lines) and
  * noTodo says "No to-do yet": checked in, report not submitted, no lines. Projects are the
  * submitted report's projects with hours; before submit only the running timer's project shows
@@ -79,6 +119,7 @@ export function boardRow(row, labels, ctx, live) {
     href: `/team/${row.id}`,
     group,
     offTag: group === 'off' ? offTagOf(row) : null,
+    leaveTag: group === 'off' ? null : leaveTag({ day: row.day, at: ctx.now, tz: ctx.tz }),
     checkInAt: isoOrNull(row.checkInAt),
     checkOutAt: isoOrNull(row.checkOutAt),
     checkIn: checkedIn ? formatTime(row.checkInAt, ctx.tz) : null,

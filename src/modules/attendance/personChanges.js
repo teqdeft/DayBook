@@ -5,6 +5,7 @@
 // never the audit IP. A day is written "Fri, 13 Nov", a time "6:41 PM".
 import { formatClock, formatDayShort, formatDuration, formatTimeAmPm } from '@/lib/time';
 import { LEAVE_TYPE_LABELS, PART_LABELS } from './calendar';
+import { hoursText, partOfRow } from './leaveHours';
 import { formatDayRange } from './wording';
 
 /** The attendance actions the person month lists, oldest kinds first. */
@@ -160,12 +161,18 @@ function attendanceText(entry, { who, day, tz }) {
   }
 }
 
-/** "Casual, paid, full day". */
+/** The part's words: "full day", "first half", or the times of leave by hours (CONTRACT 32). */
+function partWords(leave) {
+  const read = leave?.fromDate ? partOfRow({ ...leave, part: leave.part ?? 'full' }) : null;
+  if (read?.part === 'hours' && read.fromTime) return hoursText(read);
+  return (PART_LABELS[leave?.part] ?? PART_LABELS.full).toLowerCase();
+}
+
+/** "Casual, paid, full day", "Casual, paid, 9:30 AM to 11:30 AM". */
 function leaveKind(leave) {
   const type = LEAVE_TYPE_LABELS[leave?.leaveType] ?? LEAVE_TYPE_LABELS.casual;
   const pay = leave?.paid === false ? 'unpaid' : 'paid';
-  const part = (PART_LABELS[leave?.part] ?? PART_LABELS.full).toLowerCase();
-  return `${type}, ${pay}, ${part}`;
+  return `${type}, ${pay}, ${partWords(leave)}`;
 }
 
 const LEAVE_VERBS = {
@@ -174,12 +181,13 @@ const LEAVE_VERBS = {
   'leave.delete': 'removed leave for',
 };
 
-function leaveText(entry, { who }) {
+function leaveText(entry, { who, today }) {
   const leave = entry.action === 'leave.delete' ? entry.before : (entry.after ?? entry.before);
   const verb = LEAVE_VERBS[entry.action];
   if (!verb || !leave?.fromDate) return null;
+  const days = formatDayRange(leave.fromDate, leave.toDate ?? leave.fromDate, today);
   return {
-    title: `${who} ${verb} ${formatDayRange(leave.fromDate, leave.toDate ?? leave.fromDate)}`,
+    title: `${who} ${verb} ${days}`,
     details: [leaveKind(leave)],
     note: leave.note ?? null,
   };
@@ -191,16 +199,17 @@ function leaveText(entry, { who }) {
  *   entityId: number, before: object | null, after: object | null, reason: string | null,
  *   createdAt: Date }} entry an audit row (listForEntities)
  * @param {{ actors: Map<number, { id: number, name: string }>, rowDates: Map<number, string>,
- *   tz: string, own: boolean }} ctx own = the viewer is the person (no notes)
+ *   tz: string, own: boolean, today?: string }} ctx own = the viewer is the person (no notes);
+ *   today = the company's date (a leave's days in another year gain their year)
  * @returns {{ id: string, at: Date, actor: { id: number, name: string } | null, action: string,
  *   title: string, details: string[], reason: string | null, note: string | null,
  *   byLine: boolean } | null} byLine = the time line names who did it ("by Neha Kapoor, …")
  */
-export function changeView(entry, { actors, rowDates, tz, own }) {
+export function changeView(entry, { actors, rowDates, tz, own, today }) {
   const actor = entry.actorId ? (actors.get(Number(entry.actorId)) ?? null) : null;
   const who = actor?.name ?? 'Daybook';
   let text = null;
-  if (entry.entityType === 'leave') text = leaveText(entry, { who });
+  if (entry.entityType === 'leave') text = leaveText(entry, { who, today });
   else {
     const workDate = rowDates.get(Number(entry.entityId)) ?? entry.after?.workDate;
     if (workDate) text = attendanceText(entry, { who, day: formatDayShort(workDate), tz });
@@ -226,16 +235,16 @@ export function changeView(entry, { actors, rowDates, tz, own }) {
  * @param {{ id: number, fromDate: string, toDate: string, part: string, paid: boolean,
  *   leaveType: string, note: string | null, createdBy: number | null, createdByName?: string,
  *   createdAt: Date }} entry
- * @param {{ own: boolean }} ctx
+ * @param {{ own: boolean, today?: string }} ctx today = the company's date (as changeView)
  */
-export function leaveEntryChange(entry, { own }) {
+export function leaveEntryChange(entry, { own, today }) {
   const who = entry.createdByName ?? 'HR';
   return {
     id: `leave-entry:${entry.id}`,
     at: entry.createdAt,
     actor: entry.createdBy ? { id: entry.createdBy, name: who } : null,
     action: 'leave.create',
-    title: `${who} marked leave for ${formatDayRange(entry.fromDate, entry.toDate)}`,
+    title: `${who} marked leave for ${formatDayRange(entry.fromDate, entry.toDate, today)}`,
     details: [leaveKind(entry)],
     reason: null,
     note: own ? null : (entry.note ?? null),

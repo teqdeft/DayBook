@@ -1,7 +1,8 @@
 // My log's number cards: every duration reads in hours and minutes (a company request), and the
 // late average keeps the artboard's "14 minutes" until it reaches an hour. The person's day
 // (CONTRACT 25): days present may hold a half, a holiday or a day of leave reads as such, and a
-// half day of leave adds its line.
+// half day of leave adds its line. Leave by hours (CONTRACT 32): the day's note with its times and
+// the "On leave" count as an amount ("2 days, 3h", "4h 30m"), shown when it isn't nothing.
 import { describe, expect, it } from 'vitest';
 import { attendanceItems, dayRows, kpiCards, LOG_STATUS } from '@/app/(app)/log/logView';
 
@@ -75,6 +76,10 @@ describe("the person's day (CONTRACT 25)", () => {
         day({ status: 'holiday', holiday: { name: 'Diwali' } }),
         day({ status: 'on_leave', leave: { part: 'full', paid: true, leaveType: 'casual' } }),
         day({ status: 'not_checked_in', leave: { part: 'second_half' } }),
+        day({
+          status: 'not_checked_in',
+          leave: { part: 'hours', fromTime: '09:30', toTime: '11:30', paid: true },
+        }),
       ],
     });
     expect(rows.map((row) => [row.status, row.label, row.dayNote, row.note])).toEqual([
@@ -86,23 +91,29 @@ describe("the person's day (CONTRACT 25)", () => {
         'Second half on leave',
         "You didn't check in or write a report on this day.",
       ],
+      [
+        'not_checked_in',
+        'Not checked in',
+        'On leave, 9:30\u00a0AM to 11:30\u00a0AM',
+        "You didn't check in or write a report on this day.",
+      ],
     ]);
     expect(rows[0].action).toEqual({ kind: 'request', label: 'Request an edit' });
   });
 
   it('lists On leave in the attendance card only when there was some', () => {
-    const counts = (leave) => ({
-      attendance: { office: 3, wfh: 1, late: 0, notCheckedIn: 0.5, leave },
+    const counts = (leaveAmount) => ({
+      attendance: { office: 3, wfh: 1, late: 0, notCheckedIn: 0.5, leave: 1.5, leaveAmount },
     });
-    expect(attendanceItems(counts(0)).map((item) => item.key)).toEqual([
-      'office',
-      'wfh',
-      'late',
-      'missing',
-    ]);
-    expect(attendanceItems(counts(1.5)).slice(-2)).toEqual([
+    const keys = ['office', 'wfh', 'late', 'missing'];
+    expect(attendanceItems(counts({ days: 0, minutes: 0 })).map((item) => item.key)).toEqual(keys);
+    expect(attendanceItems(counts(undefined)).map((item) => item.key)).toEqual(keys);
+    expect(attendanceItems(counts({ days: 2, minutes: 180 })).slice(-2)).toEqual([
       { key: 'missing', label: 'Not checked in', color: 'red', value: '0.5 days' },
-      { key: 'leave', label: 'On leave', color: 'teal', value: '1.5 days' },
+      { key: 'leave', label: 'On leave', color: 'teal', value: '2 days, 3h' },
     ]);
+    // Minutes never become days (H33): a half day on 9:30 to 6:30 is 4h 30m.
+    expect(attendanceItems(counts({ days: 0, minutes: 270 })).at(-1).value).toBe('4h 30m');
+    expect(attendanceItems(counts({ days: 1, minutes: 0 })).at(-1).value).toBe('1 day');
   });
 });

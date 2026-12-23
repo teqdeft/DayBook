@@ -1,9 +1,10 @@
 // Every main screen opens for the roles that can use it, without console or page errors, and the
 // sidebar shows each role the right items (company rule: PMs have no Today or My log; PMs and
-// Admins have My tasks, CONTRACT 28, with Given by me since 1.14), with the screen's item marked
-// as the current page. Screens are [path, page title, sidebar item]. A project page opens on each
-// of its five tabs (CONTRACT 27), and the hours range works both on the projects table and on a
-// project's Hours tab.
+// Admins have My tasks, CONTRACT 28, with Given by me since 1.14; PMs and Admins have Daily
+// reports after Team since 1.15, CONTRACT 30), with the screen's item marked as the current page.
+// Screens are [path, page title, sidebar item]. A project page opens on each of its five tabs
+// (CONTRACT 27), and the hours range works both on the projects table and on a project's Hours
+// tab.
 import { PEOPLE, expect, open, problemsOf, sidebarLinks, test } from './support/fixtures.js';
 
 const GREETING = (name) => new RegExp(`^Good (morning|afternoon|evening), ${name}$`);
@@ -26,10 +27,20 @@ const ROLES = [
     role: 'PM',
     person: PEOPLE.pm,
     home: '/team',
-    nav: ['Projects', 'Team', 'My tasks', 'Screen time', 'Attendance', 'Requests', 'My settings'],
+    nav: [
+      'Projects',
+      'Team',
+      'Daily reports',
+      'My tasks',
+      'Screen time',
+      'Attendance',
+      'Requests',
+      'My settings',
+    ],
     screens: [
       ['/projects', 'Projects', 'Projects'],
       ['/team', 'Team dashboard', 'Team'],
+      ['/daily-reports', 'Daily reports', 'Daily reports'],
       ['/my-tasks', 'My tasks', 'My tasks'],
       // CONTRACT 29: Given by me and the Completed tab.
       ['/my-tasks?view=given&tab=completed', 'My tasks', 'My tasks'],
@@ -61,6 +72,7 @@ const ROLES = [
       'Overview',
       'My tasks',
       'Team',
+      'Daily reports',
       'Screen time',
       'Projects',
       'Attendance',
@@ -74,6 +86,7 @@ const ROLES = [
       ['/my-tasks', 'My tasks', 'My tasks'],
       ['/my-tasks?view=given', 'My tasks', 'My tasks'],
       ['/team', 'Team dashboard', 'Team'],
+      ['/daily-reports', 'Daily reports', 'Daily reports'],
       ['/screen-time', 'Screen time', 'Screen time'],
       ['/projects', 'Projects', 'Projects'],
       ['/attendance', 'Attendance', 'Attendance'],

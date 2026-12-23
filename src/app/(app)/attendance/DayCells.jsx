@@ -182,6 +182,7 @@ export function ActionCell({ row }) {
           <RowMenu
             person={menu.person}
             date={menu.date}
+            today={menu.today}
             leave={menu.leave}
             remind={menu.remind}
             canMarkLeave={menu.canMarkLeave}

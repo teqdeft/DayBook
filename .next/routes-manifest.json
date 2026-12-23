@@ -29,6 +29,14 @@
         {
           "key": "X-Content-Type-Options",
           "value": "nosniff"
+        },
+        {
+          "key": "x-daybook-build",
+          "value": "2c20f4ebb9f3.51243128418.1"
+        },
+        {
+          "key": "x-daybook-version",
+          "value": "1.15"
         }
       ],
       "regex": "^(?:/((?:[^/]+?)(?:/(?:[^/]+?))*))?(?:/)?$"
@@ -145,6 +153,30 @@
         "nxtPid": "nxtPid"
       },
       "namedRegex": "^/api/leave/(?<nxtPid>[^/]+?)(?:/)?$"
+    },
+    {
+      "page": "/api/leave-requests/[id]/approve",
+      "regex": "^/api/leave\\-requests/([^/]+?)/approve(?:/)?$",
+      "routeKeys": {
+        "nxtPid": "nxtPid"
+      },
+      "namedRegex": "^/api/leave\\-requests/(?<nxtPid>[^/]+?)/approve(?:/)?$"
+    },
+    {
+      "page": "/api/leave-requests/[id]/cancel",
+      "regex": "^/api/leave\\-requests/([^/]+?)/cancel(?:/)?$",
+      "routeKeys": {
+        "nxtPid": "nxtPid"
+      },
+      "namedRegex": "^/api/leave\\-requests/(?<nxtPid>[^/]+?)/cancel(?:/)?$"
+    },
+    {
+      "page": "/api/leave-requests/[id]/decline",
+      "regex": "^/api/leave\\-requests/([^/]+?)/decline(?:/)?$",
+      "routeKeys": {
+        "nxtPid": "nxtPid"
+      },
+      "namedRegex": "^/api/leave\\-requests/(?<nxtPid>[^/]+?)/decline(?:/)?$"
     },
     {
       "page": "/api/me/carry-suggestions/[taskId]/close",
@@ -783,6 +815,30 @@
       "namedRegex": "^/api/leave/preview(?:/)?$"
     },
     {
+      "page": "/api/leave-requests",
+      "regex": "^/api/leave\\-requests(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/leave\\-requests(?:/)?$"
+    },
+    {
+      "page": "/api/leave-requests/mine",
+      "regex": "^/api/leave\\-requests/mine(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/leave\\-requests/mine(?:/)?$"
+    },
+    {
+      "page": "/api/leave-requests/preview",
+      "regex": "^/api/leave\\-requests/preview(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/leave\\-requests/preview(?:/)?$"
+    },
+    {
+      "page": "/api/leave-requests/sick-today",
+      "regex": "^/api/leave\\-requests/sick\\-today(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/leave\\-requests/sick\\-today(?:/)?$"
+    },
+    {
       "page": "/api/me",
       "regex": "^/api/me(?:/)?$",
       "routeKeys": {},
@@ -957,10 +1013,28 @@
       "namedRegex": "^/api/users(?:/)?$"
     },
     {
+      "page": "/api/version",
+      "regex": "^/api/version(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/version(?:/)?$"
+    },
+    {
       "page": "/api/wfh-requests",
       "regex": "^/api/wfh\\-requests(?:/)?$",
       "routeKeys": {},
       "namedRegex": "^/api/wfh\\-requests(?:/)?$"
+    },
+    {
+      "page": "/api/whats-new",
+      "regex": "^/api/whats\\-new(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/whats\\-new(?:/)?$"
+    },
+    {
+      "page": "/api/whats-new/seen",
+      "regex": "^/api/whats\\-new/seen(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/whats\\-new/seen(?:/)?$"
     },
     {
       "page": "/ask",
@@ -997,6 +1071,12 @@
       "regex": "^/attendance/month(?:/)?$",
       "routeKeys": {},
       "namedRegex": "^/attendance/month(?:/)?$"
+    },
+    {
+      "page": "/daily-reports",
+      "regex": "^/daily\\-reports(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/daily\\-reports(?:/)?$"
     },
     {
       "page": "/dev/shell",

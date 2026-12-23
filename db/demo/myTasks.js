@@ -203,8 +203,17 @@ function newestLineAt(row, ctx) {
   return newest;
 }
 
-/** One hand status row, checked: an open task, a setter who counts, set after it was added. */
-function handRow(ctx, row, [status, key, offset, clock], afterLines = false) {
+/**
+ * One hand status row, checked: an open task, a setter who counts, set after it was added. Also
+ * used by dueTasks.js (1.15).
+ * @param {{ when: (offset: number, clock: string) => Date, users: Map<string, object>,
+ *   projects: Map<string, object>, rows?: object }} ctx rows: only for `afterLines`
+ * @param {object} row the project_tasks row
+ * @param {[string, string, number, string]} hand [status, who set it, offset, clock]
+ * @param {boolean} [afterLines] set 25 minutes after the newest line that counts, when later
+ * @returns {{ id: number, workStatus: string, workStatusAt: Date, workStatusBy: number }}
+ */
+export function handRow(ctx, row, [status, key, offset, clock], afterLines = false) {
   const project = [...ctx.projects.values()].find((item) => item.id === row.projectId);
   const setter = ctx.users.get(key);
   const counts =

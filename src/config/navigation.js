@@ -31,6 +31,13 @@ export const NAV_ITEMS = {
   },
   projects: { label: 'Projects', href: '/projects', icon: 'Folder', permission: 'project.request' },
   team: { label: 'Team', href: '/team', icon: 'Users', permission: 'team.view' },
+  // Daily reports (CONTRACT 30): every submitted report of a date for PMs and Admins; no badge.
+  dailyReports: {
+    label: 'Daily reports',
+    href: '/daily-reports',
+    icon: 'ClipboardList',
+    permission: 'team.view',
+  },
   // My tasks (CONTRACT 28): the open tasks a PM or Admin took or was given, on all their projects.
   // The badge counts the overdue ones and those due today, so it reads "due now", not "waiting".
   myTasks: {
@@ -103,6 +110,7 @@ export const NAVIGATION = {
   pm: [
     'projects',
     'team',
+    'dailyReports',
     'myTasks',
     'screenTime',
     'attendance',
@@ -119,6 +127,7 @@ export const NAVIGATION = {
     'today',
     'log',
     'team',
+    'dailyReports',
     'screenTime',
     'projects',
     'attendance',

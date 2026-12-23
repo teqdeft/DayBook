@@ -10,7 +10,8 @@
 //    turns Completed and stays, in the Completed group with "by you"; Undo brings it back, a second
 //    tick and Reopen open it again. It goes back to Simran.
 // 3. Simran picks Status In progress, Blocked, then Done for "Go live" in the task window on Today;
-//    the PM sees each chip in Given by me, and on Done the toast names the PM and his bell says
+//    the PM sees each chip in Given by me, on Blocked (CONTRACT 30) and on Done the toast names the
+//    PM (In progress tells nobody), and on Done his bell says
 //    "Simran Kaur says a task is done". The notice opens Given by me, Reported done, with the
 //    window open; he closes it, presses Mark complete (the row leaves, Completed counts one more)
 //    and Undo brings it back. The PM then sets it back to Pending.
@@ -424,19 +425,25 @@ test('Simran sets In progress, Blocked, then Done; the PM sees each and complete
   );
   await expect(window.getByText(HINT)).toBeVisible();
 
-  for (const [word, tabKey, tabWord] of [
-    ['In progress', 'in-progress', 'In progress'],
-    ['Blocked', 'blocked', 'Blocked'],
+  // CONTRACT 30: Blocked tells the task's creator and the project's PM (here both the PM).
+  for (const [word, tabKey, tabWord, told] of [
+    ['In progress', 'in-progress', 'In progress', []],
+    ['Blocked', 'blocked', 'Blocked', [PEOPLE.pm.name]],
   ]) {
     await test.step(`${word}: the toast, and the PM's chip`, async () => {
       const sent = workStatusSent(simran, ids.said);
       await buttons.getByRole('button', { name: word }).click();
       const answer = await sent;
       expect(answer.status()).toBe(200);
-      expect((await answer.json()).data).toMatchObject({ changed: true, toldNames: [] });
+      expect((await answer.json()).data).toMatchObject({ changed: true, toldNames: told });
       await expect(
         toasts(simran).getByText(`Status changed to ${word}.`, { exact: true }),
       ).toBeVisible();
+      const toast = toasts(simran)
+        .getByRole('listitem')
+        .filter({ hasText: `Status changed to ${word}.` });
+      if (told.length) await expect(toast).toContainText(`${told[0]} gets a notification.`);
+      else await expect(toast).not.toContainText('gets a notification.');
       await expect(buttons.getByRole('button', { name: word })).toHaveAttribute(
         'aria-pressed',
         'true',

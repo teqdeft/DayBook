@@ -6,6 +6,7 @@ import { toLocal } from '@/lib/time';
 import { settings } from '@/modules/settings';
 import { LEAVE_TYPE_LABELS, PART_LABELS } from './calendar';
 import { listDay } from './day';
+import { hoursText } from './leaveHours';
 import * as months from './monthExports';
 
 const WHERE_WORDS = {
@@ -32,10 +33,16 @@ export function dayTypeWords(day) {
   return day.holiday && day.weekday ? `Holiday: ${day.holiday.name}` : 'Day off';
 }
 
-/** "Full day", "First half"; for attendance.correct viewers ", casual, paid" after it. */
+/**
+ * "Full day", "First half", "9:30 AM to 11:30 AM" (leave by hours, plain spaces: CONTRACT 32 H41);
+ * for attendance.correct viewers ", casual, paid" after it.
+ */
 function leaveWords(leave, detail) {
   if (!leave) return '';
-  const part = PART_LABELS[leave.part] ?? PART_LABELS.full;
+  const hours = leave.part === 'hours' && leave.fromTime && leave.toTime;
+  const part = hours
+    ? hoursText(leave, { plain: true })
+    : (PART_LABELS[leave.part] ?? PART_LABELS.full);
   if (!detail || !leave.leaveType) return part;
   const type = (LEAVE_TYPE_LABELS[leave.leaveType] ?? '').toLowerCase();
   return `${part}, ${type}, ${leave.paid === false ? 'unpaid' : 'paid'}`;

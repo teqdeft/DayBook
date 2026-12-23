@@ -2,13 +2,18 @@
 // `myTasks`, projectTasks.countMineDue for PMs and Admins (the company's today from the settings),
 // 0 for employees, HR, a deactivated person and nobody, also when the person has nothing to
 // approve (the approval badges' early return). The wiring is checked against a stand-in count,
-// then the real count (overdue plus due today, B's mine.js).
+// then the real count (overdue plus due today, B's mine.js). CONTRACT 30: the Attendance badge
+// (`corrections`) adds the waiting leave requests the viewer may decide on: for HR and Admins, never
+// their own, an Admin's only for Admins, past ones too, only of people who can ask now (not a
+// deactivated person, a PM or someone not tracking); a PM gets 0; with migration 022 rolled down
+// the other badges stay as they were.
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db } from '@/lib/db';
 import { setNowForTests } from '@/lib/time';
 import { dashboard } from '@/modules/dashboard';
 import { projectTasks } from '@/modules/projectTasks';
 import { createUser, resetDatabase } from '../helpers/db.js';
+import { rollBackTo } from '../helpers/migrations.js';
 
 // The approval rights this file takes from one person, to reach the early return with a PM.
 const NO_APPROVALS = new Set();
@@ -166,5 +171,81 @@ describe('getNavBadges: myTasks from the real count', () => {
     expect(await dashboard.getNavBadges(people.ceo)).toMatchObject({ myTasks: 1 });
     expect(await dashboard.getNavBadges(people.meera)).toMatchObject({ myTasks: 0 });
     expect(await dashboard.getNavBadges(people.vishal)).toMatchObject({ myTasks: 0 });
+  });
+});
+
+describe('getNavBadges: waiting leave requests (CONTRACT 30)', () => {
+  let more;
+
+  /** A waiting request of the person (any days: the badge counts past ones too). */
+  const waiting = (user, fromDate) =>
+    db('leaveRequests').insert({
+      userId: user.id,
+      fromDate,
+      toDate: fromDate,
+      leaveType: 'casual',
+      status: 'waiting',
+    });
+
+  beforeAll(async () => {
+    more = {
+      gone: await createUser({ role: 'employee' }),
+      madePm: await createUser({ role: 'employee' }),
+      untracked: await createUser({ role: 'employee' }),
+    };
+    const { vishal, neha, meera } = people;
+    await waiting(vishal, '2026-11-20'); // past, still waiting: counted
+    await waiting(vishal, '2026-11-30');
+    await waiting(neha, '2026-11-27');
+    await waiting(meera, '2026-11-27');
+    await waiting(more.gone, '2026-11-27');
+    await waiting(more.madePm, '2026-11-27');
+    await waiting(more.untracked, '2026-11-27');
+    await db('leaveRequests').insert({
+      userId: vishal.id,
+      fromDate: '2026-11-26',
+      toDate: '2026-11-26',
+      leaveType: 'sick',
+      status: 'declined',
+      decidedBy: neha.id,
+      decidedAt: new Date(),
+    });
+    await db('users').where({ id: more.gone.id }).update({ status: 'deactivated' });
+    await db('users').where({ id: more.madePm.id }).update({ role: 'pm', tracksAttendance: false });
+    await db('users').where({ id: more.untracked.id }).update({ tracksAttendance: false });
+    await db('wfhRequests').insert({
+      userId: vishal.id,
+      fromDate: '2026-11-25',
+      toDate: '2026-11-25',
+      status: 'pending',
+      reason: 'Plumber visit',
+    });
+  });
+
+  afterAll(async () => {
+    await db('leaveRequests').delete();
+    await db('wfhRequests').delete();
+  });
+
+  it('counts for HR and Admins, never their own, an Admin’s only for Admins; a PM gets 0', async () => {
+    // HR: Vishal's two (one past) and his WFH request; not her own, not Meera's (an Admin).
+    expect(await dashboard.getNavBadges(people.neha)).toMatchObject({ corrections: 3 });
+    // The CEO: Vishal's two, Neha's, Meera's, the WFH request.
+    expect(await dashboard.getNavBadges(people.ceo)).toMatchObject({ corrections: 5 });
+    // Meera: not her own.
+    expect(await dashboard.getNavBadges(people.meera)).toMatchObject({ corrections: 4 });
+    expect(await dashboard.getNavBadges(people.pm)).toMatchObject({ corrections: 0 });
+    expect(await dashboard.getNavBadges(people.vishal)).toMatchObject({ corrections: 0 });
+  });
+
+  it('with migration 022 rolled down the other badges stay', async () => {
+    await rollBackTo(db, '022_leave_requests.js');
+    try {
+      expect(await dashboard.getNavBadges(people.neha)).toMatchObject({ corrections: 1 });
+      expect(await dashboard.getNavBadges(people.ceo)).toMatchObject({ corrections: 1 });
+      expect(await dashboard.getNavBadges(people.pm)).toMatchObject({ corrections: 0, myTasks: 3 });
+    } finally {
+      await db.migrate.latest();
+    }
   });
 });

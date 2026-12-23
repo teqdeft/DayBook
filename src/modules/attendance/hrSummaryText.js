@@ -5,6 +5,7 @@
 import { plural } from '@/lib/text';
 import { formatDayShort, formatDuration } from '@/lib/time';
 import { escapeSlackText } from '@/modules/slack/format';
+import { clockText, hoursText } from './leaveHours';
 
 export const MAX_NAMES = 15;
 const DOT = ' · ';
@@ -26,6 +27,20 @@ export function nameList(items, extra = null) {
 const esc = (name) => escapeSlackText(name);
 const line = (label, items, extra) => `*${label} (${items.length}):* ${nameList(items, extra)}`;
 const link = (origin) => `<${origin}/attendance|Open Attendance>`;
+
+/**
+ * "Priya Sharma", "Karan Mehta, first half", "Rohit Verma, until 11:30 AM" (hours that start the
+ * shift) or "Simran Kaur, 2:00 PM to 4:00 PM" (other hours); plain spaces (CONTRACT 32 H39, H41).
+ */
+function onLeaveName({ name, part, fromTime, toTime, startsShift }) {
+  if (part === 'hours' && fromTime && toTime) {
+    const when = startsShift
+      ? `until ${clockText(toTime, { plain: true })}`
+      : hoursText({ fromTime, toTime }, { plain: true });
+    return `${esc(name)}, ${when}`;
+  }
+  return PARTS[part] ? `${esc(name)}, ${PARTS[part]}` : esc(name);
+}
 
 function morningTitle({ notCheckedIn, late }) {
   const parts = [];
@@ -69,11 +84,7 @@ function morningLines(facts) {
         'Late',
         late.map(({ name, minutes }) => `${esc(name)} ${formatDuration(minutes)}`),
       ),
-    onLeave.length > 0 &&
-      line(
-        'On leave',
-        onLeave.map(({ name, part }) => (PARTS[part] ? `${esc(name)}, ${PARTS[part]}` : esc(name))),
-      ),
+    onLeave.length > 0 && line('On leave', onLeave.map(onLeaveName)),
     wfh.length > 0 && line('Working from home', wfh.map(esc)),
     waitingLine(facts.waiting),
     missing.count > 0 &&
@@ -86,7 +97,8 @@ function morningLines(facts) {
  * The morning summary for one recipient.
  * @param {{ date: string, time: string, notCheckedIn: Array<{ name: string,
  *   startsAt: string | null }>, late: Array<{ name: string, minutes: number }>,
- *   onLeave: Array<{ name: string, part: 'full' | 'first_half' | 'second_half' }>,
+ *   onLeave: Array<{ name: string, part: 'full' | 'first_half' | 'second_half' | 'hours',
+ *   fromTime?: string, toTime?: string, startsShift?: boolean }>,
  *   wfh: string[], waiting: { corrections: number, wfh: number },
  *   missing: { count: number, names: string[], label: string } }} facts time "10:00 AM";
  *   startsAt "11:00" for someone whose late mark hasn't passed; missing.label "from yesterday"

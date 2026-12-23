@@ -71,7 +71,7 @@ export default function ReportActions() {
           <PolishButton />
           {shown.checkOut ? <SubmitAndCheckOut primary={shown.checkOutPrimary} /> : null}
           {shown.submit ? (
-            <Button size="large" loading={submitting} onClick={() => submit()}>
+            <Button size="large" loading={submitting} onClick={() => submit()} data-update-report>
               {report.status === 'submitted' ? 'Update report' : 'Submit report'}
             </Button>
           ) : null}

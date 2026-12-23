@@ -4,20 +4,26 @@
 // Admins also the type and pay, and "Checked in" when they did), for HR and Admins the leave
 // coming up in the next 7 days, the next holiday within 60 days, and the buttons Mark leave (HR,
 // Admin), All leave (HR, Admin) and Holidays. PMs never see the type or pay (they aren't in data).
+// The coming up days and the next holiday gain their year outside today's (CONTRACT 30 Copy).
+// Leave by hours (CONTRACT 32) shows its times in place of the part ("9:30 AM to 11:30 AM").
 import { useState } from 'react';
 import { Info } from 'lucide-react';
 import Avatar from '@/components/Avatar';
 import Button from '@/components/Button';
 import Card, { CardHeader } from '@/components/Card';
-import { formatDayShort } from '@/lib/time';
 import { LEAVE_TYPE_LABELS, PART_LABELS } from '@/modules/attendance/calendar';
+import { hoursText } from '@/modules/attendance/leaveHours';
 import LeaveDialog from './LeaveDialog';
-import { leaveDaysLabel } from './leaveForm';
+import { dayRange, leaveDaysLabel } from './leaveForm';
 import styles from './LeaveCard.module.css';
 
-/** "Full day · Sick, paid · Checked in" (the type and pay only when the data has them). */
+/**
+ * "Full day · Sick, paid · Checked in", "9:30 AM to 11:30 AM · Casual, paid" (the type and pay
+ * only when the data has them).
+ */
 function subLine(item) {
-  const parts = [PART_LABELS[item.part] ?? PART_LABELS.full];
+  const hours = item.part === 'hours' && item.fromTime && item.toTime;
+  const parts = [hours ? hoursText(item) : (PART_LABELS[item.part] ?? PART_LABELS.full)];
   if (item.leaveType) {
     const type = LEAVE_TYPE_LABELS[item.leaveType] ?? LEAVE_TYPE_LABELS.other;
     parts.push(`${type}, ${item.paid === false ? 'unpaid' : 'paid'}`);
@@ -43,7 +49,7 @@ function OnLeaveList({ items }) {
   );
 }
 
-function ComingUp({ upcoming }) {
+function ComingUp({ upcoming, today }) {
   if (upcoming.length === 0) return null;
   return (
     <>
@@ -51,7 +57,7 @@ function ComingUp({ upcoming }) {
       <ul className={styles.lines}>
         {upcoming.map((item) => (
           <li key={`${item.user.id}-${item.fromDate}`}>
-            {item.user.name}, {leaveDaysLabel(item)}
+            {item.user.name}, {leaveDaysLabel(item, today)}
           </li>
         ))}
       </ul>
@@ -60,10 +66,11 @@ function ComingUp({ upcoming }) {
 }
 
 /**
- * @param {{ data: { date: string, isToday: boolean, title: string, items: object[],
- *   upcoming: object[], nextHoliday: { date: string, name: string } | null,
+ * @param {{ data: { date: string, today: string, isToday: boolean, title: string,
+ *   items: object[], upcoming: object[], nextHoliday: { date: string, name: string } | null,
  *   canCorrect: boolean, available: boolean } }} props items = listOnLeave(), upcoming =
- *   listUpcomingLeave() (HR and Admins only); available is false before migration 018
+ *   listUpcomingLeave() (HR and Admins only; its days gain their year outside today's, as the
+ *   next holiday's do); available is false before migration 018
  */
 export default function LeaveCard({ data }) {
   const [marking, setMarking] = useState(false);
@@ -74,10 +81,11 @@ export default function LeaveCard({ data }) {
       {data.available ? (
         <>
           <OnLeaveList items={data.items ?? []} />
-          {data.canCorrect ? <ComingUp upcoming={data.upcoming ?? []} /> : null}
+          {data.canCorrect ? <ComingUp upcoming={data.upcoming ?? []} today={data.today} /> : null}
           {data.nextHoliday ? (
             <p className={styles.muted}>
-              Next holiday: {data.nextHoliday.name}, {formatDayShort(data.nextHoliday.date)}
+              Next holiday: {data.nextHoliday.name},{' '}
+              {dayRange(data.nextHoliday.date, data.nextHoliday.date, data.today)}
             </p>
           ) : null}
           <div className={styles.buttons}>

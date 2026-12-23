@@ -4,8 +4,10 @@
 // missing_checkout (an unfixed missing check-out without a pending check_out correction, while
 // today is a working day for them without full-day leave). Holidays, days off and full-day leave
 // never qualify, and someone on second-half leave isn't asked after the split (PersonDay.dayEnd).
-// The skip messages are the ones HR reads in the toast.
+// Nobody is asked to check in while their leave hours of today run (CONTRACT 32 H23). The skip
+// messages are the ones HR reads in the toast.
 import { clockToMinutes, toLocal } from '@/lib/time';
+import { clockText, leaveWindow } from './leaveHours';
 
 export const REMIND_KINDS = ['check_in', 'break', 'check_out', 'missing_checkout'];
 
@@ -31,8 +33,26 @@ function todayDayOf(item, ctx) {
   return ctx.todayDays?.get(Number(item.user.id)) ?? null;
 }
 
+/**
+ * "{name} is on leave until 11:30 AM." while today's leave hours of the day run (F ≤ now < T,
+ * the window clipped to the shift) or the person reads on_leave because of them (H21, H23).
+ */
+function leaveHoursSkip(item, ctx, name) {
+  const { day } = item;
+  if (day?.leave?.part !== 'hours') return null;
+  const { shiftStart, shiftEnd, split } = day;
+  const window = leaveWindow({ leave: day.leave, shiftStart, shiftEnd, split });
+  if (!window) return null;
+  const at = nowMinutes(ctx);
+  const inside = at >= clockToMinutes(window.from) && at < clockToMinutes(window.to);
+  if (!inside && item.where !== 'on_leave') return null;
+  return `${name} is on leave until ${clockText(window.to)}.`;
+}
+
 function checkInSkip(item, ctx, name) {
   if (item.attendance) return `${name} has checked in.`;
+  const hours = leaveHoursSkip(item, ctx, name);
+  if (hours) return hours;
   if (item.where === 'on_leave') return `${name} is on leave today.`;
   if (item.where !== 'not_checked_in' || !item.day?.lateMark) return "Today isn't a working day.";
   const at = nowMinutes(ctx);

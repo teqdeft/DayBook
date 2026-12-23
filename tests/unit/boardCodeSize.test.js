@@ -156,6 +156,8 @@ describe("the 1.14 code outside the folders: Today's Priority tasks card and the
   const code = [
     `${TODAY}/PriorityCard.jsx`,
     `${TODAY}/priorityRows.js`,
+    // CONTRACT 30: Today's order (overdue first, then due today).
+    `${TODAY}/priorityOrder.js`,
     `${PAGE}/TaskCheck.jsx`,
     `${PAGE}/TaskUndoProvider.jsx`,
   ];

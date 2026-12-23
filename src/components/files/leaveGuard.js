@@ -12,9 +12,11 @@
 // Download, `startDownload`) goes through a hidden frame and the page is never left. A frame only
 // ever shows a page when the link failed (a missing file, one deleted meanwhile, signed out); then
 // the page asks the guard's question and, on yes, shows that error as the plain page it is, so a
-// failed download never stops the uploads without asking.
+// failed download never stops the uploads without asking. Since 1.15 (CONTRACT 31, U10, U11) a
+// held guard is an upload Update now waits for, and the question stays quiet during an update.
 import { useEffect } from 'react';
 import { plural } from '@/lib/text';
+import { isUpdating, registerUnsaved } from '@/components/update/unsavedWork';
 import { isInAppNavigation } from '@/components/useUnsavedChangesWarning';
 
 /** @type {Set<{ message: string, scope: 'tab' | 'page' }>} */
@@ -114,7 +116,7 @@ export function startDownload(href) {
 }
 
 function onBeforeUnload(event) {
-  if (guards.size === 0 || Date.now() < leavingUntil) return;
+  if (guards.size === 0 || Date.now() < leavingUntil || isUpdating()) return;
   event.preventDefault();
   event.returnValue = '';
 }
@@ -150,12 +152,15 @@ function onClick(event) {
 export function holdLeaveGuard(message, scope = 'tab') {
   const guard = { message, scope };
   guards.add(guard);
+  const unregister = registerUnsaved({ kind: 'upload' });
   if (guards.size === 1) {
     window.addEventListener('beforeunload', onBeforeUnload);
     document.addEventListener('click', onClick, true);
   }
   return () => {
-    if (!guards.delete(guard) || guards.size !== 0) return;
+    if (!guards.delete(guard)) return;
+    unregister();
+    if (guards.size !== 0) return;
     window.removeEventListener('beforeunload', onBeforeUnload);
     document.removeEventListener('click', onClick, true);
   };

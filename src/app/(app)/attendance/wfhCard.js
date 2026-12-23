@@ -2,8 +2,10 @@
 // decides on, then the ones handled in the last 7 days. A pending request whose last day has
 // passed is out of date (nobody decided in time): it shows as "Expired" with the handled ones, for
 // 7 days after that day. Pure (no database or server modules), so the wording is unit tested;
-// attendanceData.js loads the rows.
-import { addDays, formatDayShort, formatTimeAmPm, workDate } from '@/lib/time';
+// attendanceData.js loads the rows. The Leave requests card (CONTRACT 30) reuses the sent label and
+// the handled line with `withYear`: a day outside the company's current year gains its year there.
+import { addDays, formatTimeAmPm, workDate } from '@/lib/time';
+import { formatDayRange } from '@/modules/attendance/wording';
 
 /** Handled requests stay on the card this many days. */
 export const HANDLED_DAYS = 7;
@@ -13,21 +15,28 @@ export function handledSinceFor(today) {
   return addDays(today, -HANDLED_DAYS);
 }
 
+/** "Mon, 12 Oct"; with `withYear`, "Tue, 15 Dec 2026" when its year isn't today's. */
+const dayWords = (date, today, withYear) => formatDayRange(date, date, withYear ? today : null);
+
 /** "today", "yesterday" or "on Mon, 12 Oct" for a company date. */
-function onDay(date, today) {
+function onDay(date, today, withYear) {
   if (date === today) return 'today';
   if (date === addDays(today, -1)) return 'yesterday';
-  return `on ${formatDayShort(date)}`;
+  return `on ${dayWords(date, today, withYear)}`;
 }
 
-/** "Sent today at 10:12", "Sent yesterday at 5:20 PM", "Sent Mon, 12 Oct at 9:15". */
-export function sentLabel(createdAt, tz, today) {
+/**
+ * "Sent today at 10:12", "Sent yesterday at 5:20 PM", "Sent Mon, 12 Oct at 9:15" ("Sent Tue,
+ * 15 Dec 2026 at 10:12" with `withYear` in another year).
+ * @param {{ withYear?: boolean }} [options] withYear: the Leave requests card's (CONTRACT 30)
+ */
+export function sentLabel(createdAt, tz, today, { withYear = false } = {}) {
   const day = workDate(tz, createdAt);
   // Morning times read without "AM", as on the Requests cards; afternoon times keep "PM".
   const time = formatTimeAmPm(createdAt, tz).replace(' AM', '');
   if (day === today) return `Sent today at ${time}`;
   if (day === addDays(today, -1)) return `Sent yesterday at ${time}`;
-  return `Sent ${formatDayShort(day)} at ${time}`;
+  return `Sent ${dayWords(day, today, withYear)} at ${time}`;
 }
 
 /** Who decides on the viewer's own request (they can't). */
@@ -44,11 +53,13 @@ export function ownRequestNote(viewer) {
  * @param {{ status: string, user: { id: number }, handledBy: { id: number, name: string } | null,
  *   handledAt: Date | string | null, declineReason: string | null }} request status 'expired':
  *   a pending request whose days are over
- * @param {{ viewerId: number, tz: string, today: string }} ctx
+ * @param {{ viewerId: number, tz: string, today: string, withYear?: boolean }} ctx withYear: the
+ *   day gains its year outside today's ("on Wed, 30 Dec 2026"; the Leave requests card's)
  */
-export function handledLine(request, { viewerId, tz, today }) {
+export function handledLine(request, { viewerId, tz, today, withYear = false }) {
   if (request.status === 'expired') return 'Not decided in time';
-  const when = request.handledAt ? ` ${onDay(workDate(tz, request.handledAt), today)}` : '';
+  const day = request.handledAt ? workDate(tz, request.handledAt) : null;
+  const when = day ? ` ${onDay(day, today, withYear)}` : '';
   if (request.status === 'cancelled') {
     return `${request.user.id === viewerId ? 'You' : 'They'} cancelled it${when}`;
   }

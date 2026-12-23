@@ -1,0 +1,1463 @@
+<!doctype html>
+<!--
+  Daybook 1.15 · Update ready pop-up and What's new: clickable prototype (design only, 21 Dec 2026).
+  Not part of Daybook. The binding design for CONTRACT 31 (copied from scratch/design-1.15/update-popup/;
+  its brief.md holds the reasons). Pictures in update-and-whats-new/. Where it and CONTRACT 31 differ, CONTRACT 31 wins.
+
+  Built in the style of docs/design/leave-and-reports-prototype.html: the same tokens, fonts, sidebar,
+  top bar, cards, dialogs and toasts, and the same window.proto API.
+
+    window.proto.go(key, options) shows a screen and resolves with proto.state().
+    window.proto.set({ role, theme, reduceMotion, width, controls }) changes the look; proto.reset() starts again.
+
+  Screens (key and options):
+    page        { role }                                  the page with nothing open
+    popup       { role, kind: 'version' | 'fix', glimpse: 'open' | 'folded', slide }
+    later       { role }                                  after Later: the Update ready tab at the top
+    unsaved     { what: 'saving' | 'upload' | 'report' | 'report-failed' | 'report-invalid' | 'held' |
+                  'changes' | 'typing' }                  Update now's checks, in U10's order
+    update      { role, kind, phase: 'play' | 'cover' | 'restarting' | 'offline' | 'gave-up' | 'landing' | 'done',
+                  server: 'ready' | 'slow' | 'down' | 'offline', trigger: 'button' | 'anyway' | 'save', unfinished }
+    first-open  { role, slide }                           "What's new in Daybook 1.15", once per person
+    phone       { screen: 'popup' | 'slides-last' | 'later' | 'unsaved' | 'update' | 'first-open' }
+  Roles: employee (Simran Kaur), employee-untracked (Kavya Reddy, tracking off), hr (Neha Gupta),
+  pm (Riya Kapoor), admin (Arvind Menon, CEO), admin-tracked (Meera Pillai, checks in).
+  trigger 'save': a save in an old tab (for example Check in after Later) asks the page to refresh;
+  Daybook runs the update instead of letting Next reload the page by itself (U9b in CONTRACT 31).
+
+  Stand-ins: the pop-up announces "Daybook 1.16", which doesn't exist yet, so its slides borrow the
+  1.15 pictures in update-and-whats-new/ (840 by 480, 2x, cut from the binding 1.15 prototype). The waiting path is
+  shortened here: 8 s shows as 3 s and 90 s as 8 s. The reload stands in as 900 ms (the old frame
+  held at 80%) plus 300 ms for the new page to be ready (the bar creeps); on the live host this part
+  is the real reload and must be timed after a real deploy.
+  Buttons in a window that just opened, or whose notice just changed, ignore presses for 600 ms.
+  Motion: transform and opacity only; Reduce motion leaves 120 ms fades and no movement.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Daybook 1.15 · Update ready and What's new</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600&family=Schibsted+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+
+<style>
+/* Daybook design tokens, copied from src/app/globals.css through the 1.15 prototype. Light and dark in one list. */
+:root {
+  --font-heading: 'Schibsted Grotesk';
+  --font-body: 'Figtree';
+  --paper: light-dark(#f5f6fa, #0f1226);
+  --surface: light-dark(#ffffff, #1a1e3a);
+  --surface-muted: light-dark(#f8f9fc, #151935);
+  --track: light-dark(#eef0f6, #252a4d);
+  --line: light-dark(#e6e8f0, #2c3156);
+  --line-strong: light-dark(#dcdfea, #363c66);
+  --ink: light-dark(#1b1e33, #eceef7);
+  --ink-2: light-dark(#3e4460, #cdd1e6);
+  --muted: light-dark(#5b6178, #a0a5c3);
+  --navy: light-dark(#151833, #0b0d1f);
+  --navy-raised: light-dark(#20244a, #171a38);
+  --navy-active: light-dark(#2d3272, #262b66);
+  --navy-text: #c9cce0;
+  --navy-muted: #9ea2c4;
+  --navy-line: light-dark(#262a52, #1d2146);
+  --primary: light-dark(#3848d6, #8c97ff);
+  --primary-hover: light-dark(#2733a8, #a6aeff);
+  --primary-soft: light-dark(#e7e9fb, #262b5c);
+  --primary-text: light-dark(#26329a, #c3c9ff);
+  --marigold: #ffb020;
+  --marigold-ink: #3b2600;
+  --marigold-soft: light-dark(#fff1d6, #3a2c10);
+  --marigold-text: light-dark(#6b4500, #ffd48a);
+  --green: #0c8a5b;
+  --green-soft: light-dark(#e1f3eb, #12352a);
+  --green-text: light-dark(#09633f, #7fd8b3);
+  --red: #d12f3a;
+  --red-soft: light-dark(#fbe3e4, #3d1a22);
+  --red-text: light-dark(#9a1f28, #ff9aa3);
+  --violet: #7b45d6;
+  --red-on-surface: light-dark(#d12f3a, #ff6b76);
+  --label-blue-bg: light-dark(#e7e9fb, #262b5c); --label-blue-text: light-dark(#26329a, #c3c9ff); --label-blue: #3848d6;
+  --label-green-bg: light-dark(#e1f3eb, #12352a); --label-green-text: light-dark(#09633f, #7fd8b3); --label-green: #0c8a5b;
+  --label-violet-bg: light-dark(#eee7fa, #2c2350); --label-violet-text: light-dark(#55289f, #cdb5ff); --label-violet: #7b45d6;
+  --label-orange-bg: light-dark(#fdebdd, #3d2614); --label-orange-text: light-dark(#8a3f05, #ffbd85); --label-orange: #f07a1a;
+  --label-teal-bg: light-dark(#ddf1f5, #0f3440); --label-teal-text: light-dark(#0d5f72, #8adcee); --label-teal: #1a9bb8;
+  --label-pink-bg: light-dark(#fbe5ee, #3d1a2b); --label-pink-text: light-dark(#8e2350, #ffa3c4); --label-pink: #d6457a;
+  --urgent-bg: light-dark(#fff7e4, #2e2412);
+  --urgent-line: light-dark(#f8e2b0, #4d3a17);
+  --on-primary: light-dark(#ffffff, #0f1226);
+  --on-fill: #ffffff;
+  --placeholder: light-dark(#757575, #7d82a3);
+  --radius-tile: 12px;
+  --radius-pill: 999px;
+  --overlay: light-dark(rgba(21, 24, 51, 0.36), rgba(5, 6, 16, 0.6));
+  --focus-ring: 0 0 0 2px var(--surface), 0 0 0 4px var(--primary);
+  --shadow-menu: 0 12px 32px color-mix(in srgb, var(--navy) 14%, transparent);
+  --font-heading-stack: var(--font-heading), 'Schibsted Grotesk', system-ui, sans-serif;
+  --font-body-stack: var(--font-body), 'Figtree', system-ui, sans-serif;
+  --text-page-title: 30px; --text-card-title: 18px; --text-body: 15px; --text-small: 13px; --text-tag: 12px;
+  --sidebar-width: 240px; --main-padding-y: 28px; --main-padding-x: 32px; --block-gap: 22px;
+  --radius-card: 16px; --radius-control: 10px; --radius-cell: 8px; --radius-label: 6px;
+  --control-height: 44px; --control-height-compact: 40px; --pill-height: 36px;
+}
+:root { color-scheme: light; }
+:root[data-theme='dark'] { color-scheme: dark; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme='light']) { color-scheme: dark; } }
+
+:root {
+  /* motion (CONTRACT 28): the same numbers live in src/lib/motion/tokens.js */
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-decelerate: cubic-bezier(0.05, 0.7, 0.1, 1);
+  --ease-accelerate: cubic-bezier(0.3, 0, 0.8, 0.15);
+  --ease-press: cubic-bezier(0.4, 1, 0.6, 1);
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --dur-press: 110ms; --dur-fade: 120ms; --dur-lift: 150ms; --dur-room: 200ms; --dur-tick: 250ms; --dur-fold: 300ms;
+  --dur-glide: 350ms; --dur-fill: 500ms; --dur-in: 220ms; --dur-out: 160ms; --dur-toast-in: 200ms; --dur-toast-out: 150ms;
+  --shift-pop: 8px; --scale-pop: 0.98; --shift-toast: 12px; --shift-in: 8px; --shift-sheet: 16px;
+  --pc-h: 44px; --frame-left: 0px; --frame-width: 100vw; --tp: var(--dur-press) var(--ease-press);
+}
+@media (prefers-reduced-motion: reduce) {
+  :root:not(.motion-on) {
+    --dur-lift: 0ms; --dur-room: 0ms; --dur-tick: 0ms; --dur-fold: 0ms; --dur-glide: 0ms; --dur-fill: 0ms;
+    --dur-in: var(--dur-fade); --dur-out: var(--dur-fade); --dur-toast-in: var(--dur-fade); --dur-toast-out: var(--dur-fade);
+    --shift-pop: 0px; --scale-pop: 1; --shift-toast: 0px; --shift-in: 0px; --shift-sheet: 0px;
+  }
+}
+:root.motion-off {
+  --dur-lift: 0ms; --dur-room: 0ms; --dur-tick: 0ms; --dur-fold: 0ms; --dur-glide: 0ms; --dur-fill: 0ms;
+  --dur-in: var(--dur-fade); --dur-out: var(--dur-fade); --dur-toast-in: var(--dur-fade); --dur-toast-out: var(--dur-fade);
+  --shift-pop: 0px; --scale-pop: 1; --shift-toast: 0px; --shift-in: 0px; --shift-sheet: 0px;
+}
+
+/* ---------- base ---------- */
+*, *::before, *::after { box-sizing: border-box; }
+html.no-pc { --pc-h: 0px; }
+body { margin: 0; min-height: 100vh; padding-top: var(--pc-h); background: var(--paper); color: var(--ink); font-family: var(--font-body-stack); font-size: var(--text-body); line-height: 1.45; -webkit-font-smoothing: antialiased; }
+body.phone { background: var(--track); }
+h1, h2, h3, h4 { margin: 0; font-family: var(--font-heading-stack); color: var(--ink); }
+:focus { outline: none; }
+:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.num { font-family: var(--font-heading-stack); font-variant-numeric: tabular-nums; }
+button, input, select, textarea { font: inherit; color: inherit; letter-spacing: inherit; margin: 0; }
+button { background: none; border: 0; padding: 0; cursor: pointer; text-align: inherit; }
+ul, ol { margin: 0; padding: 0; list-style: none; }
+p { margin: 0; }
+a { color: inherit; text-decoration: none; }
+img, svg { display: block; max-width: 100%; }
+table { border-collapse: separate; border-spacing: 0; width: 100%; }
+[hidden] { display: none !important; }
+.vh { position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.muted { color: var(--muted); }
+.small { font-size: 13px; line-height: 18px; }
+
+/* ---------- prototype control bar (not Daybook; fixed colours in both themes) ---------- */
+.pc { position: fixed; top: 0; left: 0; right: 0; z-index: 300; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-height: 44px; padding: 7px 12px; background: #20244a; color: #ffffff; font: 13px/1 'Figtree', system-ui, sans-serif; white-space: nowrap; }
+html.no-pc .pc { display: none; }
+.pc-t { flex: none; font-weight: 600; }
+.pc-g { display: inline-flex; flex: none; align-items: center; gap: 6px; }
+.pc-l { color: #c9cce0; }
+.pc select, .pc-b, .pc-seg button { height: 30px; padding: 0 9px; border: 1px solid #9ea2c4; border-radius: 8px; background: #20244a; color: #ffffff; font-size: 13px; }
+.pc option { background: #ffffff; color: #20244a; }
+.pc-seg { display: inline-flex; }
+.pc-seg button { border-radius: 0; margin-left: -1px; }
+.pc-seg button:first-child { margin-left: 0; border-radius: 8px 0 0 8px; }
+.pc-seg button:last-child { border-radius: 0 8px 8px 0; }
+.pc-seg button[aria-pressed='true'] { background: #ffffff; color: #20244a; font-weight: 600; }
+@media (max-width: 700px) { .pc-g { flex: 0 1 auto; flex-wrap: wrap; max-width: 100%; } .pc-seg { min-width: 0; flex-wrap: wrap; gap: 4px; } .pc-seg button { margin-left: 0 !important; border-radius: 8px !important; } }
+.pc-sw { display: inline-flex; align-items: center; gap: 8px; height: 30px; padding: 0 4px; color: #ffffff; font-size: 13px; }
+.pc-sw i { position: relative; width: 32px; height: 18px; border: 1px solid #9ea2c4; border-radius: 9px; }
+.pc-sw i::after { content: ''; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: #c9cce0; transition: transform var(--tp); }
+.pc-sw[aria-checked='true'] i { background: #ffffff; }
+.pc-sw[aria-checked='true'] i::after { transform: translateX(14px); background: #20244a; }
+.pc :focus-visible, .pc-try :focus-visible, .showc:focus-visible { box-shadow: 0 0 0 2px #ffffff; }
+.pc-try { position: fixed; top: calc(var(--pc-h) + 4px); z-index: 301; width: 340px; padding: 12px 14px; border: 1px solid #9ea2c4; border-radius: 10px; background: #20244a; color: #ffffff; font: 13px/1.5 'Figtree', system-ui, sans-serif; }
+.pc-try ol { padding-left: 18px; list-style: decimal; }
+.pc-try li + li { margin-top: 4px; }
+.showc { position: fixed; left: 8px; bottom: 8px; z-index: 300; height: 30px; padding: 0 12px; border: 1px solid #9ea2c4; border-radius: 8px; background: #20244a; color: #ffffff; font: 600 12px 'Figtree', system-ui, sans-serif; }
+
+/* ---------- frame, sidebar ---------- */
+.device { position: relative; container: app / inline-size; display: flex; align-items: flex-start; min-height: calc(100vh - var(--pc-h)); background: var(--paper); }
+body:not(.phone) .device { width: min(1440px, 100%); margin: 0 auto; }
+body.phone .device { width: min(390px, 100%); margin: 0 auto; outline: 1px solid var(--line-strong); }
+.side-bg { position: absolute; top: 0; bottom: 0; left: 0; width: var(--sidebar-width); background: var(--navy); }
+.side { position: sticky; top: var(--pc-h); z-index: 60; flex: none; display: flex; flex-direction: column; width: var(--sidebar-width); height: calc(100vh - var(--pc-h)); padding: 22px 14px; overflow-y: auto; background: var(--navy); color: var(--navy-text); }
+.brand { display: flex; flex: none; align-items: center; gap: 10px; height: 32px; margin-left: 8px; }
+.brand-word { font-family: var(--font-heading-stack); font-size: 24px; font-weight: 700; line-height: 1; letter-spacing: -0.03em; color: var(--on-fill); }
+.workspace { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 8px; width: 100%; height: 54px; margin-top: 22px; padding: 0 12px; border-radius: 12px; background: var(--navy-raised); color: var(--on-fill); }
+.ws-label { display: block; font-size: 12px; line-height: 16px; color: var(--navy-muted); text-align: left; }
+.ws-name { display: block; font-size: 14px; font-weight: 600; line-height: 18px; text-align: left; }
+.nav { margin-top: 22px; }
+.nav-list { display: flex; flex-direction: column; gap: 2px; }
+.nav-item { display: flex; align-items: center; gap: 14px; height: 42px; padding: 0 12px; border-radius: 10px; color: var(--navy-text); line-height: 20px; transition: background-color var(--tp); }
+.nav-item:hover { background: color-mix(in srgb, var(--navy-active) 45%, transparent); }
+.nav-item:focus-visible { box-shadow: 0 0 0 2px var(--navy), 0 0 0 4px var(--primary); }
+.nav-item.active { background: var(--navy-active); color: var(--on-fill); font-weight: 600; }
+.nav-item svg { flex: none; }
+.nav-label { flex: 1; min-width: 0; }
+.side-bottom { margin-top: auto; padding-top: 16px; }
+.person { padding-top: 13px; border-top: 1px solid var(--navy-line); }
+.person-row { display: flex; align-items: center; gap: 12px; padding: 0 8px; }
+.person-av { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 38px; height: 38px; border-radius: 50%; background: var(--navy-active); color: var(--on-fill); font-size: 13px; font-weight: 600; }
+.person-name { display: block; font-size: 14px; font-weight: 600; line-height: 18px; color: var(--on-fill); }
+.person-role { display: block; font-size: 13px; line-height: 18px; color: var(--navy-muted); }
+.version { margin-top: 10px; padding: 0 8px; font-size: 12px; line-height: 16px; color: var(--navy-muted); }
+.side-veil { position: absolute; inset: 0; z-index: 55; background: var(--overlay); animation: fade var(--dur-in) var(--ease-decelerate); }
+.main { flex: 1 1 auto; display: flex; flex-direction: column; gap: var(--block-gap); min-width: 0; padding: var(--main-padding-y) var(--main-padding-x); }
+.menu-btn { display: none !important; }
+@container app (max-width: 1023px) {
+  .menu-btn { display: inline-flex !important; }
+  .side-bg { display: none; }
+  .side { margin-right: calc(-1 * var(--sidebar-width)); transform: translateX(-100%); visibility: hidden; transition: transform var(--dur-out) var(--ease-accelerate), visibility 0s linear var(--dur-out); }
+  .side.open { transform: none; visibility: visible; box-shadow: 0 24px 64px color-mix(in srgb, var(--navy) 25%, transparent); transition: transform var(--dur-in) var(--ease-decelerate); }
+  .main { gap: 18px; padding: 20px 24px 32px; }
+  /* NEW: while the Update ready tab shows below 1024 px, the page starts under it (the tab is 40 px) */
+  .device.pill-on .main { padding-top: 64px; }
+}
+@container app (max-width: 640px) { .main { padding: 16px 16px 28px; } .device.pill-on .main { padding-top: 60px; } }
+
+/* ---------- top bar ---------- */
+.tb { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px 24px; min-width: 0; }
+.tb-lead { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.tb-title { position: relative; top: 2px; font-size: var(--text-page-title); font-weight: 700; line-height: 36px; letter-spacing: -0.02em; }
+.tb-sub { position: relative; top: 2px; margin-top: 1px; line-height: 22px; color: var(--muted); }
+.tb-act { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+@container app (max-width: 1023px) {
+  .tb { align-items: flex-start; }
+  .tb-lead { flex: 1 1 100%; align-items: flex-start; }
+  .tb-title { font-size: 24px; line-height: 30px; }
+  .tb-sub { font-size: 14px; line-height: 20px; }
+  .tb-act { flex: 1 1 100%; gap: 10px; }
+}
+@container app (max-width: 640px) { .tb-act .btn, .tb-act .search { flex: 1 1 auto; } .tb-act .search { width: auto !important; } }
+
+/* ---------- buttons, tags, avatars, labels ---------- */
+.btn { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 8px; height: var(--control-height); padding: 2px 17px 0; border: 1px solid transparent; border-radius: var(--radius-control); font-size: 15px; font-weight: 600; line-height: 1; white-space: nowrap; transition: background-color var(--tp), border-color var(--tp); }
+.btn > svg { flex: none; margin-top: -2px; }
+.btn-p { background: var(--primary); color: var(--on-primary); }
+.btn-p:hover { background: var(--primary-hover); }
+.btn-s { padding-inline: 18px; background: var(--surface); border-color: var(--line-strong); color: var(--ink); }
+.btn-s:hover { background: var(--surface-muted); }
+.btn-c { height: var(--control-height-compact); padding-inline: 16px; }
+.btn[aria-disabled='true'] { cursor: progress; }
+.btn-p[aria-disabled='true'] { background: color-mix(in srgb, var(--primary) 78%, var(--surface)); }
+.btn-t { display: inline-flex; align-items: center; gap: 6px; border-radius: 4px; color: var(--primary); font-weight: 600; line-height: 1.45; }
+.btn-t:hover { text-decoration: underline; text-underline-offset: 3px; }
+.btn-mar { background: var(--marigold); color: var(--marigold-ink); }
+.btn-lg { height: 48px; padding-inline: 20px; }
+.ib { position: relative; display: inline-flex; flex: none; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: var(--radius-cell); color: var(--muted); transition: background-color var(--tp), color var(--tp); }
+.ib:hover { background: var(--track); color: var(--ink); }
+.ib-44 { width: 44px; height: 44px; border-radius: var(--radius-control); }
+.ib-s { border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink); }
+.tag { display: inline-flex; flex: none; align-items: center; gap: 5px; height: 22px; padding: 0 10px; border-radius: var(--radius-pill); background: var(--tb); color: var(--tt); font-size: var(--text-tag); font-weight: 600; line-height: 1; white-space: nowrap; }
+.tag-lg { height: 28px; font-size: 13px; }
+.tag-xl { height: 32px; padding: 0 12px; font-size: 13px; }
+.tag-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.t-pri { --tb: var(--primary-soft); --tt: var(--primary-text); }
+.t-mar { --tb: var(--marigold-soft); --tt: var(--marigold-text); }
+.t-grn { --tb: var(--green-soft); --tt: var(--green-text); }
+.t-red { --tb: var(--red-soft); --tt: var(--red-text); }
+.t-neu { --tb: var(--line); --tt: var(--ink-2); }
+.pt { display: inline-flex; flex: none; align-items: center; justify-content: center; min-width: 30px; height: 22px; padding: 0 7px; border-radius: var(--radius-label); font-family: var(--font-heading-stack); font-size: 12px; font-weight: 700; line-height: 1; }
+.p1 { background: var(--red-soft); color: var(--red-text); } .p2 { background: var(--marigold-soft); color: var(--marigold-text); } .p3 { background: var(--line); color: var(--ink-2); }
+.av { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 50%; background: var(--ab); color: var(--at); font-size: 10px; font-weight: 600; line-height: 1; }
+.a-blue { --ab: var(--label-blue-bg); --at: var(--label-blue-text); } .a-green { --ab: var(--label-green-bg); --at: var(--label-green-text); }
+.a-violet { --ab: var(--label-violet-bg); --at: var(--label-violet-text); } .a-teal { --ab: var(--label-teal-bg); --at: var(--label-teal-text); }
+.c-green { --lb: var(--label-green-bg); --lt: var(--label-green-text); --lc: var(--label-green); }
+.c-blue { --lb: var(--label-blue-bg); --lt: var(--label-blue-text); --lc: var(--label-blue); }
+.c-orange { --lb: var(--label-orange-bg); --lt: var(--label-orange-text); --lc: var(--label-orange); }
+.c-teal { --lb: var(--label-teal-bg); --lt: var(--label-teal-text); --lc: var(--label-teal); }
+.plabel { display: inline-flex; flex: none; align-items: center; height: 26px; padding: 0 10px; border-radius: var(--radius-label); background: var(--lb); color: var(--lt); font-size: 13px; font-weight: 600; line-height: 1; white-space: nowrap; }
+.stchip { display: inline-flex; flex: none; align-items: center; height: 22px; padding: 0 8px; border-radius: var(--radius-pill); font-size: 12px; font-weight: 600; line-height: 1; white-space: nowrap; }
+.st-prog { background: var(--primary-soft); color: var(--primary-text); } .st-neu { background: var(--line); color: var(--ink-2); }
+.own { font-weight: 600; color: var(--ink); }
+
+/* ---------- cards, inputs ---------- */
+.card { min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-card); }
+.pad { padding: 20px 24px; }
+.card-title { font-size: var(--text-card-title); font-weight: 600; line-height: 22px; }
+.card-sub { font-size: 13px; line-height: 18px; color: var(--muted); }
+.card-dark { background: var(--navy); border-color: var(--navy); color: var(--on-fill); }
+.ch { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; min-width: 0; }
+.ch > div { min-width: 0; }
+.ch .card-sub { margin-top: 2px; }
+@container app (max-width: 640px) { .pad { padding: 16px; } }
+.inp { display: block; width: 100%; min-width: 0; height: var(--control-height); padding: 1px 12px 0; border: 1px solid var(--line-strong); border-radius: var(--radius-control); background: var(--surface); font-size: 15px; line-height: 20px; transition: border-color var(--tp); }
+.inp::placeholder { color: var(--placeholder); opacity: 1; }
+.inp:hover { border-color: var(--muted); }
+.inp:focus, .inp:focus-visible { border-color: var(--primary); box-shadow: var(--focus-ring); }
+textarea.inp { height: auto; min-height: 84px; padding: 10px 12px; line-height: 22px; resize: vertical; }
+.search { position: relative; width: 280px; }
+.search > svg { position: absolute; top: 50%; left: 12px; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
+.search .inp { padding-left: 36px; }
+.lbl { display: block; margin-bottom: 4px; font-size: 13px; font-weight: 600; line-height: 18px; color: var(--ink-2); }
+.opt { font-weight: 400; color: var(--muted); }
+.help { margin-top: 5px; font-size: 12px; line-height: 16px; color: var(--muted); }
+@container app (max-width: 640px) { .inp { font-size: 16px; } }
+
+/* ---------- the bell (1.11) ---------- */
+.nb-bell { position: relative; display: inline-flex; flex: none; align-items: center; justify-content: center; width: 44px; height: 44px; border: 1px solid var(--line-strong); border-radius: var(--radius-control); background: var(--surface); color: var(--ink); }
+.nb-dot { position: absolute; top: 8.5px; right: 10px; width: 8px; height: 8px; border-radius: 50%; background: var(--red); }
+
+/* ---------- home pages ---------- */
+.kpis { display: grid; grid-template-columns: repeat(var(--k, 4), minmax(0, 1fr)); gap: 18px; }
+.kpi { padding: 18px 20px; }
+.kpi span { display: block; font-size: 14px; font-weight: 500; line-height: 20px; color: var(--muted); }
+.kpi b { display: inline-block; margin-top: 6px; margin-right: 6px; font-family: var(--font-heading-stack); font-size: 32px; font-weight: 700; line-height: 36px; font-variant-numeric: tabular-nums; }
+.kpi em { font-style: normal; font-size: 14px; color: var(--muted); }
+.kbar { display: block; height: 6px; margin-top: 12px; overflow: hidden; border-radius: 3px; background: var(--track); }
+.kbar i { display: block; height: 100%; border-radius: 3px; background: var(--kc, var(--primary)); }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+.need li { display: flex; align-items: center; gap: 12px; min-height: 50px; border-top: 1px solid var(--track); font-size: 14px; }
+.need li:first-child { border-top: 0; }
+.need .stc { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 88px; height: 30px; border-radius: 8px; background: var(--marigold); color: var(--marigold-ink); font-size: 13px; font-weight: 600; }
+.need .stc.r { background: var(--red); color: var(--on-fill); }
+.need .btn-t { margin-left: auto; }
+.ucard { display: block; padding: 14px 16px; border-radius: 12px; background: var(--urgent-bg); border: 1px solid var(--urgent-line); }
+.ucard + .ucard { margin-top: 10px; }
+.ucard b { display: block; margin: 2px 0; font-weight: 600; }
+.ucard .pn { font-size: 13px; font-weight: 600; color: var(--lt); }
+.trow { display: grid; grid-template-columns: minmax(0, 1.4fr) 80px minmax(0, 1fr) 70px 120px; align-items: center; gap: 12px; min-height: 58px; padding: 6px 20px; border-top: 1px solid var(--track); font-size: 14px; }
+.trow .pcell { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.trow .pcell .av { width: 34px; height: 34px; font-size: 12px; }
+.tbar2 { display: block; height: 8px; border-radius: 4px; background: var(--track); }
+.tbar2 i { display: block; height: 100%; border-radius: 4px; background: var(--primary); }
+.subm { display: inline-flex; align-items: center; justify-content: center; height: 34px; padding: 0 10px; border-radius: 8px; white-space: nowrap; background: var(--line); color: var(--ink-2); font-size: 13px; font-weight: 600; }
+.ptask-h { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 16px 20px; border-bottom: 1px solid var(--line); }
+.ptab th { height: 37px; padding: 0 8px; border-bottom: 1px solid var(--track); background: var(--surface-muted); font-size: 13px; font-weight: 600; color: var(--muted); text-align: left; }
+.ptab th:first-child, .ptab td:first-child { padding-left: 20px; }
+.ptab th:last-child, .ptab td:last-child { padding-right: 20px; text-align: right; }
+.ptab td { height: 51px; padding: 6px 8px; border-bottom: 1px solid var(--track); font-size: 14px; }
+.ptab tr:last-child td { border-bottom: 0; }
+.ptitle { font-weight: 500; }
+@container app (max-width: 1279px) { .kpis { --k: 3 !important; } }
+
+/* ---------- Today ---------- */
+.row-day { display: grid; grid-template-columns: minmax(0, 1fr) 373px; gap: 18px; align-items: stretch; }
+.checkin { padding: 22px 26px 24px; }
+.choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 20px 0 0; padding: 0; border: 0; }
+.choice { position: relative; display: flex; align-items: center; gap: 14px; min-width: 0; min-height: 80px; padding: 16px 18px; border: 1px solid var(--line-strong); border-radius: var(--radius-tile); background: var(--surface); cursor: pointer; }
+.choice:has(input:focus-visible) { box-shadow: var(--focus-ring); }
+.choice.checked { border-color: var(--primary); background: var(--primary-soft); box-shadow: inset 0 0 0 1px var(--primary); }
+.choice-icon { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: 50%; background: var(--paper); color: var(--ink-2); }
+.choice.checked .choice-icon { background: var(--primary); color: var(--on-primary); }
+.choice-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.choice-title { font-family: var(--font-heading-stack); font-size: 17px; font-weight: 600; line-height: 22px; color: var(--ink); }
+.choice.checked .choice-title { color: var(--primary-text); }
+.choice-hint { font-size: 13px; line-height: 18px; color: var(--muted); }
+.checkin-bottom { display: flex; align-items: flex-start; gap: 16px; margin-top: 18px; }
+.checkin-bottom .field { flex: 1 1 auto; }
+.checkin-bottom textarea.inp { min-height: 66px; }
+.checkin-submit { flex: none; min-width: 160px; margin-top: 23px; }
+.ci-leave { margin-top: 12px; font-size: 14px; line-height: 20px; color: var(--muted); }
+.your-day { padding: 22px 26px 33px; }
+.db-track { position: relative; height: 18px; margin-top: 20px; overflow: hidden; border-radius: 999px; background: var(--track); }
+.db-fill { position: absolute; top: 0; bottom: 0; border-radius: 999px; background: var(--primary); }
+.db-labels { display: flex; justify-content: space-between; margin-top: 7px; font-size: 13px; line-height: 20px; color: var(--muted); }
+.db-labels b { font-weight: 600; color: var(--ink); }
+.tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-top: 22px; }
+.tile { min-width: 0; padding: 14px 16px 13px; background: var(--paper); border-radius: var(--radius-tile); }
+.tile-value { font-family: var(--font-heading-stack); font-size: 26px; font-weight: 700; line-height: 32px; font-variant-numeric: tabular-nums; color: var(--ink); }
+.tile-label { margin-top: 3px; font-size: 13px; line-height: 18px; color: var(--muted); }
+.week { padding: 22px 25px 20px; }
+.week-bars { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); align-items: start; margin: 15px -6px 0; }
+.wb-day { display: flex; flex-direction: column; align-items: center; min-width: 0; }
+.wb-track { position: relative; width: 34px; height: 110px; overflow: hidden; border-radius: 8px; background: var(--track); }
+.wb-fill { position: absolute; right: 0; bottom: 0; left: 0; background: var(--primary); }
+.wb-label { margin-top: 6px; font-size: 13px; line-height: 18px; color: var(--muted); }
+.wb-label.today { font-weight: 600; color: var(--ink); }
+.wb-value { margin-top: 5px; font-size: 13px; font-weight: 600; line-height: 18px; color: var(--ink); white-space: nowrap; }
+.wb-value.none { font-weight: 400; color: var(--muted); }
+.strip { display: flex; align-items: center; justify-content: space-between; gap: 16px 24px; padding: 18px 25px 19px 26px; }
+.strip-title { font-size: 19px; font-weight: 600; line-height: 24px; color: var(--on-fill); }
+.strip-body { margin-top: 2px; font-size: 14px; line-height: 20px; color: var(--navy-text); }
+.strip .btn { min-width: 199px; }
+.helpbox { display: flex; flex-direction: column; gap: 4px; margin-top: -6px; }
+.help-text { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; font-size: 13px; line-height: 20px; color: var(--muted); }
+.help-text .btn-t { font-size: 13px; }
+@container app (max-width: 1180px) { .row-day { grid-template-columns: minmax(0, 1fr); } }
+@container app (max-width: 640px) {
+  .checkin, .your-day { padding: 18px 16px 20px; }
+  .week, .strip { padding: 18px 16px; }
+  .choices { grid-template-columns: minmax(0, 1fr); gap: 10px; margin-top: 16px; }
+  .checkin-bottom { flex-direction: column; align-items: stretch; }
+  .checkin-submit { width: 100%; margin-top: 0; }
+  .tiles { gap: 8px; margin-top: 18px; }
+  .tile { padding: 10px 10px 9px; }
+  .tile-value { font-size: 18px; line-height: 24px; }
+  .tile-label { font-size: 12px; line-height: 16px; }
+  .strip { flex-direction: column; align-items: stretch; }
+  .strip .btn { width: 100%; }
+  .kpis { --k: 2 !important; gap: 10px; }
+  .kpi { padding: 14px 14px; } .kpi b { font-size: 24px; line-height: 30px; }
+  .grid2 { grid-template-columns: minmax(0, 1fr); }
+  .ptab th:nth-child(3), .ptab td:nth-child(3), .ptab th:nth-child(4), .ptab td:nth-child(4), .ptab th:nth-child(5), .ptab td:nth-child(5) { display: none; }
+  .trow { grid-template-columns: minmax(0, 1fr) auto; padding: 8px 16px; }
+  .trow > :nth-child(2), .trow > :nth-child(3), .trow > :nth-child(4) { display: none; }
+}
+
+/* ---------- overlays (all inside the frame) ---------- */
+#ovl { position: fixed; top: var(--pc-h); bottom: 0; left: var(--frame-left); width: var(--frame-width); z-index: 70; container: ov / inline-size; pointer-events: none; }
+#ovl > * { pointer-events: auto; }
+.layer { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 24px; background: var(--overlay); animation: fade var(--dur-in) var(--ease-decelerate); }
+.layer.out { animation: fadeout var(--dur-out) var(--ease-accelerate) forwards; pointer-events: none; }   /* a leaving window takes no presses, as Dialog's data-closing */
+.win { position: relative; display: flex; flex-direction: column; width: 100%; max-width: 480px; max-height: 100%; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-card); box-shadow: 0 24px 64px color-mix(in srgb, var(--navy) 18%, transparent); animation: pop var(--dur-in) var(--ease-decelerate); }
+.layer.out .win { animation: popout var(--dur-out) var(--ease-accelerate) forwards; }
+.layer[data-instant], .layer[data-instant] .win { animation: none; }
+/* NEW: the update pop-up and the What's new window hang from a fixed top line, so Skip, Done and
+   the notices only move the bottom edge. 10% of the height down on tall screens, 24 px when the
+   window needs the room (the 688 px is the tallest pop-up, 664, plus 24 below). */
+.layer.top { align-items: flex-start; padding-top: clamp(24px, calc(100dvh - var(--pc-h) - 688px), calc((100dvh - var(--pc-h)) * 0.1)); }
+/* NEW: while the update departs, the leaving pop-up stays above the cover that fades in under it */
+.layer.over-cover { z-index: 210; }
+.win-h { display: flex; flex: none; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 20px 24px 0; }
+.win-h .ib { flex: none; margin: -4px -8px 0 auto; color: var(--ink); }
+.win-title { padding-top: 4px; font-size: 20px; font-weight: 600; line-height: 26px; overflow-wrap: anywhere; }
+.win-title:focus-visible { box-shadow: none; }
+.win-desc { margin-top: 4px; color: var(--muted); }
+.win-b { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 18px 24px 4px; }
+.win-f { display: flex; flex: none; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px; margin-top: 16px; padding: 16px 24px; border-top: 1px solid var(--line); }
+.win-f .left { margin-right: auto; }
+.toasts { position: absolute; right: 24px; bottom: 24px; z-index: 100; display: flex; flex-direction: column; align-items: flex-end; gap: 10px; pointer-events: none; }
+.toast { display: flex; align-items: flex-start; gap: 12px; width: 360px; max-width: 100%; padding: 14px 12px 14px 16px; border: 1px solid var(--line); border-radius: var(--radius-tile); background: var(--surface); box-shadow: var(--shadow-menu); pointer-events: auto; animation: toastin var(--dur-toast-in) var(--ease-out); }
+.toast.out { animation: fadeout var(--dur-toast-out) var(--ease-accelerate) forwards; }
+.toast > svg { flex: none; margin-top: 2px; color: var(--green); }
+.toast.error { border-color: color-mix(in srgb, var(--red) 30%, var(--line)); }
+.toast.error > svg { color: var(--red-on-surface); }
+.toast-t { flex: 1 1 auto; min-width: 0; }
+.toast-t b { display: block; font-weight: 600; line-height: 22px; }
+.toast-t span { display: block; margin-top: 2px; font-size: 14px; line-height: 20px; color: var(--muted); }
+.toast .ib { width: 28px; height: 28px; margin: -3px 0; }
+/* NEW: a toast with its own text button (portalled into the toast slot, as the bell's Undo) */
+.toast-t .btn-t { margin-top: 4px; font-size: 14px; }
+@container ov (max-width: 640px) {
+  .layer, .layer.top { align-items: flex-end; padding: 0; }
+  .win { max-width: none !important; max-height: 92%; border: 0; border-radius: var(--radius-card) var(--radius-card) 0 0; animation-name: sheetin; }
+  .win-h { padding: 16px 16px 0; }
+  .win-h .ib { width: 44px; height: 44px; margin: -6px -8px 0 auto; }
+  .win-b { padding: 14px 16px 4px; }
+  .win-f { margin-top: 12px; padding: 12px 16px; }
+  .win-f .btn { flex: 1 1 0; }
+  .win-f .btn-p { order: -1; flex-basis: 100%; }
+  .win-f .left { margin-right: 0; order: 3; }
+  .toasts { right: 16px; left: 16px; bottom: 16px; }
+  .toast { width: 100%; }
+}
+@keyframes fade { from { opacity: 0; } }
+@keyframes fadeout { to { opacity: 0; } }
+@keyframes pop { from { opacity: 0; transform: translateY(var(--shift-pop)) scale(var(--scale-pop)); } }
+@keyframes popout { to { opacity: 0; transform: scale(var(--scale-pop)); } }
+@keyframes sheetin { from { opacity: 0; transform: translateY(var(--shift-sheet)); } }
+@keyframes toastin { from { opacity: 0; transform: translateY(var(--shift-toast)); } }
+@keyframes pulse { 50% { opacity: .35; } }
+.spin { flex: none; width: 14px; height: 14px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { :root:not(.motion-on) .spin { animation: pulse 1.6s ease-in-out infinite; } }
+:root.motion-off .spin { animation: pulse 1.6s ease-in-out infinite; }
+
+/* ================= NEW in this design ================= */
+
+/* ---------- What's new slides (WhatsNewSlides: inside the pop-up and in the first-open window) ---------- */
+.wn-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.wn-label { font-size: 13px; font-weight: 600; line-height: 18px; color: var(--ink-2); }
+.wn-count { font-size: 13px; line-height: 18px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* the pictures are light in both themes: a white mat and the line token keep them calm on dark */
+.wn-pic { margin: 0; overflow: hidden; aspect-ratio: 560 / 320; border: 1px solid var(--line); border-radius: 12px; background: #ffffff; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+/* NEW: on short screens the picture gives way first (its top stays), so Skip and Next never drop below
+   a scroll. --wn-chrome is the window's height without the picture plus its 48 px of margin. */
+.wn-pic { width: 100%; max-height: clamp(120px, calc(100dvh - var(--pc-h) - var(--wn-chrome, 466px)), 246px); }
+.win[data-kind='popup'] { --wn-chrome: 466px; }
+.win[data-kind='first'] { --wn-chrome: 372px; }
+.wn-pic img { width: 100%; height: 100%; object-fit: cover; object-position: top left; pointer-events: none; }
+.wn-text { margin-top: 14px; min-height: var(--wn-text-h, 0px); }
+.wn-title { font-size: 17px; font-weight: 600; line-height: 22px; color: var(--ink); }
+.wn-line { margin-top: 4px; font-size: 14px; line-height: 20px; color: var(--muted); }
+.wn-line + .wn-line { margin-top: 2px; }
+.wn-nav { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 40px; margin-top: 12px; }
+.wn-dots { display: flex; gap: 6px; }
+.wn-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--line-strong); }
+.wn-dots i.on { background: var(--primary); }
+.wn-btns { display: flex; align-items: center; gap: 16px; margin-left: auto; }
+.wn-skip { padding: 0 2px; color: var(--muted); }
+.wn-skip:hover { color: var(--ink); }
+/* the folded glimpse: one row with a small picture */
+.wn-fold { display: flex; align-items: center; gap: 12px; padding: 10px 14px 10px 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-muted); }
+.wn-thumb { flex: none; width: 72px; height: 41px; border: 1px solid var(--line); border-radius: 6px; background: #ffffff; object-fit: cover; }
+.wn-ft { flex: 1 1 auto; min-width: 0; }
+.wn-fl { font-size: 14px; font-weight: 600; line-height: 20px; color: var(--ink); }
+.wn-fs { font-size: 13px; line-height: 18px; color: var(--muted); }
+@container ov (max-width: 640px) { .wn-nav { min-height: 44px; } .wn-btns .btn { height: 44px; } .wn-skip { min-height: 44px; padding: 0 8px; } .wn-fold .btn-t { min-height: 44px; }
+  /* the bottom sheet is 92% tall: the same rule with the sheet's own sum */
+  .wn-pic { max-height: clamp(120px, calc((100dvh - var(--pc-h)) * 0.92 - var(--wn-chrome-sheet, 420px)), 246px); }
+  .win[data-kind='popup'] { --wn-chrome-sheet: 470px; } .win[data-kind='first'] { --wn-chrome-sheet: 380px; } }
+/* NEW: on pages that refresh themselves, one more line under the pop-up's description */
+.win-desc-2 { display: block; margin-top: 4px; font-size: 13px; line-height: 18px; }
+
+/* ---------- the notice inside the pop-up (unsaved typing, uploads, the report) ---------- */
+.notice { display: flex; gap: 10px; padding: 12px 14px; border-radius: var(--radius-control); background: var(--marigold-soft); }
+.notice > svg { flex: none; margin-top: 2px; color: var(--marigold-text); }
+.notice b { display: block; font-weight: 600; line-height: 20px; color: var(--ink); }
+.notice span { display: block; margin-top: 2px; font-size: 14px; line-height: 20px; color: var(--ink-2); }
+.notice.info { background: var(--primary-soft); }
+.notice.info > svg { color: var(--primary-text); }
+
+/* ---------- the Update ready tab: hangs from the top edge, centred on the main column ---------- */
+.upill { position: absolute; top: 0; left: calc(var(--sidebar-width) + (100% - var(--sidebar-width)) / 2); z-index: 1; display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 14px 0 12px; border-radius: 0 0 10px 10px; background: var(--primary); color: var(--on-primary); font-size: 13px; font-weight: 600; line-height: 1; white-space: nowrap; box-shadow: var(--shadow-menu); transform: translateX(-50%); animation: pillin var(--dur-in) var(--ease-decelerate) both; transition: background-color var(--tp); }
+.upill:hover { background: var(--primary-hover); }
+.upill:focus-visible { box-shadow: var(--focus-ring); }
+.upill > svg { flex: none; }
+@keyframes pillin { from { opacity: 0; transform: translateX(-50%) translateY(calc(-1 * var(--shift-in))); } }
+@container ov (max-width: 1023px) {
+  .upill { left: 50%; height: 40px; padding: 0 18px 0 16px; border-radius: 0 0 12px 12px; font-size: 14px; }
+  .upill::before { content: ''; position: absolute; inset: 0 0 -4px; }
+}
+@media (pointer: coarse) { .upill { height: 40px; } }
+
+/* ---------- the update cover: plays before the reload and lands after it ---------- */
+.uc { position: absolute; inset: 0; z-index: 200; cursor: progress; }
+.uc:focus-visible { box-shadow: none; }
+.uc-panel { position: absolute; top: 0; right: 0; bottom: 0; left: var(--sidebar-width); display: flex; align-items: center; justify-content: center; padding: 24px; background: var(--paper); }
+@container ov (max-width: 1023px) { .uc-panel { left: 0; } }
+.uc-lock { display: flex; flex-direction: column; align-items: center; max-width: 360px; text-align: center; }
+.uc-title { margin-top: 18px; font-family: var(--font-heading-stack); font-size: 20px; font-weight: 600; line-height: 26px; color: var(--ink); }
+.uc-line { min-height: 40px; margin-top: 6px; font-size: 14px; line-height: 20px; color: var(--muted); text-wrap: balance; }   /* no single word left on its own line */
+.uc-track { position: relative; width: 200px; height: 4px; margin-top: 20px; border-radius: 2px; background: var(--track); }
+.uc-fill { position: absolute; inset: 0; border-radius: 2px; background: var(--primary); transform: scaleX(0); transform-origin: left center; }
+.uc-dot { position: absolute; top: -3px; left: -5px; width: 10px; height: 10px; border-radius: 50%; background: var(--marigold); }
+.uc-keep { margin-top: 22px; visibility: hidden; opacity: 0; }
+.uc[data-state='restarting'] .uc-keep, .uc[data-state='offline'] .uc-keep { visibility: visible; opacity: 1; }
+/* waiting for the server: the sun breathes (on the motion allow-list, with its own reduce rule) */
+.uc[data-state='restarting'] .uc-dot { animation: pulse 1.6s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { :root:not(.motion-on) .uc[data-state='restarting'] .uc-dot { animation: none; } }
+:root.motion-off .uc[data-state='restarting'] .uc-dot { animation: none; }
+</style>
+</head>
+<body>
+<div class="pc" id="pc" role="region" aria-label="Prototype controls (not part of Daybook)">
+  <span class="pc-t">Daybook 1.15 · Update ready and What's new</span>
+  <span class="pc-g"><span class="pc-l" id="pc-role-l">View as</span><span class="pc-seg" role="group" aria-labelledby="pc-role-l"><button data-pc="role" data-v="employee">Employee (Simran Kaur)</button><button data-pc="role" data-v="hr">HR (Neha Gupta)</button><button data-pc="role" data-v="pm">PM (Riya Kapoor)</button><button data-pc="role" data-v="admin">Admin (Arvind Menon, CEO)</button></span></span>
+  <span class="pc-g"><span class="pc-l" id="pc-look-l">Look</span><span class="pc-seg" role="group" aria-labelledby="pc-look-l"><button data-pc="theme" data-v="light">Light</button><button data-pc="theme" data-v="dark">Dark</button></span></span>
+  <span class="pc-g"><span class="pc-l" id="pc-w-l">Width</span><span class="pc-seg" role="group" aria-labelledby="pc-w-l"><button data-pc="width" data-v="desktop">1440</button><button data-pc="width" data-v="phone">390</button></span></span>
+  <button class="pc-sw" role="switch" aria-checked="false" data-pc="motion" id="pc-motion"><i aria-hidden="true"></i>Reduce motion</button>
+  <span class="pc-g"><label class="pc-l" for="pc-screen">Screen</label><select id="pc-screen">
+    <optgroup label="Update ready pop-up">
+      <option value="popup">Pop-up, What's new open</option><option value="popup|last">Pop-up, last slide</option>
+      <option value="popup|folded">Pop-up, What's new folded</option><option value="popup|fix">Pop-up, a small fix</option>
+      <option value="later">Later: the Update ready tab</option><option value="page">The page, nothing open</option>
+    </optgroup>
+    <optgroup label="Unsaved work (in the order Update now checks)">
+      <option value="unsaved|saving">A save still running</option><option value="unsaved|upload">A file still uploading</option>
+      <option value="unsaved|report">Saving the report first</option><option value="unsaved|report-failed">The report couldn't be saved</option>
+      <option value="unsaved|report-invalid">The report has a field to fix</option><option value="unsaved|held">Report changes not sent</option>
+      <option value="unsaved|changes">Settings changed, not saved</option><option value="unsaved">Typed but not saved</option>
+    </optgroup>
+    <optgroup label="Updating">
+      <option value="update">Update now, plays</option><option value="update|cover">Updating, held still</option>
+      <option value="update|anyway">Update anyway, plays</option><option value="update|save">A save in an old tab, plays</option>
+      <option value="update|slow">Update now, server slow</option><option value="update|down">Update now, server down</option>
+      <option value="update|offline">Update now, you're offline</option>
+      <option value="update|restarting">Still restarting</option><option value="update|gave-up">Couldn't update yet</option>
+      <option value="update|landing">Landing on 1.16</option><option value="update|done">Back, updated</option>
+      <option value="update|done-unfinished">Back, slides not finished</option>
+      <option value="update|fix">A small fix, plays</option>
+    </optgroup>
+    <optgroup label="First open after an update (1.15)">
+      <option value="first-open">Employee</option><option value="first-open|untracked">Employee, tracking off</option>
+      <option value="first-open|hr">HR</option><option value="first-open|pm">PM</option>
+      <option value="first-open|admin">Admin (CEO)</option><option value="first-open|admin-tracked">Admin who checks in</option>
+      <option value="first-open|last">Employee, last slide</option>
+    </optgroup>
+    <optgroup label="Phone">
+      <option value="phone|popup">Phone, pop-up</option><option value="phone|slides-last">Phone, last slide</option>
+      <option value="phone|later">Phone, Update ready tab</option><option value="phone|unsaved">Phone, typed but not saved</option>
+      <option value="phone|update">Phone, updating</option><option value="phone|first-open">Phone, first open</option>
+    </optgroup>
+    <option value="other" disabled>Something you clicked</option>
+  </select></span>
+  <button class="pc-b" data-pc="try" aria-expanded="false" aria-controls="pc-try">Try this</button>
+  <button class="pc-b" data-pc="reset">Start again</button>
+  <button class="pc-b" data-pc="hide">Hide</button>
+  <span class="pc-g"><span class="pc-l" id="pc-url-l">Address</span><code id="pc-url" aria-labelledby="pc-url-l" title="The address the page would show">/today</code></span>
+</div>
+<div class="pc-try" id="pc-try" hidden><ol>
+  <li>In the pop-up press Next, Next, then Skip. Press See them, go to the last slide and press Done.</li>
+  <li>Press Update now. The update plays for about 3 seconds and lands back on Today. The sidebar now says Daybook v1.16.</li>
+  <li>Start again, press Later. Update ready stays at the top. Press it to open the pop-up again.</li>
+  <li>Type a note in Note for your PM, press Update ready, then Update now: see what happens to unsaved typing.</li>
+  <li>Start again, press Later, then Check in: a save in an old tab updates the page safely instead of letting it reload by itself.</li>
+  <li>Screen "Update now, server slow" or "server down": the waiting line and Keep working. Here 8 s is 3 s and 90 s is 8 s.</li>
+  <li>Turn on Reduce motion and update again: fades only, no movement.</li>
+  <li>First open: pick each role to see their own 1.15 slides. Try the arrow keys, or swipe on a phone.</li>
+  <li>Width 390 shows the same on a phone.</li>
+</ol></div>
+<button class="showc" id="showc" data-pc="show" hidden>Show controls</button>
+<div class="device" id="device">
+  <div class="side-bg" aria-hidden="true"></div>
+  <aside class="side" id="side" aria-label="Sidebar"></aside>
+  <main class="main" id="main" tabindex="-1"></main>
+</div>
+<div id="ovl"><div id="layers"></div><ul class="toasts" id="toasts" aria-live="polite" aria-label="Messages"></ul></div>
+
+<script>
+'use strict';
+/* ================= icons (lucide paths, stroke 1.8) ================= */
+const P = {
+  folder: '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
+  users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><path d="M16 3.128a4 4 0 0 1 0 7.744"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><circle cx="9" cy="7" r="4"/>',
+  monitor: '<rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/>',
+  cal: '<path d="M8 2v3"/><path d="M16 2v3"/><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/>',
+  inbox: '<polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
+  usercog: '<path d="M10 15H6a4 4 0 0 0-4 4v2"/><circle cx="18" cy="15" r="3"/><circle cx="9" cy="7" r="4"/>',
+  house: '<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  filetext: '<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>',
+  search: '<path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/>',
+  menu: '<path d="M4 5h16"/><path d="M4 12h16"/><path d="M4 19h16"/>',
+  cd: '<path d="m6 9 6 6 6-6"/>',
+  x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+  ok: '<circle cx="12" cy="12" r="10"/><path d="m16 9-5.5 5.5L8 12"/>',
+  alert: '<circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/>',
+  warn: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
+  upload: '<path d="M12 3v12"/><path d="m17 8-5-5-5 5"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>',
+  grid: '<rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/>',
+  shield: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>',
+  squareuser: '<rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="12" cy="10" r="3"/><path d="M7 21v-2a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v2"/>',
+  sliders: '<path d="M10 5H3"/><path d="M12 19H3"/><path d="M14 3v4"/><path d="M16 17v4"/><path d="M21 12h-9"/><path d="M21 19h-5"/><path d="M21 5h-7"/><path d="M8 10v4"/><path d="M8 12H3"/>',
+  listchecks: '<path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/><path d="M13 6h8"/><path d="M13 12h8"/><path d="M13 18h8"/>',
+  clipList: '<rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M12 11h4"/><path d="M12 16h4"/><path d="M8 11h.01"/><path d="M8 16h.01"/>',
+  building: '<path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z"/><path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"/><path d="M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2"/><path d="M10 6h4"/><path d="M10 10h4"/><path d="M10 14h4"/><path d="M10 18h4"/>',
+  sparkles: '<path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"/><path d="M20 2v4"/><path d="M22 4h-4"/><circle cx="4" cy="20" r="2"/>',
+  /* NEW: lucide CircleArrowUp, for the Update ready tab */
+  arrowUpCircle: '<circle cx="12" cy="12" r="10"/><path d="m16 12-4-4-4 4"/><path d="M12 16V8"/>',
+};
+const ic = (n, s = 16, w = 1.8) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${P[n]}</svg>`;
+/* Daybook's logo (Logo.jsx): a bar, a line from a white dot to a marigold sun */
+const logo = (s = 32) => `<svg aria-hidden="true" width="${s}" height="${s}" viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="var(--label-blue)"/><rect x="7.5" y="10.25" width="12.5" height="2.25" rx="1.125" fill="var(--on-fill)" fill-opacity=".55"/><rect x="9" y="18.6" width="14" height="2" fill="var(--on-fill)"/><circle cx="9" cy="19.6" r="2.9" fill="var(--on-fill)"/><circle cx="23" cy="19.6" r="2.9" fill="var(--marigold)"/></svg>`;
+const bellIcon = (s = 20) => `<svg width="${s}" height="${s}" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 9.08a5 5 0 0 1 10 0v3.22c0 1.25.6 2.05 1.6 2.45H3.4C4.4 14.35 5 13.55 5 12.3Z"/><path d="M8.33 15.6v1a1.67 1.67 0 0 0 3.34 0v-1"/></svg>`;
+
+/* ================= helpers ================= */
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const wait = n => new Promise(r => setTimeout(r, n));
+const frames = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+const root = document.documentElement;
+const MQ = matchMedia('(prefers-reduced-motion: reduce)');
+const reduced = () => root.classList.contains('motion-off') || (!root.classList.contains('motion-on') && MQ.matches);
+const cssv = n => getComputedStyle(root).getPropertyValue(n).trim();
+const ms = n => { const v = cssv(n); return v.endsWith('ms') ? parseFloat(v) : v.endsWith('s') ? parseFloat(v) * 1000 : parseFloat(v) || 0; };
+const EASE = n => cssv('--ease-' + n);
+const plural = (n, w, ws = w + 's') => `${n} ${n === 1 ? w : ws}`;
+/* one WAAPI step that keeps where it ends (commitStyles), so the next step starts from there */
+async function run(el, keyframes, opts) {
+  if (!el || !el.isConnected) return;
+  const a = el.animate(keyframes, { fill: 'both', ...opts });
+  try { await a.finished; } catch (err) { return; }
+  if (el.isConnected) { try { a.commitStyles(); } catch (err) { /* not rendered */ } }
+  a.cancel();
+}
+
+/* ================= people, roles and the sidebar (navigation.js) ================= */
+const NAV = {
+  pm: [['Projects', 'folder'], ['Team', 'users', 'team'], ['Daily reports', 'clipList'], ['My tasks', 'listchecks'], ['Screen time', 'monitor'], ['Attendance', 'cal'], ['Requests', 'inbox'], ['My settings', 'usercog']],
+  admin: [['Overview', 'grid', 'overview'], ['My tasks', 'listchecks'], ['Team', 'users'], ['Daily reports', 'clipList'], ['Screen time', 'monitor'], ['Projects', 'folder'], ['Attendance', 'cal'], ['Ask Daybook', 'sparkles'], ['Summaries', 'filetext'], ['People', 'squareuser'], ['Roles', 'shield'], ['Settings', 'sliders'], ['My settings', 'usercog']],
+  'admin-tracked': [['Today', 'house', 'today'], ['Overview', 'grid'], ['Team', 'users'], ['Daily reports', 'clipList'], ['Projects', 'folder'], ['Attendance', 'cal'], ['People', 'squareuser'], ['Settings', 'sliders'], ['My settings', 'usercog']],
+  hr: [['Today', 'house', 'today'], ['My log', 'filetext'], ['Attendance', 'cal'], ['People', 'squareuser'], ['My settings', 'usercog']],
+  employee: [['Today', 'house', 'today'], ['My log', 'filetext'], ['Projects', 'folder'], ['My settings', 'usercog']],
+};
+/* approver: whose word the leave slides use (approverOf in leaveAskRules.js) */
+const ROLES = {
+  employee: { name: 'Simran Kaur', ini: 'SK', job: 'Full stack developer', home: 'today', nav: 'employee', tracks: true, approver: 'hr' },
+  'employee-untracked': { name: 'Kavya Reddy', ini: 'KR', job: 'UI designer', home: 'today', nav: 'employee', tracks: false, approver: null },
+  hr: { name: 'Neha Gupta', ini: 'NG', job: 'HR executive', home: 'today', nav: 'hr', tracks: true, approver: 'admin' },
+  pm: { name: 'Riya Kapoor', ini: 'RK', job: 'Project manager', home: 'team', nav: 'pm', tracks: false, approver: null },
+  admin: { name: 'Arvind Menon', ini: 'AM', job: 'CEO', home: 'overview', nav: 'admin', tracks: false, approver: null },
+  'admin-tracked': { name: 'Meera Pillai', ini: 'MP', job: 'Operations head', home: 'today', nav: 'admin-tracked', tracks: true, approver: 'other-admin' },
+};
+const ROLE_KEYS = Object.keys(ROLES);
+const R = () => ROLES[S.role];
+const firstName = () => R().name.split(' ')[0];
+const ASK = { hr: 'Ask HR', admin: 'Ask an Admin', 'other-admin': 'Ask another Admin' };
+
+/* ================= What's new: the 1.15 slides (src/config/whatsNew.js, draft; words from map-content.md) ================= */
+const SLIDES = {
+  'ask-leave': {
+    title: 'Ask for leave on Today',
+    l1: { hr: 'Send HR a leave request from the bottom of Today.', admin: 'Send an Admin a leave request from the bottom of Today.', 'other-admin': 'Send another Admin a leave request from the bottom of Today.' },
+    l2: 'Only working days count, and you\'ll hear when they decide.',
+    pic: { hr: '115-ask-leave', admin: '115-ask-leave-plain', 'other-admin': '115-ask-leave-plain' },
+    alt: { hr: 'The Ask for leave window: HR approves or declines it, then the first and last day and part of the day.', admin: 'Leave request fields: first and last day, and part of the day.', 'other-admin': 'Leave request fields: first and last day, and part of the day.' },
+  },
+  'sick-today': {
+    title: 'Sick today? Say so from Today',
+    l1: 'Tap Sick today on the check-in card before you check in.',
+    l2: { hr: 'HR is told at once. Add a note if you like.', admin: 'An Admin is told at once. Add a note if you like.', 'other-admin': 'Another Admin is told at once. Add a note if you like.' },
+    pic: '115-sick-today', alt: 'The check-in card, with Not feeling well? Sick today under the Check in button.',
+  },
+  'missed-report': {
+    title: 'A nudge for a missed report',
+    l1: 'If yesterday\'s report isn\'t in, Today says so at the top.', l2: 'Tap Write it now to send it before it locks.',
+    pic: '115-missed-report', alt: 'A notice at the top of Today: your report for Wed, 9 Dec isn\'t in, with Write it now.',
+  },
+  'due-today': {
+    title: 'Late tasks come first',
+    l1: 'Each working morning, one bell lists your tasks that are late or due today.', l2: 'Today\'s Priority tasks card lists them first.',
+    pic: '115-due-today', alt: 'The bell: 1 task overdue, 1 due today.',
+  },
+  'leave-requests': {
+    title: 'Leave requests come to Attendance',
+    l1: 'People now ask for leave from Today, or tap Sick today.', l2: 'Approve or decline each request on Attendance.',
+    pic: '115-leave-requests', alt: 'A leave request on Attendance: Vishal Saini, sick leave today, with Decline and Approve.',
+  },
+  'approve-leave': {
+    title: 'Approve, change or decline',
+    l1: 'Approve fills in the leave. Change the days or type, pick paid or unpaid.', l2: 'A decline can carry a short reply they see.',
+    pic: '115-approve-leave', alt: 'The Approve leave window, with their reason, the person and the days.',
+  },
+  'daily-reports': {
+    title: 'New page: Daily reports',
+    l1: 'Every report sent for a day, on one page. Find it in the sidebar.', l2: 'Blocked tasks show first, under Tasks to watch.',
+    pic: { pm: '115-daily-reports-pm', admin: '115-daily-reports-admin' }, alt: 'The Daily reports page, with Tasks to watch at the top.',
+  },
+  'reports-filters': {
+    title: 'By project, or blocked only',
+    l1: 'Group the day\'s reports by person or by project.', l2: 'My projects and Blocked only show just what needs you.',
+    pic: '115-reports-filters', alt: 'Daily reports with By project and Blocked only on: every task shown is blocked.',
+  },
+  'not-in-yet': {
+    title: 'See whose report isn\'t in',
+    l1: 'Not in yet lists who checked in but hasn\'t sent a report.', l2: 'Drafts are marked, so you know who is nearly done.',
+    pic: '115-not-in-yet', alt: 'The Not in yet card: one draft, and reports due at 6:30 PM.',
+  },
+  'manager-bells': {
+    title: 'New bells for blocked and late tasks',
+    l1: 'Get a bell at once when a task on your projects is marked Blocked.', l2: 'Each working morning, a bell lists your tasks due or late.',
+    pic: '115-manager-bells', alt: 'The bell: Simran Kaur says a task is blocked, and a task is due today.',
+  },
+};
+/* who sees which slides, in this order (each person only what they can use; 6 at most) */
+const DECKS = {
+  employee: ['ask-leave', 'sick-today', 'missed-report', 'due-today'],
+  'employee-untracked': ['due-today'],
+  hr: ['leave-requests', 'approve-leave', 'ask-leave', 'sick-today', 'missed-report'],
+  pm: ['daily-reports', 'reports-filters', 'not-in-yet', 'manager-bells'],
+  admin: ['daily-reports', 'not-in-yet', 'leave-requests', 'manager-bells'],
+  'admin-tracked': ['daily-reports', 'leave-requests', 'manager-bells', 'ask-leave', 'sick-today', 'missed-report'],
+};
+/* a slide's words for this person: the approver word for leave slides, the PM or Admin picture for Daily reports */
+function slideFor(role, id) {
+  const s = SLIDES[id], who = ROLES[role].approver || 'hr', boss = role === 'pm' ? 'pm' : 'admin';
+  const pick = v => (v && typeof v === 'object' ? (v[who] ?? v[boss]) : v);
+  return { id, title: s.title, l1: pick(s.l1), l2: pick(s.l2), pic: pick(s.pic), alt: pick(s.alt) };
+}
+const deck = (role = S.role) => DECKS[role].map(id => slideFor(role, id));
+
+/* ================= state ================= */
+const S0 = () => ({
+  role: 'employee', theme: 'light', motion: 'system', width: 'desktop', controls: true,
+  screen: 'popup', version: '1.15', next: '1.16', kind: 'version',
+  checkedIn: false, note: '', changes: false, uploading: false, saving: false,
+  report: null,              // the report page's state: null | 'waiting' (saved on Update now) | 'failed' | 'invalid' | 'held'
+  pill: false, sideOpen: false, server: 'ready', seen: false, slide: 0, pu: null, firstV: null,
+  trigger: 'button',         // what started the update: 'button' (Update now), 'anyway' (Update Daybook anyway), 'save'
+  carry: null,               // the save's toast, shown again after the landing (the hand-off flag's toast)
+});
+let S = S0();
+let DLG = null;            // the open window: { kind: 'popup' | 'first', el, back }
+const RUN = { n: 0 };      // a token: each update run, and each go(), takes a new one
+const alive = my => my === RUN.n;
+
+/* ================= the pages behind (the real look: sidebar, top bar, cards) ================= */
+function sidebarHTML() {
+  const r = R(), here = r.home;
+  const items = NAV[r.nav].map(([l, i, to]) => {
+    const on = to === here;
+    return `<li><a href="#" class="nav-item${on ? ' active' : ''}"${on ? ' aria-current="page"' : ''} data-act="oos">${ic(i, 18)}<span class="nav-label">${l}</span></a></li>`;
+  }).join('');
+  return `<div class="brand">${logo(32)}<span class="brand-word">daybook</span></div>
+  <button class="workspace" data-act="oos"><span><span class="ws-label">Workspace</span><span class="ws-name">Demo company</span></span>${ic('cd', 18)}</button>
+  <nav class="nav" aria-label="Main"><ul class="nav-list">${items}</ul></nav>
+  <div class="side-bottom"><div class="person"><div class="person-row"><span class="person-av" aria-hidden="true">${r.ini}</span><span><span class="person-name">${r.name}</span><span class="person-role">${r.job}</span></span></div><p class="version" id="version">Daybook v${S.version}</p></div></div>`;
+}
+const menuBtn = () => `<button class="ib ib-44 ib-s menu-btn" data-act="side" aria-label="Open the menu" aria-expanded="${S.sideOpen}">${ic('menu', 20)}</button>`;
+const topbar = (title, sub, acts = '') => `<header class="tb"><div class="tb-lead">${menuBtn()}<div><h1 class="tb-title">${title}</h1><p class="tb-sub">${sub}</p></div></div>${acts ? `<div class="tb-act">${acts}</div>` : ''}</header>`;
+const bellHTML = () => `<button class="nb-bell" data-act="oos" aria-label="Notifications">${bellIcon(20)}</button>`;
+const homeActs = ph => `<div class="search">${ic('search', 16)}<label class="vh" for="hs">${ph}</label><input class="inp" id="hs" type="search" placeholder="${ph}"></div>${bellHTML()}<span class="person-av" style="width:44px;height:44px;background:var(--navy)" aria-hidden="true">${R().ini}</span>`;
+
+function checkInHTML() {
+  const ch = (v, icon, title, hint, on) => `<label class="choice${on ? ' checked' : ''}"><input type="radio" name="where" class="vh" value="${v}"${on ? ' checked' : ''}><span class="choice-icon" aria-hidden="true">${ic(icon, 22)}</span><span class="choice-text"><span class="choice-title">${title}</span><span class="choice-hint">${hint}</span></span></label>`;
+  return `<section class="card checkin" aria-labelledby="ci-h"><div class="ch"><div><h2 class="card-title" id="ci-h">Check in</h2><p class="card-sub">Office hours 9:30 to 6:30. Late after 9:30.</p></div><span class="tag tag-lg t-grn"><span class="tag-dot"></span>On the office network</span></div>
+    <form onsubmit="return false"><fieldset class="choices"><legend class="vh">Where are you working today?</legend>${ch('office', 'building', 'Office', "You're on the office Wi-Fi", true)}${ch('wfh', 'house', 'Working from home', 'Not while on the office Wi-Fi', false)}</fieldset>
+    <div class="checkin-bottom"><div class="field"><label class="lbl" for="ci-note">Note for your PM <span class="opt">(optional)</span></label><textarea class="inp" id="ci-note" rows="2" maxlength="200" placeholder="For example: plumber visit, online by 11" data-k="ci-note">${esc(S.note)}</textarea><p class="help" id="ci-count">${S.note.length}/200</p></div><button type="button" class="btn btn-p btn-lg checkin-submit" data-act="checkin">Check in</button></div></form>
+    <p class="ci-leave">Not feeling well? <button type="button" class="btn-t" data-act="oos">Sick today</button></p></section>`;
+}
+const yourDayHTML = () => `<section class="card your-day" aria-labelledby="yd-h"><div class="ch"><h2 class="card-title" id="yd-h">Your day</h2><span class="tag tag-xl t-mar">Report due in 8h 38m</span></div>
+  <div class="db-track" aria-hidden="true"><span class="db-fill" style="left:0;width:4%"></span></div><div class="db-labels" aria-hidden="true"><b>Now 9:52</b><span>6:30 report</span></div>
+  <div class="tiles"><div class="tile"><p class="tile-value">9:52</p><p class="tile-label">Checked in</p></div><div class="tile"><p class="tile-value">0m</p><p class="tile-label">Present so far</p></div><div class="tile"><p class="tile-value">3</p><p class="tile-label">Projects today</p></div></div></section>`;
+function weekHTML() {
+  const days = [['Mon', 490, '8h 10m'], ['Tue', 465, '7h 45m'], ['Wed', 500, '8h 20m'], ['Thu', 0, '—', true], ['Fri', 0, '—']];
+  return `<section class="card week" aria-labelledby="wk-h"><h2 class="card-title" id="wk-h">This week</h2><p class="card-sub">24h 15m logged so far</p><div class="week-bars">${days.map(([d, v, t, today]) => `<div class="wb-day"><span class="wb-track"><span class="wb-fill" style="height:${v / 540 * 100}%"></span></span><span class="wb-label${today ? ' today' : ''}">${d}</span><span class="wb-value${v ? '' : ' none'}">${t}</span></div>`).join('')}</div></section>`;
+}
+function priorityHTML() {
+  const rows = [[1, 'Checkout fix before client demo', 'acme-store', 'green', 'In progress', 'st-prog', 'Today', 't-mar'], [2, 'Stock sync with the warehouse', 'acme-store', 'green', 'In progress', 'st-prog', 'Fri, 11 Dec', 't-neu'], [3, 'Login page error states', 'internal-tool', 'blue', 'Not started', 'st-neu', 'Mon, 14 Dec', 't-neu']];
+  return `<section class="card" aria-labelledby="pt-h" style="overflow:hidden"><div class="ptask-h"><h2 class="card-title" id="pt-h">Priority tasks</h2><span class="card-sub">From your project managers</span></div>
+    <table class="ptab"><thead><tr><th scope="col" style="width:90px">Priority</th><th scope="col">Task</th><th scope="col" style="width:170px">Project</th><th scope="col" style="width:130px">For</th><th scope="col" style="width:130px">Status</th><th scope="col" style="width:120px">Due</th></tr></thead>
+    <tbody>${rows.map(([p, t, pj, c, st, sc, due, dc]) => `<tr><td><span class="pt p${p}">P${p}</span></td><td class="ptitle">${t}</td><td><span class="plabel c-${c}">${pj}</span></td><td><span class="own">For you</span></td><td><span class="stchip ${sc}">${st}</span></td><td><span class="tag ${dc}">${due}</span></td></tr>`).join('')}</tbody></table></section>`;
+}
+const stripHTML = () => `<section class="card card-dark strip"><div><p class="strip-title">Your report is due at 6:30</p><p class="strip-body">It posts to #daily-reports on Slack in the usual format.</p></div><button class="btn btn-mar btn-lg" data-act="oos">Write today's report</button></section>`;
+function helpHTML() {
+  const r = R(), out = r.tracks ? ['<p class="help-text">Forgot to check out or missed a day? <button type="button" class="btn-t" data-act="oos">Request a correction</button></p>'] : [];
+  if (r.approver) out.push(`<p class="help-text">Taking leave? <button type="button" class="btn-t" data-act="oos">${ASK[r.approver]}</button></p>`);
+  out.push('<p class="help-text">Next holiday: Christmas, Fri, 25 Dec.</p>');
+  return `<div class="helpbox">${out.join('')}</div>`;
+}
+function todayHTML() {
+  const r = R();
+  const acts = (r.tracks && S.checkedIn ? '<span class="tag tag-xl t-grn"><span class="tag-dot"></span>In office since 9:52</span><button class="btn btn-s" data-act="oos">Start break</button><button class="btn btn-s" data-act="oos">Check out</button>' : '') + bellHTML();
+  return topbar(`Good morning, ${firstName()}`, 'Thursday, 10 December', acts)
+    + (r.tracks ? `<section class="row-day" aria-label="Your day">${S.checkedIn ? yourDayHTML() : checkInHTML()}${weekHTML()}</section>` : '')
+    + priorityHTML() + (r.tracks ? stripHTML() : '') + helpHTML();
+}
+const kpis = (list, k) => `<div class="kpis" style="--k:${k}">${list.map(([l, v, sub, pct, c]) => `<div class="card kpi"><span>${l}</span><b>${v}</b><em>${sub}</em><span class="kbar"><i style="width:${pct}%;--kc:${c || 'var(--primary)'}"></i></span></div>`).join('')}</div>`;
+function teamHTML() {
+  const trow = (job, n, j, ci, w, lg) => `<div class="trow"><span class="pcell"><span class="av a-${j}" aria-hidden="true">${n.split(' ').map(x => x[0]).join('')}</span><span><b style="font-weight:600">${n}</b><span class="small muted" style="display:block">${job}</span></span></span><span class="num">${ci}</span><span class="tbar2"><i style="width:${w}%"></i></span><span class="num">${lg}</span><span class="subm">Due 6:30 PM</span></div>`;
+  return topbar('Team dashboard', 'Thursday, 10 December, 9:52 AM', homeActs('Search people and projects'))
+    + kpis([['Checked in', 23, 'of 25 people', 92], ['Working from home', 4, 'of 23 checked in', 17, 'var(--violet)'], ['Late today', 3, 'average 26 minutes', 13, 'var(--marigold)'], ['Reports submitted', 0, 'of 23, due 6:30', 0, 'var(--green)']], 4)
+    + `<section class="card" style="overflow:hidden"><div class="ptask-h"><h2 class="card-title">Team board</h2><span class="card-sub">In office 19 people</span></div>${trow('Frontend developer', 'Vishal Saini', 'violet', '9:32', 30, '2h 10m')}${trow('Full stack developer', 'Rohit Verma', 'blue', '10:08', 20, '1h 34m')}${trow('Full stack developer', 'Simran Kaur', 'green', '9:52', 4, '0m')}${trow('Backend developer', 'Ankit Rana', 'teal', '9:40', 22, '1h 50m')}</section>`;
+}
+function overviewHTML() {
+  const urg = [['c-teal', 'iwilltillimwell', 'Homepage content live today', 'Marked 11:05, 2 people on it'], ['c-green', 'acme-store', 'Checkout fix before client demo', 'Marked 9:40, 2 people on it']].map(([c, p, t, s]) => `<div class="ucard ${c}"><span class="pn">${p}</span><b>${t}</b><span class="small muted">${s}</span></div>`).join('');
+  return topbar('Company overview', 'Thursday, 10 December, 9:52 AM', homeActs('Search'))
+    + kpis([['In today', 24, 'of 26 people', 92], ['Reports submitted', 0, 'of 24, due 6:30', 0, 'var(--green)'], ['Hours this week', '161h', 'Monday to today', 28, 'var(--label-teal)'], ['Active projects', 12, '2 marked urgent', 16, 'var(--marigold)'], ['Pending requests', 5, '2 edits, 1 new project, 2 fixes', 40, 'var(--violet)']], 5)
+    + `<div class="grid2"><section class="card pad"><h2 class="card-title" style="margin-bottom:8px">Needs attention</h2><ul class="need">${[['Pending', '24 reports due at 6:30 PM'], ['Pending', '2 report edit requests'], ['Pending', '1 new project request'], ['Missing', '3 missing check-outs']].map(([s, l]) => `<li><span class="stc${s === 'Missing' ? ' r' : ''}">${s}</span><span>${l}</span><button class="btn-t" data-act="oos">Review</button></li>`).join('')}</ul></section><section class="card pad"><h2 class="card-title" style="margin-bottom:12px">Urgent projects</h2>${urg}</section></div>`;
+}
+const PAGES = { today: todayHTML, team: teamHTML, overview: overviewHTML };
+/* pages with AutoRefresh pause while an update waits (U9); Overview doesn't refresh by itself */
+const SELF_REFRESH = ['today', 'team'];
+const refreshes = () => SELF_REFRESH.includes(R().home);
+
+function render() {
+  $('#side').innerHTML = sidebarHTML(); $('#side').classList.toggle('open', S.sideOpen);
+  $('#main').innerHTML = PAGES[R().home]() + (S.sideOpen ? '<div class="side-veil" data-act="side-x"></div>' : '');
+  syncPill(); syncPC();
+}
+const addr = () => '/' + R().home;
+
+/* ================= toasts (ToastProvider) ================= */
+function toast({ title, body = '', error = false, action = null }) {
+  const li = document.createElement('li');
+  li.className = 'toast' + (error ? ' error' : '');
+  // a toast with its own button (action) is the engine's own, portalled into the toast slot as the bell's Undo is
+  li.innerHTML = `${ic(error ? 'alert' : 'ok', 20)}<div class="toast-t"><b>${esc(title)}</b>${body ? `<span>${esc(body)}</span>` : ''}${action ? `<button class="btn-t" data-k="toast-act">${esc(action.label)}</button>` : ''}</div><button class="ib" aria-label="Dismiss">${ic('x', 16)}</button>`;
+  const close = async () => { if (!li.isConnected || li.classList.contains('out')) return; li.classList.add('out'); await wait(ms('--dur-toast-out')); li.remove(); };
+  li.querySelector('.ib').addEventListener('click', close);
+  if (action) li.querySelector('[data-k="toast-act"]').addEventListener('click', () => { close(); action.onClick(); });
+  $('#toasts').append(li);
+  setTimeout(close, error ? 9000 : action ? 10000 : 6000);
+}
+
+/* ================= the Update ready tab ================= */
+function syncPill() {
+  $('#device').classList.toggle('pill-on', S.pill);
+  const had = $('#upill');
+  if (!S.pill) { had?.remove(); return; }
+  if (had) return;
+  const what = S.kind === 'fix' ? 'a small fix' : `Daybook ${S.next}`;
+  const paused = refreshes() ? '. This page won\'t refresh by itself until you update' : '';
+  $('#ovl').insertAdjacentHTML('afterbegin', `<button class="upill" id="upill" data-act="pill" data-k="pill">${ic('arrowUpCircle', 15)}<span>Update ready</span><span class="vh">: ${what}${paused}</span></button>`);
+}
+
+/* ================= windows (Dialog: header, body, footer; X and Escape close) ================= */
+/* the description: its words, and on pages that refresh themselves (U9) one more line */
+const descHTML = p => `${esc(p.desc)}${p.desc2 ? `<span class="win-desc-2">${esc(p.desc2)}</span>` : ''}`;
+function winHTML(id, kind, p) {
+  const { title, desc = '', body = '', foot = '', describedBy = null } = p;
+  const by = describedBy || (desc ? `${id}-d` : null);
+  return `<div class="layer top" data-layer="${id}"><div class="win" data-kind="${kind}" role="dialog" aria-modal="true" aria-labelledby="${id}-t"${by ? ` aria-describedby="${by}"` : ''}>
+    <div class="win-h"><div><h2 class="win-title" id="${id}-t" tabindex="-1">${title}</h2>${desc ? `<p class="win-desc" id="${id}-d">${descHTML(p)}</p>` : ''}</div><button class="ib" data-act="x" data-k="x" aria-label="Close">${ic('x', 20)}</button></div>
+    <div class="win-b"${body ? '' : ' hidden'}>${body}</div><div class="win-f">${foot}</div></div></div>`;
+}
+/* presses on a window's buttons count only 600 ms after it appears or its notice changes (U6):
+   a click meant for the page, or a double press on Update now, never lands on the pop-up */
+const ARM_MS = 600;
+const arm = () => { if (DLG) DLG.armedAt = performance.now() + ARM_MS; };
+const armed = () => !DLG || performance.now() >= DLG.armedAt;
+function openWin(kind, html, { instant = false } = {}) {
+  if (DLG) { DLG.el.remove(); DLG = null; }
+  $('#layers').insertAdjacentHTML('beforeend', html);
+  const el = $('#layers').lastElementChild;
+  if (instant) el.dataset.instant = '';
+  DLG = { kind, el, back: document.activeElement !== document.body && document.activeElement !== $('#main') ? document.activeElement : null };
+  arm(); fitText(); bindSwipe();
+  // focus goes to the title, never to a button: an Enter pressed by habit must not start an update
+  el.querySelector('.win-title').focus({ preventScroll: true });
+}
+async function closeWin(animate = true, { restore = true } = {}) {
+  if (!DLG) return;
+  const { el, back } = DLG; DLG = null;
+  if (animate) { el.classList.add('out'); await wait(ms('--dur-out')); }
+  el.remove();
+  if (restore) (back && back.isConnected ? back : $('#main')).focus({ preventScroll: true });
+}
+/* redraw the body and footer in place; focus goes back to the control with the same data-k */
+function redraw(focusK) {
+  if (!DLG) return;
+  const k = focusK || document.activeElement?.dataset?.k;
+  const parts = DLG.kind === 'popup' ? popupParts() : firstParts();
+  const b = $('.win-b', DLG.el), f = $('.win-f', DLG.el);
+  b.innerHTML = parts.body; b.hidden = !parts.body; f.innerHTML = parts.foot;
+  $('.win-title', DLG.el).textContent = parts.title;
+  const d = $('.win-desc', DLG.el); if (d) d.innerHTML = descHTML(parts);
+  // while a notice shows, the dialog is described by it (and its buttons point at it too)
+  const win = $('.win', DLG.el), by = parts.describedBy || (d ? d.id : null);
+  if (by) win.setAttribute('aria-describedby', by); else win.removeAttribute('aria-describedby');
+  fitText(); bindSwipe();
+  const el = k && $(`[data-k="${k}"]`, DLG.el);
+  (el || $('.win-title', DLG.el)).focus({ preventScroll: true });
+}
+
+/* ================= What's new slides (shared by the pop-up and the first-open window) ================= */
+const textHTML = s => `<h3 class="wn-title">${esc(s.title)}</h3><p class="wn-line">${esc(s.l1)}</p><p class="wn-line">${esc(s.l2)}</p>`;
+/* the stage is the live region: "Slide 2 of 4." (hidden), the picture, the words; #wn-txt describes the first-open window */
+const stageHTML = (s, i, n) => `${n > 1 ? `<span class="vh">Slide ${i + 1} of ${n}. </span>` : ''}<figure class="wn-pic" data-swipe><img src="update-and-whats-new/${s.pic}.webp" alt="${esc(s.alt)}" width="560" height="320" draggable="false"></figure><div class="wn-text" id="wn-txt">${textHTML(s)}</div>`;
+const dotsHTML = (n, i) => n > 1 ? `<span class="wn-dots" aria-hidden="true">${Array.from({ length: n }, (_, j) => `<i${j === i ? ' class="on"' : ''}></i>`).join('')}</span>` : '<span></span>';
+/* the text block keeps the tallest slide's height, so Next never makes the window jump */
+function fitText() {
+  const wn = $('[data-wn]'); if (!wn) return;
+  const txt = $('.wn-text', wn); if (!txt) return;
+  const probe = document.createElement('div');
+  probe.className = 'wn-text'; probe.style.cssText = `position:absolute;visibility:hidden;pointer-events:none;width:${txt.clientWidth}px;--wn-text-h:0px`;
+  wn.append(probe);
+  let h = 0; deck(S.deckRole || S.role).forEach(s => { probe.innerHTML = textHTML(s); h = Math.max(h, probe.offsetHeight); });
+  probe.remove(); wn.style.setProperty('--wn-text-h', h + 'px');
+}
+/* swipe on the picture (phones): 40 px or more sideways */
+function bindSwipe() {
+  const pic = $('[data-swipe]'); if (!pic) return;
+  let x0 = null;
+  pic.addEventListener('pointerdown', e => { x0 = e.clientX; });
+  pic.addEventListener('pointerup', e => { if (x0 === null) return; const dx = e.clientX - x0; x0 = null; if (Math.abs(dx) >= 40) step(dx < 0 ? 1 : -1); });
+  pic.addEventListener('pointercancel', () => { x0 = null; });
+}
+/* the slide changes in place: the stage (the live region) stays, its content, the dots and the buttons change */
+function patchSlide(focusK) {
+  const parts = DLG.kind === 'popup' ? popupParts() : firstParts();
+  const tmp = document.createElement('div'); tmp.innerHTML = parts.body;
+  const wn = $('[data-wn]', DLG.el), nw = $('[data-wn]', tmp);
+  if (!wn || !nw) { redraw(focusK); return; }
+  $('.wn-stage', wn).innerHTML = $('.wn-stage', nw).innerHTML;
+  ['.wn-head', '.wn-nav'].forEach(sel => { const a = $(sel, wn), b = $(sel, nw); if (a && b) a.replaceWith(b); });
+  $('.win-f', DLG.el).innerHTML = parts.foot;
+  bindSwipe();
+  const el = focusK && $(`[data-k="${focusK}"]`, DLG.el);
+  (el || $('.win-title', DLG.el)).focus({ preventScroll: true });
+}
+/* one slide on: the old one fades out (fade), the new one comes in 8 px from the side it moves to (in) */
+let SLIDING = false;
+async function goSlide(to) {
+  const d = deck(S.deckRole || S.role);
+  to = Math.max(0, Math.min(d.length - 1, to));
+  if (to === S.slide || !DLG || SLIDING) return;
+  SLIDING = true;
+  try {
+    const dir = to > S.slide ? 1 : -1, stage = $('.wn-stage', DLG.el), keepK = document.activeElement?.dataset?.k;
+    S.slide = to;
+    if (stage) await run(stage, [{ opacity: 1 }, { opacity: 0 }], { duration: ms('--dur-fade') / (reduced() ? 2 : 1), easing: EASE('accelerate') });
+    if (!DLG) return;
+    // on the last slide Next becomes Done and keeps the focus; back from Done, Next gets it again
+    const pop = DLG.kind === 'popup', last = to === d.length - 1;
+    const wasNext = keepK === 'wn-next' || keepK === 'f-next', wasDone = keepK === 'wn-done' || keepK === 'f-done';
+    patchSlide(last && wasNext ? (pop ? 'wn-done' : 'f-done') : !last && wasDone ? (pop ? 'wn-next' : 'f-next') : keepK);
+    const st2 = $('.wn-stage', DLG.el), shift = parseFloat(cssv('--shift-in')) || 0;
+    if (st2) run(st2, [{ opacity: 0, transform: `translateX(${shift * dir}px)` }, { opacity: 1, transform: 'none' }], { duration: ms('--dur-in'), easing: EASE('decelerate') });
+  } finally { SLIDING = false; }
+}
+const step = dir => goSlide(S.slide + dir);
+
+/* ================= the Update ready pop-up ================= */
+const UPDATE_DESC = 'Updating keeps your work and brings you back to this page. It takes a few seconds.';
+const NOTICE_DESC = 'One thing first, so nothing is lost.';
+const PAUSED_LINE = "Until you update, this page won't refresh by itself.";
+const LATER_B = '<button class="btn btn-s" data-act="later" data-k="later">Later</button>';
+const ANYWAY_B = '<button class="btn btn-s" data-act="anyway" data-k="anyway" aria-describedby="pu-n">Update Daybook anyway</button>';
+const busyB = label => `<button class="btn btn-p" data-k="update" aria-disabled="true"><span class="spin" aria-hidden="true"></span>${label}</button>`;
+const goB = (label, act = 'goback', k = 'goback') => `<button class="btn btn-p" data-act="${act}" data-k="${k}" aria-describedby="pu-n">${label}</button>`;
+const noticeHTML = (b, s, info = false) => `<div class="notice${info ? ' info' : ''}" id="pu-n" role="status">${ic(info ? 'upload' : 'warn', 18)}<div><b>${esc(b)}</b><span>${esc(s)}</span></div></div>`;
+/* Update now's checks (U10), each with its notice and footer; 'ask' and 'report' keep the slides */
+const MODES = {
+  saving: () => [noticeHTML('A change is still saving.', "Daybook updates as soon as it's saved.", true), LATER_B + busyB('Saving…')],
+  upload: () => [noticeHTML("An upload isn't finished yet.", "Daybook updates as soon as it's done.", true), LATER_B + busyB('Waiting for the upload…')],
+  'report-failed': () => [noticeHTML("Your report couldn't be saved just now.", 'Check your connection and try again. Your report is still here.'), LATER_B + goB('Save and update', 'update', 'update')],
+  'report-invalid': () => [noticeHTML('Your report has a field to fix first.', 'Fix it, then update. Your report is still here.'), LATER_B + goB('Go back to it')],
+  held: () => [noticeHTML("Your report has changes that aren't sent yet.", 'Press Update report, then update.'), ANYWAY_B + goB('Go back to it')],
+  changes: () => [noticeHTML("Your changes on this page aren't saved yet.", 'Save them, then update.'), ANYWAY_B + goB('Go back')],
+  typing: () => [noticeHTML("You've typed something that isn't saved yet: Note for your PM.", 'Save it or clear it, then update.'), ANYWAY_B + goB('Go back to it')],
+};
+function popupParts() {
+  const pu = S.pu, fix = S.kind === 'fix';
+  const title = fix ? 'A small fix is ready' : `Daybook ${S.next} is ready`;
+  if (MODES[pu.mode]) {
+    const [body, foot] = MODES[pu.mode]();
+    return { title, desc: NOTICE_DESC, body, foot, describedBy: 'pu-n' };
+  }
+  const desc2 = refreshes() ? PAUSED_LINE : '';
+  const foot = LATER_B + (pu.mode === 'report' ? busyB('Saving your report…') : '<button class="btn btn-p" data-act="update" data-k="update">Update now</button>');
+  return { title, desc: UPDATE_DESC, desc2, body: glimpseHTML(fix), foot };
+}
+function glimpseHTML(fix) {
+  if (fix) return '';
+  const d = deck(), n = d.length, i = S.slide;
+  if (S.pu.glimpse === 'folded') {
+    return `<div class="wn-fold"><img class="wn-thumb" src="update-and-whats-new/${d[0].pic}.webp" alt="" width="72" height="41"><div class="wn-ft"><p class="wn-fl">What's new in ${S.next}</p><p class="wn-fs">${plural(n, 'thing')} for you</p></div><button class="btn-t" data-act="wn-open" data-k="wn-open">${n === 1 ? 'See it' : 'See them'}<span class="vh">: what's new in ${S.next}</span></button></div>`;
+  }
+  // Skip goes away on the last slide: Done is the only way on
+  const last = i === n - 1;
+  const btns = last ? '<button class="btn btn-s btn-c" data-act="wn-done" data-k="wn-done">Done</button>'
+    : '<button class="btn-t wn-skip" data-act="wn-skip" data-k="wn-skip">Skip</button><button class="btn btn-s btn-c" data-act="wn-next" data-k="wn-next">Next</button>';
+  return `<div class="wn" data-wn role="group" aria-labelledby="wn-l">
+    <div class="wn-head"><p class="wn-label" id="wn-l">What's new for you</p>${n > 1 ? `<span class="wn-count" aria-hidden="true">${i + 1} of ${n}</span>` : ''}</div>
+    <div class="wn-stage" aria-live="polite">${stageHTML(d[i], i, n)}</div>
+    <div class="wn-nav">${dotsHTML(n, i)}<span class="wn-btns">${btns}</span></div></div>`;
+}
+function openPopup({ instant = false } = {}) {
+  S.pu = S.pu || { glimpse: S.seen ? 'folded' : 'open', mode: 'ask' };
+  S.pu.mode = 'ask';
+  S.deckRole = null;
+  openWin('popup', winHTML('pu', 'popup', popupParts()), { instant });
+}
+/* the glimpse folds into one row (Skip, Done): the body crossfades, its height is not animated */
+async function foldGlimpse() {
+  S.seen = true; S.pu.glimpse = 'folded';
+  const b = DLG && $('.win-b', DLG.el); if (!b) return;
+  await run(b, [{ opacity: 1 }, { opacity: 0 }], { duration: ms('--dur-fade'), easing: EASE('accelerate') });
+  if (!DLG) return;                                    // Later, Escape or Update now during the fade
+  redraw('wn-open');
+  run($('.win-b', DLG.el), [{ opacity: 0 }, { opacity: 1 }], { duration: ms('--dur-in'), easing: EASE('decelerate') });
+}
+async function openGlimpse() {
+  S.pu.glimpse = 'open'; if (S.slide >= deck().length - 1) S.slide = 0;
+  const b = DLG && $('.win-b', DLG.el); if (!b) return;
+  await run(b, [{ opacity: 1 }, { opacity: 0 }], { duration: ms('--dur-fade'), easing: EASE('accelerate') });
+  if (!DLG) return;
+  redraw('wn-next');
+  run($('.win-b', DLG.el), [{ opacity: 0 }, { opacity: 1 }], { duration: ms('--dur-in'), easing: EASE('decelerate') });
+}
+/* Later (and X, Escape): the pop-up goes, Update ready stays at the top until they press it */
+async function later() {
+  RUN.n++;
+  const hadBack = DLG?.back;
+  await closeWin(true);
+  S.pill = true; syncPill(); S.screen = 'other'; syncPC();
+  if (!hadBack) $('#upill')?.focus({ preventScroll: true });
+}
+/* a notice takes the pop-up's place: the buttons count presses again only after 600 ms */
+function setMode(mode, focusK) { S.pu.mode = mode; redraw(focusK); arm(); }
+/* Update now: first anything unsaved (U10, in this order), then the update */
+async function updateNow() {
+  const my = ++RUN.n;
+  if (S.saving) {                                       // a save still on its way: wait for its answer
+    setMode('saving', 'update');
+    await wait(1200); if (!alive(my)) return;
+    S.saving = false; S.trigger = 'saved'; return startUpdate(my);
+  }
+  if (S.uploading) {
+    setMode('upload', 'update');
+    await wait(4000); if (!alive(my)) return;          // the upload finishes; the update goes on by itself
+    S.uploading = false; return startUpdate(my);
+  }
+  if (S.report === 'waiting' || S.report === 'failed') {
+    setMode('report', 'update');
+    await wait(900); if (!alive(my)) return;           // the report's autosave is flushed and answered
+    if (S.reportFail) { S.reportFail = false; S.report = 'failed'; setMode('report-failed', 'update'); return; }
+    S.report = null; S.trigger = 'saved-report'; return startUpdate(my);
+  }
+  if (S.report === 'invalid') { setMode('report-invalid', 'goback'); return; }
+  if (S.report === 'held') { setMode('held', 'goback'); return; }
+  if (S.changes) { setMode('changes', 'goback'); return; }
+  if (S.note.trim() && $('#ci-note')) { setMode('typing', 'goback'); return; }
+  return startUpdate(my);
+}
+async function goBack() {
+  RUN.n++;
+  const mode = S.pu.mode;
+  await closeWin(true, { restore: false });
+  S.pill = true; syncPill();
+  const f = mode === 'typing' ? $('#ci-note') : null;
+  if (f) { f.focus(); f.setSelectionRange(f.value.length, f.value.length); } else $('#upill')?.focus({ preventScroll: true });
+}
+
+/* ================= the update: about 3 seconds from the press to being back ================= */
+const TRACK = 200, HOLD = 0.8, CREEP = 0.92;
+const LINES = {
+  button: "Your work is safe. You'll be back on this page in a moment.",
+  anyway: "You'll be back on this page in a moment.",
+  saved: "Your change is saved. You'll be back on this page in a moment.",
+  'saved-report': "Your report is saved. You'll be back on this page in a moment.",
+  save: "Your change is saved. You'll be back on this page in a moment.",
+};
+function coverHTML(state) {
+  const t = S.kind === 'fix' ? 'Updating Daybook' : `Updating to Daybook ${S.next}`;
+  // no aria-busy: a busy region's changes aren't read out, and the waiting line must be
+  return `<div class="uc" id="uc" role="status" aria-live="polite" tabindex="-1" data-state="${state}"><div class="uc-panel"><div class="uc-lock">${logo(48)}<p class="uc-title">${t}</p><p class="uc-line" id="uc-line">${LINES[S.trigger] || LINES.button}</p><div class="uc-track" aria-hidden="true"><span class="uc-fill"></span><span class="uc-dot"></span></div><button class="btn btn-s uc-keep" data-act="keep" data-k="keep" tabindex="-1" aria-describedby="uc-line">Keep working</button></div></div></div>`;
+}
+function setFill(p) { const f = $('.uc-fill'), d = $('.uc-dot'); if (f) f.style.transform = `scaleX(${p})`; if (d) d.style.transform = `translateX(${p * TRACK}px)`; }
+const fillTo = (from, to, duration, easing) => Promise.all([
+  run($('.uc-fill'), [{ transform: `scaleX(${from})` }, { transform: `scaleX(${to})` }], { duration, easing }),
+  run($('.uc-dot'), [{ transform: `translateX(${from * TRACK}px)` }, { transform: `translateX(${to * TRACK}px)` }], { duration, easing }),
+]);
+function putCover(state) {
+  $('#uc')?.remove();
+  $('#ovl').insertAdjacentHTML('beforeend', coverHTML(state));
+  $('#device').inert = true; $('#upill') && ($('#upill').inert = true);
+  $('#uc').focus({ preventScroll: true });
+  return $('#uc');
+}
+async function coverOut() {
+  const uc = $('#uc'); if (!uc) return;
+  const r = reduced();
+  await Promise.all([
+    run($('.uc-lock', uc), r ? [{ opacity: 1 }, { opacity: 0 }] : [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(-8px)' }], { duration: r ? 120 : 250, easing: EASE('accelerate') }),
+    run($('.uc-panel', uc), [{ opacity: 1 }, { opacity: 0 }], { duration: r ? 120 : ms('--dur-glide'), delay: r ? 0 : 50, easing: EASE('standard') }),
+  ]);
+  uc.remove(); $('#device').inert = false; if ($('#upill')) $('#upill').inert = false;
+}
+/* 1. leave: the cover fades in under the leaving pop-up (the same moment), the line fills to 80 %.
+   At least 800 ms (600 with Reduce motion). In the app the page and its files are fetched now too,
+   so the reload comes from the browser's cache. */
+async function startUpdate(my = ++RUN.n) {
+  const r = reduced();
+  if (DLG) { DLG.el.classList.add('over-cover'); closeWin(true, { restore: false }); }
+  S.pill = false; syncPill();
+  const uc = putCover('leaving');
+  run($('.uc-panel', uc), [{ opacity: 0 }, { opacity: 1 }], { duration: r ? 120 : ms('--dur-glide'), easing: EASE('standard') });
+  run($('.uc-lock', uc), r ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: r ? 120 : ms('--dur-glide'), delay: r ? 0 : 100, easing: EASE('decelerate') });
+  if (r) setFill(HOLD); else fillTo(0, HOLD, 700, EASE('standard'));
+  await wait(r ? 600 : 800); if (!alive(my)) return;
+  return waitForServer(my);
+}
+/* 2. the new server must answer before the reload (here: ready at once, slow 6 s, down never, offline) */
+async function waitForServer(my) {
+  const t0 = performance.now();
+  for (;;) {
+    const t = performance.now() - t0;
+    if (S.server === 'offline') { if ($('#uc')?.dataset.state !== 'offline') showWaiting('offline'); }
+    else {
+      if (S.server === 'ready' || (S.server === 'slow' && t >= 6000)) return reloadAndLand(my);
+      if (S.server === 'down' && t >= 8000) return giveUp(my);
+      if (t >= 3000 && $('#uc')?.dataset.state !== 'restarting') showWaiting('restarting');
+    }
+    await wait(250); if (!alive(my)) return;
+  }
+}
+function showWaiting(state) {
+  const uc = $('#uc'); if (!uc) return;
+  uc.dataset.state = state;
+  $('#uc-line').textContent = state === 'offline' ? "You're offline. Daybook updates when you're back online."
+    : 'Daybook is restarting on the server. This usually takes under a minute.';
+  const k = $('.uc-keep', uc); k.tabIndex = 0; k.focus({ preventScroll: true });
+  run(k, [{ opacity: 0 }, { opacity: 1 }], { duration: ms('--dur-in'), easing: EASE('decelerate') });
+}
+const GAVE_UP = { title: "Couldn't update yet", body: 'Daybook is taking longer than usual to restart. Try again in a minute.', error: true };
+async function giveUp(my) {
+  await coverOut(); if (!alive(my)) return;
+  S.pill = true; syncPill(); $('#upill')?.focus({ preventScroll: true });
+  toast(GAVE_UP);
+}
+async function keepWorking() {
+  RUN.n++;
+  await coverOut();
+  S.pill = true; syncPill(); $('#upill')?.focus({ preventScroll: true });
+}
+/* 3. the reload: the old page stays still at 80 % (900 ms here), then the new page paints with the
+   cover already there; until it is ready (300 ms here) the line creeps from 80 % to 92 % in CSS */
+async function reloadAndLand(my) {
+  const uc = $('#uc'); if (uc) uc.dataset.state = 'reloading';
+  await wait(900); if (!alive(my)) return;            // stands in for location.reload() and the first paint
+  if (S.kind !== 'fix') S.version = S.next;
+  $('#toasts').innerHTML = ''; render();    // a real reload clears the old page's toasts
+  $('#uc') && ($('#uc').dataset.state = 'landing');
+  return land(my);
+}
+/* 4. land: the line fills (fold), the cover fades away, and a toast says it is done. When the
+   slides weren't finished, the toast offers them; they never open by themselves on the landing. */
+async function land(my, { mount = 300 } = {}) {
+  const r = reduced();
+  if (!r) fillTo(HOLD, CREEP, 1600, EASE('decelerate'));
+  await wait(mount); if (!alive(my)) return;
+  const now = new DOMMatrix(getComputedStyle($('.uc-fill')).transform).a || HOLD;
+  document.getAnimations().forEach(a => { if (a.effect?.target?.closest?.('#uc')) a.cancel(); });
+  setFill(now);
+  if (r) setFill(1); else await fillTo(now, 1, ms('--dur-fold'), EASE('standard'));
+  if (!alive(my)) return;
+  await wait(r ? 0 : 100); if (!alive(my)) return;
+  await coverOut(); if (!alive(my)) return;
+  $('#main').focus({ preventScroll: true });
+  landedToasts();
+}
+function landedToasts() {
+  if (S.carry) { toast(S.carry); S.carry = null; }
+  if (S.kind === 'fix') { toast({ title: 'Daybook is up to date', body: "You're back where you were." }); return; }
+  const unfinished = !S.seen;
+  toast({ title: `Updated to Daybook ${S.next}`, body: "You're back where you were.",
+    action: unfinished ? { label: "See what's new", onClick: () => openFirst(S.next) } : null });
+}
+
+/* ================= the first-open window: once per person, after each update ================= */
+function firstParts() {
+  const d = deck(S.deckRole || S.role), n = d.length, i = S.slide, last = i === n - 1;
+  const title = `What's new in Daybook ${S.firstV}`;
+  const nav = n > 1 ? `<div class="wn-nav">${dotsHTML(n, i)}<span class="wn-count" aria-hidden="true">${i + 1} of ${n}</span></div>` : '';
+  const body = `<div class="wn" data-wn><div class="wn-stage" aria-live="polite">${stageHTML(d[i], i, n)}</div>${nav}</div>`;
+  const foot = last ? '<button class="btn btn-p" data-act="f-done" data-k="f-done">Done</button>'
+    : '<button class="btn btn-s left" data-act="f-skip" data-k="f-skip">Skip</button><button class="btn btn-p" data-act="f-next" data-k="f-next">Next</button>';
+  return { title, desc: '', body, foot, describedBy: 'wn-txt' };
+}
+function openFirst(version, { instant = false } = {}) {
+  S.firstV = version; S.deckRole = S.role;
+  if (S.slide >= deck().length) S.slide = 0;
+  openWin('first', winHTML('wn', 'first', firstParts()), { instant });
+}
+/* Skip, Done, X and Escape all count as seen (saved on the server, so a phone and a laptop agree).
+   With nothing focused before it opened, focus goes to the page (#main). */
+async function closeFirst() { S.seen = true; await closeWin(true); }
+
+/* ================= clicks and keys ================= */
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-act]'); if (!b || b.closest('.pc')) return;
+  if (b.getAttribute('aria-disabled') === 'true') return;
+  const a = b.dataset.act;
+  // a window's buttons (not its X) count presses only once it is armed (U6)
+  if (DLG && b.closest('.win') && a !== 'x' && !armed()) return;
+  if (a === 'oos') { e.preventDefault(); return; }
+  if (a === 'side') { S.sideOpen = !S.sideOpen; render(); return; }
+  if (a === 'side-x') { S.sideOpen = false; render(); return; }
+  if (a === 'checkin') return checkIn();
+  if (a === 'pill') { openPopup(); S.screen = 'other'; syncPC(); return; }
+  if (a === 'x') { if (DLG?.kind === 'popup') later(); else closeFirst(); return; }
+  if (a === 'later') return later();
+  if (a === 'update') return updateNow();
+  if (a === 'anyway') { S.trigger = 'anyway'; return startUpdate(); }
+  if (a === 'goback') return goBack();
+  if (a === 'keep') return keepWorking();
+  if (a === 'wn-next' || a === 'f-next') return step(1);
+  if (a === 'wn-skip' || a === 'wn-done') return foldGlimpse();
+  if (a === 'wn-open') return openGlimpse();
+  if (a === 'f-skip' || a === 'f-done') return closeFirst();
+});
+/* Check in: the save, its toast, then router.refresh(). In a tab where an update waits (after Later),
+   the guarded refresh runs the update instead (U9b): nothing unsaved, so no pop-up; the save's toast
+   rides the hand-off flag and shows again after the landing. */
+function checkIn() {
+  const t = { title: 'Checked in at the office at 9:41 AM' };
+  S.checkedIn = true; S.note = ''; S.screen = 'other';
+  render(); toast(t);
+  if (S.pill) { S.carry = t; S.trigger = 'save'; startUpdate(); }
+}
+document.addEventListener('input', e => {
+  if (e.target.id === 'ci-note') { S.note = e.target.value; const c = $('#ci-count'); if (c) c.textContent = `${S.note.length}/200`; }
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && !$('#pc-try').hidden) { $('#pc-try').hidden = true; $('[data-pc="try"]').setAttribute('aria-expanded', 'false'); return; }
+  if ($('#uc')) { if (e.key === 'Escape') e.preventDefault(); return; }
+  if (!DLG) return;
+  if (e.key === 'Escape') { e.preventDefault(); if (DLG.kind === 'popup') later(); else closeFirst(); return; }
+  const field = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
+  if (!field && $('[data-wn]', DLG.el) && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) { e.preventDefault(); step(e.key === 'ArrowRight' ? 1 : -1); return; }
+  if (e.key === 'Tab') {   // focus stays inside the window
+    const f = $$('button:not([disabled]), [href], input, textarea, [tabindex="0"]', DLG.el).filter(x => x.offsetParent !== null);
+    if (!f.length) return;
+    const i = f.indexOf(document.activeElement);
+    if (e.shiftKey && (i <= 0)) { e.preventDefault(); f[f.length - 1].focus(); }
+    else if (!e.shiftKey && i === f.length - 1) { e.preventDefault(); f[0].focus(); }
+  }
+});
+
+/* ================= prototype control bar and window.proto ================= */
+function applyLook() {
+  if (S.theme === 'system') root.removeAttribute('data-theme'); else root.dataset.theme = S.theme;
+  root.classList.toggle('motion-off', S.motion === true); root.classList.toggle('motion-on', S.motion === false);
+  document.body.classList.toggle('phone', S.width === 'phone');
+  root.classList.toggle('no-pc', !S.controls); $('#showc').hidden = S.controls;
+}
+function syncPC() {
+  const sel = $('#pc-screen'); sel.value = [...sel.options].some(o => o.value === S.screen && !o.disabled) ? S.screen : 'other';
+  const vr = { 'employee-untracked': 'employee', 'admin-tracked': 'admin' }[S.role] || S.role;
+  $$('[data-pc="role"]').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === vr));
+  const dark = S.theme === 'dark' || (S.theme === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
+  $$('[data-pc="theme"]').forEach(b => b.setAttribute('aria-pressed', (b.dataset.v === 'dark') === dark));
+  $$('[data-pc="width"]').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === S.width));
+  $('#pc-motion').setAttribute('aria-checked', reduced());
+  $('#pc-url').textContent = addr();
+}
+/* the Screen select: each choice is a screen key and its options */
+const PICK = {
+  popup: ['popup', {}], 'popup|last': ['popup', { slide: -1 }], 'popup|folded': ['popup', { glimpse: 'folded' }], 'popup|fix': ['popup', { kind: 'fix' }],
+  later: ['later', {}], page: ['page', {}],
+  unsaved: ['unsaved', { what: 'typing' }], 'unsaved|changes': ['unsaved', { what: 'changes' }], 'unsaved|upload': ['unsaved', { what: 'upload' }], 'unsaved|report': ['unsaved', { what: 'report' }], 'unsaved|report-failed': ['unsaved', { what: 'report-failed' }],
+  'unsaved|saving': ['unsaved', { what: 'saving' }], 'unsaved|report-invalid': ['unsaved', { what: 'report-invalid' }], 'unsaved|held': ['unsaved', { what: 'held' }],
+  update: ['update', { phase: 'play' }], 'update|cover': ['update', { phase: 'cover' }], 'update|slow': ['update', { phase: 'play', server: 'slow' }], 'update|down': ['update', { phase: 'play', server: 'down' }],
+  'update|offline': ['update', { phase: 'play', server: 'offline' }], 'update|anyway': ['update', { phase: 'play', trigger: 'anyway' }], 'update|save': ['update', { phase: 'play', trigger: 'save' }],
+  'update|restarting': ['update', { phase: 'restarting' }], 'update|gave-up': ['update', { phase: 'gave-up' }], 'update|landing': ['update', { phase: 'landing' }], 'update|done': ['update', { phase: 'done' }],
+  'update|done-unfinished': ['update', { phase: 'done', unfinished: true }],
+  'update|fix': ['update', { phase: 'play', kind: 'fix' }],
+  'first-open': ['first-open', { role: 'employee' }], 'first-open|untracked': ['first-open', { role: 'employee-untracked' }], 'first-open|hr': ['first-open', { role: 'hr' }], 'first-open|pm': ['first-open', { role: 'pm' }],
+  'first-open|admin': ['first-open', { role: 'admin' }], 'first-open|admin-tracked': ['first-open', { role: 'admin-tracked' }], 'first-open|last': ['first-open', { role: 'employee', slide: 3 }],
+  'phone|popup': ['phone', { screen: 'popup' }], 'phone|slides-last': ['phone', { screen: 'slides-last' }], 'phone|later': ['phone', { screen: 'later' }],
+  'phone|unsaved': ['phone', { screen: 'unsaved' }], 'phone|update': ['phone', { screen: 'update' }], 'phone|first-open': ['phone', { screen: 'first-open' }],
+};
+const ROLE_OK = ['page', 'popup', 'later', 'update'];
+$('#pc-screen').addEventListener('change', e => {
+  const [k, o] = PICK[e.target.value] || [e.target.value, {}];
+  const opts = { ...o };
+  if (ROLE_OK.includes(k) && !('role' in opts)) opts.role = S.role;
+  if (opts.slide === -1) { opts.slide = deck(opts.role || 'employee').length - 1; }
+  go(k, opts, e.target.value).catch(err => toast({ title: err.message, error: true }));
+});
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-pc]'), tryBox = $('#pc-try');
+  if (!b) { if (!tryBox.hidden && !e.target.closest('#pc-try')) { tryBox.hidden = true; $('[data-pc="try"]').setAttribute('aria-expanded', 'false'); } return; }
+  const k = b.dataset.pc, v = b.dataset.v;
+  if (k === 'try') { const open = tryBox.hidden; tryBox.hidden = !open; b.setAttribute('aria-expanded', open); if (open) { const r = b.getBoundingClientRect(); tryBox.style.left = Math.max(8, Math.min(r.left, innerWidth - 356)) + 'px'; } return; }
+  tryBox.hidden = true; $('[data-pc="try"]').setAttribute('aria-expanded', 'false');
+  if (k === 'role') set({ role: v }); else if (k === 'theme') set({ theme: v }); else if (k === 'width') set({ width: v });
+  else if (k === 'motion') set({ reduceMotion: !reduced() }); else if (k === 'reset') reset(); else if (k === 'hide') set({ controls: false }); else if (k === 'show') set({ controls: true }).then(() => $('#pc-screen').focus());
+});
+
+const SCREENS = ['page', 'popup', 'later', 'unsaved', 'update', 'first-open', 'phone'];
+const OPTS = {
+  page: { role: ROLE_KEYS },
+  popup: { role: ROLE_KEYS, kind: ['version', 'fix'], glimpse: ['open', 'folded'], slide: 'number' },
+  later: { role: ROLE_KEYS },
+  unsaved: { what: ['saving', 'upload', 'report', 'report-failed', 'report-invalid', 'held', 'changes', 'typing'] },
+  update: { role: ROLE_KEYS, kind: ['version', 'fix'], phase: ['play', 'cover', 'restarting', 'offline', 'gave-up', 'landing', 'done'], server: ['ready', 'slow', 'down', 'offline'], trigger: ['button', 'anyway', 'save'], unfinished: [true, false] },
+  'first-open': { role: ROLE_KEYS, slide: 'number' },
+  phone: { screen: ['popup', 'slides-last', 'later', 'unsaved', 'update', 'first-open'] },
+};
+function check(screen, o) {
+  if (!SCREENS.includes(screen)) throw new Error(`Unknown screen "${screen}". Use one of: ${SCREENS.join(', ')}.`);
+  if (!o || typeof o !== 'object' || Array.isArray(o)) throw new Error('Options must be an object.');
+  for (const [k, v] of Object.entries(o)) {
+    const spec = OPTS[screen][k];
+    if (!spec) throw new Error(`Unknown option "${k}" for "${screen}". Use: ${Object.keys(OPTS[screen]).join(', ')}.`);
+    const ok = Array.isArray(spec) ? spec.includes(v) : Number.isInteger(v) && v >= 0;
+    if (!ok) throw new Error(`Bad value for "${k}": ${JSON.stringify(v)}. Use ${Array.isArray(spec) ? spec.map(x => JSON.stringify(x)).join(', ') : 'a whole number'}.`);
+  }
+  if ('slide' in o) { const n = deck(o.role || 'employee').length; if (o.slide >= n) throw new Error(`This person has ${plural(n, 'slide')}: use slide 0 to ${n - 1}.`); }
+  if (screen === 'popup' && o.kind === 'fix' && ('slide' in o || 'glimpse' in o)) throw new Error('A small fix has no slides.');
+}
+const settle = async () => { await document.fonts.ready; await frames(); if (!reduced()) await wait(450); await frames(); };
+function clean() {
+  RUN.n++;
+  if (DLG) { DLG.el.remove(); DLG = null; }
+  $('#uc')?.remove(); $('#upill')?.remove(); $('#device').inert = false;
+  $('#toasts').innerHTML = '';
+  $('#pc-try').hidden = true; $('[data-pc="try"]').setAttribute('aria-expanded', 'false');
+  document.getAnimations().forEach(a => { try { a.cancel(); } catch (err) { /* gone */ } });
+  window.scrollTo(0, 0);
+}
+async function show(screen, o) {
+  if (screen === 'phone') {
+    S.width = 'phone'; applyLook(); await frames();
+    const [k2, o2] = { popup: ['popup', {}], 'slides-last': ['popup', { slide: 3 }], later: ['later', {}], unsaved: ['unsaved', { what: 'typing' }], update: ['update', { phase: 'cover' }], 'first-open': ['first-open', { role: 'employee' }] }[o.screen || 'popup'];
+    await show(k2, o2); return;
+  }
+  S.role = o.role || (screen === 'first-open' ? S.role : 'employee');
+  if (screen === 'unsaved') S.role = 'employee';
+  S.kind = o.kind || 'version'; S.slide = o.slide || 0; S.server = o.server || 'ready';
+  if (screen === 'page') { render(); return; }
+  if (screen === 'popup') { render(); S.pu = { glimpse: o.glimpse || 'open', mode: 'ask' }; S.seen = o.glimpse === 'folded'; openPopup({ instant: false }); return; }
+  if (screen === 'later') { S.pill = true; render(); return; }
+  if (screen === 'unsaved') {
+    const w = o.what || 'typing';
+    if (w === 'typing') S.note = 'Plumber visit at 10, online by 11';
+    if (w === 'upload') S.uploading = true;
+    if (w === 'saving') S.saving = true;
+    if (w === 'changes') S.changes = true;
+    if (w === 'report' || w === 'report-failed') { S.report = 'waiting'; S.reportFail = w === 'report-failed'; S.checkedIn = true; }
+    if (w === 'report-invalid' || w === 'held') { S.report = w === 'held' ? 'held' : 'invalid'; S.checkedIn = true; }
+    render(); S.pu = { glimpse: 'open', mode: 'ask' }; openPopup({ instant: true });
+    if (w === 'report-failed') { S.report = 'failed'; S.reportFail = false; setMode('report-failed', 'update'); return; }
+    if (DLG) DLG.armedAt = 0;
+    updateNow(); return;
+  }
+  if (screen === 'update') {
+    S.seen = !o.unfinished; S.trigger = o.trigger || 'button'; render();
+    const ph = o.phase || 'play';
+    if (ph === 'play' && S.trigger === 'save') { S.pill = true; render(); checkIn(); return; }
+    if (ph === 'play') { S.pu = { glimpse: 'folded', mode: 'ask' }; openPopup({ instant: true }); startUpdate(); return; }
+    if (ph === 'cover') { putCover('leaving'); setFill(HOLD); return; }
+    if (ph === 'restarting' || ph === 'offline') { putCover('leaving'); setFill(HOLD); showWaiting(ph); return; }
+    if (ph === 'gave-up') { S.pill = true; render(); toast(GAVE_UP); return; }
+    if (ph === 'landing') { if (S.kind !== 'fix') S.version = S.next; render(); putCover('landing'); setFill(HOLD); land(RUN.n, { mount: 900 }); return; }
+    if (ph === 'done') { if (S.kind !== 'fix') S.version = S.next; render(); landedToasts(); return; }
+  }
+  if (screen === 'first-open') { render(); openFirst('1.15'); }
+}
+function state() {
+  const uc = $('#uc');
+  return {
+    screen: S.screen.split('|')[0], pick: S.screen, role: S.role, theme: S.theme, reduceMotion: S.motion, width: S.width, url: addr(), version: S.version,
+    overlay: DLG ? DLG.kind : uc ? 'cover' : null,
+    popup: DLG?.kind === 'popup' ? { kind: S.kind, glimpse: S.pu.glimpse, mode: S.pu.mode, slide: S.slide, of: deck().length } : null,
+    firstOpen: DLG?.kind === 'first' ? { version: S.firstV, slide: S.slide, of: deck().length, titles: deck().map(s => s.title) } : null,
+    pill: S.pill, cover: uc ? uc.dataset.state : null, coverLine: uc ? $('#uc-line').textContent : null,
+    toasts: $$('#toasts .toast:not(.out) b').map(b => b.textContent), armed: armed(),
+  };
+}
+function keyFor(screen, o) {
+  const norm = x => {
+    const c = { ...x };
+    if (screen !== 'first-open') delete c.role;
+    if (c.slide === -1) c.slide = deck(o.role || 'employee').length - 1;
+    if (c.slide === 0) delete c.slide;
+    return JSON.stringify(Object.fromEntries(Object.entries(c).sort()));
+  };
+  return Object.keys(PICK).find(k => PICK[k][0] === screen && norm(PICK[k][1]) === norm(o)) || screen;
+}
+function go(screen, o = {}, pick = null) {
+  check(screen, o);
+  // every screen starts from the same sample day, so a picture never depends on what was clicked before
+  return (async () => {
+    clean();
+    const keep = { theme: S.theme, motion: S.motion, width: S.width, controls: S.controls };
+    S = { ...S0(), ...keep, screen: pick || keyFor(screen, o) };
+    applyLook(); await show(screen, o); syncPC(); await settle(); return state();
+  })();
+}
+function set(o = {}) {
+  const ALLOWED = { role: ROLE_KEYS, theme: ['light', 'dark', 'system'], reduceMotion: [true, false, 'system'], width: ['desktop', 'phone'], controls: [true, false] };
+  if (!o || typeof o !== 'object') throw new Error('Settings must be an object.');
+  for (const [k, v] of Object.entries(o)) { if (!ALLOWED[k]) throw new Error(`Unknown setting "${k}". Use: ${Object.keys(ALLOWED).join(', ')}.`); if (!ALLOWED[k].includes(v)) throw new Error(`Bad value for "${k}": ${JSON.stringify(v)}. Use: ${ALLOWED[k].map(x => JSON.stringify(x)).join(', ')}.`); }
+  return (async () => {
+    if ('theme' in o) S.theme = o.theme; if ('reduceMotion' in o) S.motion = o.reduceMotion; if ('width' in o) S.width = o.width; if ('controls' in o) S.controls = o.controls;
+    applyLook();
+    if ('reduceMotion' in o && reduced()) document.getAnimations().forEach(a => { try { a.finish(); } catch (err) { /* an endless one */ } });
+    if ('role' in o && o.role !== S.role) {
+      // the same screen for another person: their page, their slides
+      const [k, opts] = PICK[S.screen] || ['page', {}];
+      const next = { ...opts, role: o.role };
+      if (next.slide === -1) next.slide = deck(o.role).length - 1;
+      if (k === 'unsaved' || (k === 'phone')) return go('page', { role: o.role });
+      if ('slide' in next && next.slide >= deck(o.role).length) next.slide = deck(o.role).length - 1;
+      return go(k, next);
+    }
+    if (DLG) fitText();
+    syncPC(); await settle(); return state();
+  })();
+}
+function reset() { S = { ...S0(), theme: S.theme, motion: S.motion, width: 'desktop', controls: S.controls }; return go('popup', {}, 'popup'); }
+window.proto = { go, set, reset, state };
+
+/* ================= start ================= */
+new ResizeObserver(() => { root.style.setProperty('--pc-h', $('#pc').offsetHeight + 'px'); }).observe($('#pc'));
+new ResizeObserver(() => {
+  const r = $('#device').getBoundingClientRect();
+  root.style.setProperty('--frame-left', r.left + 'px'); root.style.setProperty('--frame-width', r.width + 'px');
+  if (DLG) fitText();
+}).observe($('#device'));
+MQ.addEventListener('change', () => { if (reduced()) document.getAnimations().forEach(a => { try { a.finish(); } catch (err) { /* an endless one */ } }); syncPC(); });
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', syncPC);
+applyLook();
+go('popup', {}, 'popup');
+</script>
+</body>
+</html>

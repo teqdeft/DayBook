@@ -1,5 +1,5 @@
-// Important notifications (CONTRACT 26, 27, 28, 29): ALERT_TYPES is exactly the table of 46 types
-// (19 important, 27 normal), every prefix has a group, and a source scan fails for any notification
+// Important notifications (CONTRACT 26 to 30): ALERT_TYPES is exactly the table of 52 types
+// (21 important, 31 normal), every prefix has a group, and a source scan fails for any notification
 // type the code creates that isn't classified (literals and templates on lines with `type:` or
 // `TYPE =`).
 import fs from 'node:fs';
@@ -33,10 +33,12 @@ const TABLE = [
   ['attendance_correction.requested', true, 'attendance'],
   ['attendance.hr_summary', true, 'attendance'],
   ['wfh_request.created', true, 'calendar'],
+  ['leave_request.created', true, 'calendar'],
   ['project.urgent', true, 'project'],
   ['project_request.created', true, 'project'],
   ['report_edit.requested', true, 'report'],
   ['report.reminder', true, 'report'],
+  ['report.missing_yesterday', true, 'report'],
   ['timer.reminder', true, 'timer'],
   ['timer.stopped_midnight', true, 'timer'],
   ['system.test', true, 'system'],
@@ -53,6 +55,8 @@ const TABLE = [
   ['leave.removed', false, 'calendar'],
   ['wfh_request.approved', false, 'calendar'],
   ['wfh_request.declined', false, 'calendar'],
+  ['leave_request.approved', false, 'calendar'],
+  ['leave_request.declined', false, 'calendar'],
   ['project.created', false, 'project'],
   ['project.member_added', false, 'project'],
   ['project_request.approved', false, 'project'],
@@ -62,6 +66,8 @@ const TABLE = [
   ['project_task.files_added', false, 'task'],
   ['project_task.reassigned', false, 'task'],
   ['project_task.reported_done', false, 'task'],
+  ['project_task.blocked', false, 'task'],
+  ['project_task.due', false, 'task'],
   ['report_edit.sent', false, 'report'],
   ['report_edit.approved', false, 'report'],
   ['report_edit.declined', false, 'report'],
@@ -140,10 +146,10 @@ function scanSources() {
 }
 
 describe('ALERT_TYPES', () => {
-  it('is exactly the 46 types of the table, 19 of them important and 27 normal', () => {
+  it('is exactly the 52 types of the table, 21 of them important and 31 normal', () => {
     expect(Object.isFrozen(ALERT_TYPES)).toBe(true);
     expect(Object.keys(ALERT_TYPES).sort()).toEqual(TABLE.map(([type]) => type).sort());
-    expect(Object.keys(ALERT_TYPES)).toHaveLength(46);
+    expect(Object.keys(ALERT_TYPES)).toHaveLength(52);
     expect(ALERT_TYPES['project_task.files_added']).toBe('normal');
     // CONTRACT 28: the earlier person's notice, normal, in the task group.
     expect(ALERT_TYPES['project_task.reassigned']).toBe('normal');
@@ -152,18 +158,34 @@ describe('ALERT_TYPES', () => {
     expect(ALERT_TYPES['project_task.reported_done']).toBe('normal');
     expect(alertGroup('project_task.reported_done')).toBe('task');
     expect(isImportant('project_task.reported_done')).toBe(false);
+    // CONTRACT 30: the six 1.15 types. A new leave request asks HR to decide (important, as
+    // wfh_request.created); the missed report asks the person to send it (important, as
+    // report.reminder); the answers, the blocked notice and the due bell are normal.
+    for (const [type, level, group] of [
+      ['leave_request.created', 'important', 'calendar'],
+      ['leave_request.approved', 'normal', 'calendar'],
+      ['leave_request.declined', 'normal', 'calendar'],
+      ['project_task.blocked', 'normal', 'task'],
+      ['project_task.due', 'normal', 'task'],
+      ['report.missing_yesterday', 'important', 'report'],
+    ]) {
+      expect(ALERT_TYPES[type], type).toBe(level);
+      expect(alertGroup(type), type).toBe(group);
+    }
     for (const [type, important] of TABLE) {
       expect(ALERT_TYPES[type], type).toBe(important ? 'important' : 'normal');
       expect(alertLevel(type), type).toBe(important ? 'important' : 'normal');
       expect(isImportant(type), type).toBe(important);
       expect(isClassified(type), type).toBe(true);
     }
-    expect(TABLE.filter(([, important]) => important)).toHaveLength(19);
-    expect(TABLE.filter(([, important]) => !important)).toHaveLength(27);
+    expect(TABLE.filter(([, important]) => important)).toHaveLength(21);
+    expect(TABLE.filter(([, important]) => !important)).toHaveLength(31);
   });
 
   it('gives every type a group from its prefix', () => {
     expect(Object.isFrozen(ALERT_GROUPS)).toBe(true);
+    // CONTRACT 30: leave requests take the calendar icon, as leave and WFH.
+    expect(ALERT_GROUPS.leave_request).toBe('calendar');
     for (const [type, , group] of TABLE) {
       expect(Object.hasOwn(ALERT_GROUPS, type.split('.')[0]), type).toBe(true);
       expect(alertGroup(type), type).toBe(group);

@@ -25,6 +25,20 @@ export async function findById(id) {
 }
 
 /**
+ * When the person's account was created (What's new, CONTRACT 31, W3): one column of one row.
+ * @param {number} userId
+ * @returns {Promise<Date | null>} null for an unknown id or a missing value
+ */
+export async function createdAtOf(userId) {
+  const id = Number(userId);
+  if (!Number.isInteger(id) || id <= 0) return null;
+  const at = (await repo.findCreatedAt(id))?.createdAt;
+  if (!at) return null;
+  const date = at instanceof Date ? at : new Date(at);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+/**
  * Several people by id (any status), sorted by name. Unknown ids are skipped.
  * @param {number[]} ids
  * @returns {Promise<Array<ReturnType<typeof toPublicUser>>>}

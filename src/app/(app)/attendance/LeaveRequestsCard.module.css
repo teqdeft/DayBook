@@ -1,0 +1,24 @@
+/* Leave requests (CONTRACT 30, item 1): the WFH card's look (WfhRequestsCard.module.css) plus
+   the tile's kind line and the phone's 44 px buttons. */
+.kind {
+  font-size: var(--text-small);
+  line-height: 18px;
+  color: var(--muted);
+}
+
+/* One tile per row on a phone; Decline and Approve stay two columns, each 44 px tall. */
+@media (max-width: 640px) {
+  .requests {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .requests button {
+    min-height: 44px;
+  }
+}
+
+/* "(optional)" after a dialog's field label (Reply). */
+.optional {
+  font-weight: 400;
+  color: var(--muted);
+}

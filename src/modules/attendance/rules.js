@@ -1,6 +1,8 @@
 // Pure attendance rules shared by the service files: late minutes, present and worked time, and
 // the "where" status a row shows. No database access here. lateMarkFor() and whereOf() live in
-// calendar.js (client-safe, the person's day) and are re-exported here.
+// calendar.js (client-safe, the person's day) and are re-exported here. dayTime() is a day's
+// present, break and worked time without its leave hours (CONTRACT 32 H20): every reader of a
+// day's time goes through it.
 import { env } from '@/lib/env';
 import {
   addDays,
@@ -13,6 +15,7 @@ import {
   workDate as localDate,
 } from '@/lib/time';
 import { lateMarkFor, lateMinutesForDay, whereOf } from './calendar';
+import { leaveWindow } from './leaveHours';
 
 export { lateMarkFor, whereOf };
 
@@ -101,14 +104,23 @@ export function presentMinutes(row, at, tz = env.DEFAULT_TIMEZONE) {
 export function breakMinutesWithin(breaks, row, at, tz = env.DEFAULT_TIMEZONE) {
   const window = presentWindow(row, at, tz);
   if (!window || !breaks?.length) return 0;
+  return Math.floor(unionMs(breakSpans(breaks, window, at)) / 60000);
+}
+
+/** Each break as [from, to] ms clipped to the window (an open one runs to `at`), by start. */
+function breakSpans(breaks, window, at) {
   const end = dayjs(at ?? now()).valueOf();
-  const spans = breaks
+  return (breaks ?? [])
     .map((item) => [
       Math.max(dayjs(item.startedAt).valueOf(), window.from.valueOf()),
       Math.min(item.endedAt ? dayjs(item.endedAt).valueOf() : end, window.to.valueOf()),
     ])
     .filter(([from, to]) => to > from)
     .sort((a, b) => a[0] - b[0]);
+}
+
+/** The ms that sorted spans cover, overlaps counted once. */
+function unionMs(spans) {
   let total = 0;
   let reached = -Infinity;
   for (const [from, to] of spans) {
@@ -116,8 +128,76 @@ export function breakMinutesWithin(breaks, row, at, tz = env.DEFAULT_TIMEZONE) {
     if (to > start) total += to - start;
     reached = Math.max(reached, to);
   }
-  return Math.floor(total / 60000);
+  return total;
 }
+
+/** The ms of a span inside [from, to]. */
+const overlapMs = ([from, to], span) =>
+  Math.max(0, Math.min(to, span[1]) - Math.max(from, span[0]));
+
+/**
+ * The day's leave hours as [from, to] ms (CONTRACT 32 H20): the window of an hours leave clipped
+ * to the shift (leaveWindow, H11) on the day's date, else null. Full days and halves give null:
+ * their numbers stay 1.15's (H37).
+ * @param {PersonDay | null | undefined} day
+ * @param {string} tz
+ * @returns {[number, number] | null}
+ */
+export function leaveHoursSpan(day, tz) {
+  if (day?.leave?.part !== 'hours') return null;
+  const { shiftStart, shiftEnd, split } = day;
+  const window = leaveWindow({ leave: day.leave, shiftStart, shiftEnd, split });
+  if (!window) return null;
+  const at = (clock) => localToUtc(day.date, clock, tz).valueOf();
+  return [at(window.from), at(window.to)];
+}
+
+/**
+ * Present, break, worked and leave minutes of one row (CONTRACT 32 H20). Leave hours inside the
+ * present window are neither present nor worked; breaks keep their own minutes.
+ * `allowanceBreakMinutes` is the break minutes outside the day's leave window (`leaveWindow`), the
+ * ones that use the break allowance (`breakTotalsIn`, `overAllowance`, the break fixes, HR's "over"
+ * list). Only an hours leave changes the numbers; full days and halves keep today's (H37). Pure.
+ * @param {{ row: object | null, breaks: object[], day: PersonDay, at: Date, tz: string }} input
+ *   breaks as `breakMinutesWithin` takes them; at = now, for an open row or break
+ * @returns {{ presentMinutes: number, breakMinutes: number, workedMinutes: number,
+ *   leaveMinutes: number, allowanceBreakMinutes: number }} all 0 without a row; without leave
+ *   they equal today's `presentMinutes`, `breakMinutesWithin` and `workedMinutes`; leaveMinutes =
+ *   the leave minutes inside the present window
+ */
+export function dayTime({ row, breaks, day, at, tz = env.DEFAULT_TIMEZONE }) {
+  const when = at ?? now();
+  const present = presentWindow(row, when, tz);
+  const leave = present ? leaveHoursSpan(day, tz) : null;
+  const presentSpan = present ? [present.from.valueOf(), present.to.valueOf()] : null;
+  const leaveMs = leave ? overlapMs(presentSpan, leave) : 0;
+  const breakMinutes = breakMinutesWithin(breaks, row, when, tz);
+  if (leaveMs === 0) {
+    const presentMinutesNow = presentMinutes(row, when, tz);
+    return {
+      presentMinutes: presentMinutesNow,
+      breakMinutes,
+      workedMinutes: Math.max(0, presentMinutesNow - breakMinutes),
+      leaveMinutes: 0,
+      allowanceBreakMinutes: breakMinutes,
+    };
+  }
+  const spans = breakSpans(breaks, present, when);
+  const inLeave = spans.map((span) => clip(span, leave)).filter(([from, to]) => to > from);
+  const outside = unionMs(spans) - unionMs(inLeave);
+  const presentLeft = Math.floor(Math.max(0, presentSpan[1] - presentSpan[0] - leaveMs) / 60000);
+  const allowanceBreakMinutes = Math.floor(outside / 60000);
+  return {
+    presentMinutes: presentLeft,
+    breakMinutes,
+    workedMinutes: Math.max(0, presentLeft - allowanceBreakMinutes),
+    leaveMinutes: Math.floor(leaveMs / 60000),
+    allowanceBreakMinutes,
+  };
+}
+
+/** A span cut to [from, to] (empty when they don't meet). */
+const clip = (span, [from, to]) => [Math.max(span[0], from), Math.min(span[1], to)];
 
 /**
  * Worked time in whole minutes: present time minus breaks, never below 0 (CONTRACT 15).

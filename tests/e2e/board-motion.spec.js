@@ -101,6 +101,39 @@ const animationsNow = (page) =>
       .map((animation) => animation.animationName ?? animation.transitionProperty ?? 'animation'),
   );
 
+/**
+ * Times, in the page, the tick of Development's open card `title` from now on: `tickedAt` when
+ * `data-ticking` is set, `heldAt` the last frame the card was still there, ticked and checked. In
+ * the page, so a busy main thread never makes a sample from the test land late (`tickTimes`).
+ */
+const watchTick = (page, title) =>
+  page.evaluate((name) => {
+    const seen = (window.tickSeen = { tickedAt: null, heldAt: null, stop: false });
+    const setAttribute = Element.prototype.setAttribute;
+    Element.prototype.setAttribute = function record(attribute, value) {
+      if (attribute === 'data-ticking' && this.textContent.includes(name)) {
+        seen.tickedAt ??= performance.now();
+      }
+      return setAttribute.call(this, attribute, value);
+    };
+    const look = () => {
+      const li = [
+        ...document.querySelectorAll('[aria-label="Development"] ul[data-cards] > li'),
+      ].find((item) => item.textContent.includes(name));
+      const checked = li?.querySelector('input[type="checkbox"]')?.checked;
+      if (li?.hasAttribute('data-ticking') && checked) seen.heldAt = performance.now();
+      if (!seen.stop) requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  }, title);
+
+/** What `watchTick` saw (and it stops looking). */
+const tickTimes = (page) =>
+  page.evaluate(() => {
+    window.tickSeen.stop = true;
+    return { tickedAt: window.tickSeen.tickedAt, heldAt: window.tickSeen.heldAt };
+  });
+
 /** Running animations that move something (a transform), from the Web Animations list. */
 const movingNow = (page) =>
   page.evaluate(() =>
@@ -488,30 +521,18 @@ test('a tick waits in the open list, then goes under the fold', async ({ signInA
   const done = page.waitForResponse(
     (response) => response.url().endsWith('/status') && response.request().method() === 'POST',
   );
+  await watchTick(page, OTHER);
   await card(page, OTHER)
     .getByRole('checkbox', { name: `Done: ${OTHER}` })
     .click();
-  const at300 = await page.evaluate(async (title) => {
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    const li = [
-      ...document.querySelectorAll('[aria-label="Development"] ul[data-cards] > li'),
-    ].find((item) => item.textContent.includes(title));
-    return {
-      inOpenList: Boolean(li),
-      ticking: li?.hasAttribute('data-ticking') ?? false,
-      checked: li?.querySelector('input[type="checkbox"]')?.checked ?? false,
-    };
-  }, OTHER);
   const taskId = (await done).url().match(/project-tasks\/(\d+)/)[1];
   try {
-    expect(at300, 'at 300 ms it waits in the open list, ticked').toEqual({
-      inOpenList: true,
-      ticking: true,
-      checked: true,
-    });
     const ticked = development.locator('ul[data-cards] > li').filter({ hasText: OTHER });
-    await page.waitForTimeout(1200);
     await expect(ticked).toHaveCount(0);
+    const { tickedAt, heldAt } = await tickTimes(page);
+    expect(tickedAt, 'the tick marks the card').not.toBeNull();
+    const held = heldAt - tickedAt; // 600 ms by the timer, less 10 ms for the clocks
+    expect(held, 'it waits in the open list, ticked, for its 600 ms').toBeGreaterThan(590);
     await expect(development.getByRole('button', { name: '7 done' })).toBeVisible();
     await expect.poll(() => page.evaluate(() => window.bandStarts.length)).toBe(1);
     const [grew] = await page.evaluate(() => window.bandStarts);

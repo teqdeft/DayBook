@@ -13,6 +13,7 @@ import {
 } from '@/lib/time';
 import { plural } from '@/lib/text';
 import { LEAVE_TYPE_LABELS } from '@/modules/attendance/calendar';
+import { hoursText } from '@/modules/attendance/leaveHours';
 import { actionFor } from './rowActions';
 
 const LEAVE_LINES = { first_half: 'First half', second_half: 'Second half' };
@@ -21,6 +22,11 @@ const CHECKED_IN_LEAVE = {
   first_half: 'On leave, first half',
   second_half: 'On leave, second half',
 };
+/** Hours (CONTRACT 32): the times under the pill, "On leave, 9:30 AM to 11:30 AM" elsewhere. */
+const leaveLine = (leave, pill) =>
+  leave.part === 'hours'
+    ? `${pill ? '' : 'On leave, '}${hoursText(leave)}`
+    : ((pill ? LEAVE_LINES : CHECKED_IN_LEAVE)[leave.part] ?? null);
 
 const firstName = (name) =>
   String(name ?? '')
@@ -47,16 +53,24 @@ export function presentOf(item) {
   };
 }
 
-/** The Where cell's muted line and, for attendance.correct viewers, the leave's type and pay. */
-function whereOf(item, { canCorrect }) {
+/**
+ * The Where cell's muted line and, for attendance.correct viewers, the leave's type and pay.
+ * askedLeave (HR and Admins only, CONTRACT 30): the people whose waiting leave request covers
+ * the shown day get "Asked for leave" under Not checked in ("WFH approved" wins), with the times
+ * of hours ("Asked for leave, 4:00 PM to 5:00 PM", CONTRACT 32 H45).
+ */
+export function whereOf(item, { canCorrect, askedLeave }) {
   const { day, attendance: row } = item;
   const leave = day?.leave;
   let line = null;
   // "First half" under "On leave"; "On leave, first half" under a check-in, or under "Not
   // checked in" once the half on leave has passed (after the split, or before it on the second).
-  if (leave && (row || item.where !== 'on_leave')) line = CHECKED_IN_LEAVE[leave.part];
-  else if (leave) line = LEAVE_LINES[leave.part] ?? null;
+  if (leave) line = leaveLine(leave, !row && item.where === 'on_leave');
   else if (!row && item.where === 'not_checked_in' && day?.wfhApproved) line = 'WFH approved';
+  else if (!row && item.where === 'not_checked_in' && askedLeave?.has(item.user.id)) {
+    const asked = askedLeave.get(item.user.id);
+    line = asked?.part === 'hours' ? `Asked for leave, ${hoursText(asked)}` : 'Asked for leave';
+  }
   const title =
     canCorrect && leave?.leaveType
       ? `${LEAVE_TYPE_LABELS[leave.leaveType]} leave, ${leave.paid === false ? 'unpaid' : 'paid'}`
@@ -117,6 +131,7 @@ function actionsOf(item, ctx) {
     menu: {
       person,
       date: ctx.date,
+      today: ctx.today,
       leave: item.day?.leave ?? null,
       remind: remind?.kind && !remind.nextAt ? { kind: remind.kind, user: person } : null,
       canMarkLeave: ctx.calendarAvailable,
@@ -132,7 +147,8 @@ function actionsOf(item, ctx) {
  * @param {object} item listDay() item
  * @param {{ date: string, today: string, dayLabel: string, tz: string, canCorrect: boolean,
  *   viewerId: number, month: string, lateCounts: object, remind: Map | null,
- *   calendarAvailable: boolean }} ctx
+ *   calendarAvailable: boolean, askedLeave?: Map<number, object> | null }} ctx askedLeave: HR
+ *   and Admins only (leaveRequestsCard's askedOn(date), person to request); PMs never get it
  */
 export function tableRow(item, ctx) {
   const row = item.attendance;

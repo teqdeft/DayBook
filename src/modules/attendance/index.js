@@ -17,11 +17,14 @@ import * as dayExport from './dayExport';
 import * as dayRules from './dayRules';
 import * as decisions from './decisions';
 import * as hr from './hr';
+import * as leaveAskExports from './leaveAskExports';
+import * as leaveHours from './leaveHours';
 import * as leaveReads from './leaveReads';
 import * as marks from './marks';
 import * as monthExports from './monthExports';
 import * as payroll from './payroll';
 import * as reminderExports from './reminderExports';
+import * as rules from './rules';
 import * as service from './service';
 import * as tellPerson from './tellPerson';
 import * as wfh from './wfh';
@@ -45,6 +48,15 @@ export const attendance = {
   leaveFraction: calendar.leaveFraction,
   dayCounts: calendar.dayCounts,
   halfDayAt: calendar.halfDayAt,
+  // Leave by hours (CONTRACT 32): the day's time without leave hours, the shift, and the words
+  // of times and amounts (pages and client files import leaveHours.js directly).
+  shiftOf: calendar.shiftOf,
+  dayTime: rules.dayTime,
+  hoursText: leaveHours.hoursText,
+  clockText: leaveHours.clockText,
+  formatAmount: leaveHours.formatAmount,
+  isNoLeave: leaveHours.isNoLeave,
+  addAmounts: leaveHours.addAmounts,
   lateMinutesForDay: calendar.lateMinutesForDay,
   effectiveLateMinutes: calendar.effectiveLateMinutes,
   LEAVE_PARTS: calendar.LEAVE_PARTS,
@@ -102,4 +114,6 @@ export const attendance = {
   ...reminderExports,
   ...monthExports,
   ...calendarExports,
+  // 1.15 leave requests (CONTRACT 30, item 1)
+  ...leaveAskExports,
 };

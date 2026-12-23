@@ -1,15 +1,17 @@
-// The month Excel (CONTRACT 25, item 4): a "Summary" sheet with one row per person and a "Days"
-// sheet with one row per person per listed day up to today. Numbers stay numbers (halves as 0.5,
-// hours with two decimals), clocks are 24-hour HH:mm. Never report text, screen time or an
-// attendance IP. xlsxResponse builds the whole workbook in memory, so one file covers at most 200
-// people and this process builds one month export at a time.
+// The month Excel (CONTRACT 25, item 4): a "Summary" sheet (CONTRACT 32's People sheet) with one
+// row per person and a "Days" sheet with one row per person per listed day up to today. Numbers
+// stay numbers (hours with two decimals; leave in whole days, and half days and leave by hours as
+// hours at the end, CONTRACT 32 H36), clocks are 24-hour HH:mm. Never report text, screen time or
+// an attendance IP. One file covers at most 200 people, one month export at a time per process.
 import { AppError } from '@/lib/errors';
 import { xlsxResponse } from '@/lib/excel';
 import { dayjs, toLocal } from '@/lib/time';
 import { settings } from '@/modules/settings';
 import { users } from '@/modules/users';
 import { LEAVE_TYPE_LABELS, PART_LABELS } from './calendar';
+import { hoursText } from './leaveHours';
 import { peopleFor, summarizePeople } from './month';
+import { leaveCells } from './monthLeave';
 import { resolvePayrollMonth } from './payroll';
 import { showsAttendanceOf } from './rules';
 
@@ -47,8 +49,8 @@ const SUMMARY_COLUMNS = [
   ['Office days', 'officeDays', 12],
   ['WFH days', 'wfhDays', 10],
   ['Worked on days off', 'daysOffWorked', 18],
-  ['Paid leave days', 'paidLeave', 15],
-  ['Unpaid leave days', 'unpaidLeave', 17],
+  ['Paid leave (whole days)', 'paidDays', 22],
+  ['Unpaid leave (whole days)', 'unpaidDays', 24],
   ['Holidays', 'holidays', 10],
   ['Absent days', 'absentDays', 12],
   ['Late days', 'lateDays', 10],
@@ -68,7 +70,11 @@ const SUMMARY_COLUMNS = [
   ['Missing reports', 'reportsMissing', 15],
   ['Joined', 'joinedOn', 12],
   ['Left', 'leftOn', 12],
-  ['Planned leave days', 'plannedLeave', 18],
+  ['Planned leave (whole days)', 'plannedDays', 25],
+  // CONTRACT 32 H36, at the very end: half days and leave by hours, as hours.
+  ['Paid leave (hours)', 'paidHours', 18, HOURS],
+  ['Unpaid leave (hours)', 'unpaidHours', 20, HOURS],
+  ['Planned leave (hours)', 'plannedHours', 21, HOURS],
 ];
 
 const DAY_COLUMNS = [
@@ -124,8 +130,6 @@ function summaryRow(person) {
     officeDays: person.officeDays,
     wfhDays: person.wfhDays,
     daysOffWorked: person.daysOffWorked,
-    paidLeave: leave.paid,
-    unpaidLeave: leave.unpaid,
     holidays: person.holidays,
     absentDays: person.absentDays,
     lateDays: person.lateDays,
@@ -145,8 +149,15 @@ function summaryRow(person) {
     reportsMissing: reports ? reports.missing : null,
     joinedOn: person.joinedOn ?? '',
     leftOn: person.leftOn ?? '',
-    plannedLeave: leave.planned,
+    ...leaveCells(leave), // the (whole days) and (hours) columns
   };
+}
+
+/** "Full day", "First half", "9:30 AM to 11:30 AM" (plain spaces, CONTRACT 32 H41), or ''. */
+function leaveWords(leave) {
+  if (!leave) return '';
+  const hours = leave.part === 'hours' && leave.fromTime && leave.toTime;
+  return hours ? hoursText(leave, { plain: true }) : (PART_LABELS[leave.part] ?? '');
 }
 
 /** "Working day", "Holiday: Diwali" or "Day off" (the day Excel's words). */
@@ -165,7 +176,7 @@ function dayRow(person, item, tz) {
     weekday: dayjs(item.date, 'YYYY-MM-DD').format('ddd'),
     dayType: dayType(item.day),
     where: WHERE_WORDS[item.where] ?? '',
-    leave: leave ? (PART_LABELS[leave.part] ?? '') : '',
+    leave: leaveWords(leave),
     leavePaid: leave ? (leave.paid ? 'Paid' : 'Unpaid') : '',
     leaveType: leave ? (LEAVE_TYPE_LABELS[leave.type] ?? '') : '',
     leaveNote: leave?.note ?? '',

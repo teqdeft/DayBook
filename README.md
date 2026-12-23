@@ -131,7 +131,7 @@ npm run test:e2e
   projects table shows each project's all-time hours under "Hours this week".
 - **AI with Gemini, version label, notification center** (CONTRACT 20): see
   [AI with Gemini](#ai-with-gemini) below. The sidebar and sign-in page show the version, now
-  "Daybook v1.13" (`src/config/version.js`, raised with each release). In the bell, clicking a
+  "Daybook v1.15" (`src/config/version.js`, raised with each release). In the bell, clicking a
   notification marks it read; each one can be marked unread or deleted (swipe left on touch
   screens, with Undo), and the bell swings gently while there are unread ones.
 - **My settings** (company request, CONTRACT 21): every person has a **My settings** page (last
@@ -189,6 +189,15 @@ npm run test:e2e
   picked the button stays hidden (reports still go to their own channel). Stored by migration
   017; until `npm run migrate` has run, the to-do and the suggestions work, but Post to Slack,
   Done already and Not needed answer "This needs the latest database update. Ask an Admin."
+- **Update ready pop-up and What's new** (company request, CONTRACT 31, Daybook 1.15): when a new
+  version is live, open pages say so and update only when the person chooses, keeping their work
+  and bringing them back to the same page; each person sees what's new for them once, on whichever
+  device they open first. No database update ("seen" is a preference).
+- **Leave by hours** (company request, CONTRACT 32, Daybook 1.15): employees ask for, and HR marks,
+  leave from one time to another on one day, in 30-minute steps inside office hours or the
+  person's own shift. The hours come off the day's expected time and move the late mark when they
+  start the day; totals show days plus hours ("2 days, 3h"). One database update (migration 023
+  adds two time columns).
 
 ## Slack setup (one Slack app per environment)
 
@@ -364,6 +373,17 @@ hold the text of files and notes, and Ask Daybook never reads it.
 - Daybook 1.14 (My tasks with status tabs, Completed tasks, Given by me, task status set by hand, a
   notice when someone says a task is done): one database update (migration 021 adds three columns
   and two indexes to `project_tasks`). Nothing new to install and no new setting.
+- Daybook 1.15 (leave requests and Sick today, leave by hours, a notice when a task is blocked, a
+  morning bell for tasks due today or overdue, the Daily reports page, a morning reminder for
+  yesterday's missing report): two database updates (migration 022 adds the `leave_requests`
+  table, migration 023 adds two time columns to `leave_entries` and `leave_requests`). Nothing new
+  to install and no new setting. Open Daybook pages now say when a new version is live (after
+  Restart) and update when the person chooses; everyone sees What's new once. Nothing to set up.
+  A build made outside GitHub needs `DAYBOOK_BUILD_ID` for this. The month Excel's People sheet:
+  "Paid leave days", "Unpaid leave days" and "Planned leave days" are now "… (whole days)" and
+  count whole days only; half days and leave by hours are in three new columns at the end, "Paid
+  leave (hours)", "Unpaid leave (hours)" and "Planned leave (hours)". A sheet or formula that
+  reads these columns by name needs the new names.
 
 ## Deploying on cPanel (Setup Node.js App)
 
@@ -733,6 +753,111 @@ To go back to 1.13, step by step:
 
 6. Press Restart in Setup Node.js App. Leave the database as it is: statuses set by hand stay in
    the database; 1.13 shows chips from daily reports only.
+
+For 1.15 (leave requests, blocked and due notices, Daily reports), step by step:
+
+1. phpMyAdmin → your Daybook database → Export → Go: keep the file as a backup.
+2. Wait for the green "Build for cPanel" and "Migration check" runs on GitHub (the check tries this
+   update on MySQL 8.4 first). Then in Terminal, after the `source` command (it also goes to
+   `~/daybook`):
+
+   ```bash
+   git pull origin deploy
+   ```
+
+   then the migrate line:
+
+   ```bash
+   NODE_ENV=production UV_THREADPOOL_SIZE=2 node --disable-wasm-trap-handler --v8-pool-size=2 node_modules/knex/bin/cli.js migrate:latest
+   ```
+
+   It runs two database updates: 022 (leave requests) and 023 (times for leave by hours). Both
+   take seconds. It ends with "Batch … run". If it stops with `Aborted` (or says the migration
+   table is already locked), run this line once:
+
+   ```bash
+   NODE_ENV=production UV_THREADPOOL_SIZE=2 node --disable-wasm-trap-handler --v8-pool-size=2 node_modules/knex/bin/cli.js migrate:unlock
+   ```
+
+   then the migrate line again; it continues where it stopped:
+
+   ```bash
+   NODE_ENV=production UV_THREADPOOL_SIZE=2 node --disable-wasm-trap-handler --v8-pool-size=2 node_modules/knex/bin/cli.js migrate:latest
+   ```
+
+   If it says `Lock wait timeout exceeded` instead, the database was busy for 30 seconds and
+   nothing was changed. Wait a minute, then run the migrate line again (no unlock line needed).
+
+3. Press Restart in Setup Node.js App. Pages already open stay on 1.14 until they move to another
+   page; from the next update on, they show Update ready.
+4. Check, in Terminal after the `source` command:
+
+   ```bash
+   NODE_ENV=production UV_THREADPOOL_SIZE=2 node --disable-wasm-trap-handler --v8-pool-size=2 --import ./src/worker/alias.js scripts/doctor.js
+   ```
+
+   It shows "✓ Database is up to date" (no "022_leave_requests.js" or "023_leave_hours.js" left
+   to run).
+
+5. Test: as an employee, open Today → "Taking leave?" → Ask HR, pick a day next week, pick Hours,
+   From 9:30 AM, To 11:30 AM, Send request; the line "Waiting for HR: …" shows. As HR, the bell
+   shows "… asked for leave on …"; open it, press Approve on the Leave requests card, then Approve
+   in the dialog. As the PM, open Daily reports in the sidebar: today's submitted reports and Tasks
+   to watch show. As an employee, set a task's Status to Blocked; the PM's bell shows "… says a
+   task is blocked".
+6. On working days at office start, people with tasks due today or overdue get one bell, and
+   people who checked in yesterday (a working day) without sending that report get one bell (and
+   a Slack message when "Remind people who have not submitted" is on). The worker runs the new
+   version from the `git pull` on. So if you update on a working morning after office start,
+   these go out within a minute: the due bell until two hours after office start, the report
+   bell until the report lock.
+
+To go back to 1.14, step by step:
+
+Before you start: as HR or an Admin, open Attendance and approve or decline every request on the
+Leave requests card. 1.14 doesn't show leave requests, so a request still waiting when you go back
+stays unseen until 1.15 is back.
+
+1. On your computer, in the Daybook folder:
+
+   ```bash
+   git revert --no-commit <the 1.15 commit>
+   ```
+
+2. Put the database update files back. The live database has run it; without it, the doctor line
+   and the migrate line stop with "The migration directory is corrupt" (1.14 never reads the new
+   table or columns):
+
+   ```bash
+   git checkout <the 1.15 commit> -- db/migrations/022_leave_requests.js db/migrations/023_leave_hours.js
+   ```
+
+3. Save the change:
+
+   ```bash
+   git commit -m "Back to 1.14"
+   ```
+
+4. Send it to GitHub:
+
+   ```bash
+   git push
+   ```
+
+   If GitHub's "Migration check" turns red for this commit, that is expected. Only "Build for
+   cPanel" must be green.
+
+5. Wait for the green "Build for cPanel" run. Then in Terminal, after the `source` command:
+
+   ```bash
+   git pull origin deploy
+   ```
+
+6. Press Restart in Setup Node.js App. Leave the database as it is: the `leave_requests` table
+   stays and 1.14 never reads it. Leave that HR approved stays as leave. A request still waiting
+   shows again when 1.15 is back. Leave by hours shows in 1.14 as the half day that holds most of
+   its hours; its times stay in the database and show again when 1.15 is back. In 1.14, to change
+   such a leave, remove it and mark it again.
 
 **Checking** — the doctor line (after the `source` command, in `~/daybook`):
 

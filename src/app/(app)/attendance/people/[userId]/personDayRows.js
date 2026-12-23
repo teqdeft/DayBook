@@ -10,6 +10,7 @@ import {
   workDate as localDate,
 } from '@/lib/time';
 import { attendance } from '@/modules/attendance';
+import { hoursText } from '@/modules/attendance/leaveHours';
 import { actionFor } from '../../rowActions';
 
 const HALVES = { first_half: 'First half', second_half: 'Second half' };
@@ -18,6 +19,11 @@ const ON_LEAVE = {
   first_half: 'On leave, first half',
   second_half: 'On leave, second half',
 };
+/** Hours (CONTRACT 32): the times under "On leave", "On leave, 9:30 AM to 11:30 AM" elsewhere. */
+const leaveLine = (leave, pill) =>
+  leave.part === 'hours'
+    ? `${pill ? '' : 'On leave, '}${hoursText(leave)}`
+    : ((pill ? HALVES : ON_LEAVE)[leave.part] ?? null);
 const STATUS = { absent: 'missing' };
 const LABELS = { absent: 'Absent' };
 
@@ -27,12 +33,10 @@ const firstName = (name) =>
     .split(/\s+/)[0] || name;
 
 /** The Where cell: the status block and its muted line (leave, a check-in on a leave day). */
-function whereOf(item) {
-  const part = item.leave?.part;
+export function whereOf(item) {
   let line = null;
   if (item.conflict) line = 'Checked in on a leave day';
-  else if (item.leave && (item.row || item.where === 'absent')) line = ON_LEAVE[part];
-  else if (item.leave) line = HALVES[part] ?? null;
+  else if (item.leave) line = leaveLine(item.leave, !item.row && item.where !== 'absent');
   return { status: STATUS[item.where] ?? item.where, label: LABELS[item.where], line };
 }
 
