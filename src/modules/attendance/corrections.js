@@ -63,7 +63,7 @@ async function tellHr({ user, correction, summary }, trx) {
       type: 'attendance_correction.requested',
       title: `${user.name} asked for a correction`,
       body: correction.reason,
-      link: '/attendance',
+      link: `/requests?type=corrections#request-correction-${correction.id}`,
     },
     trx,
   );

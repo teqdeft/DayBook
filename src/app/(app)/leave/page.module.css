@@ -1,0 +1,195 @@
+/* My leave (CONTRACT 33, Look "My leave"): three number cards in a row, the team line, the Status
+   pills, one list card (header, group headings, rows) and Show more; the loading blocks. The
+   page is blocks of the shell's main column, which sets the gap between them. */
+.numbers {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.note {
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--muted);
+}
+
+.team {
+  margin-top: -6px;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--muted);
+}
+
+/* The team line's Requests link is 20 px high; on a phone and on touch its tap area reaches 44 px
+   without moving it (as the rows' Cancel). */
+.teamLink {
+  position: relative;
+}
+
+@media (max-width: 640px), (pointer: coarse) {
+  .teamLink::after {
+    content: '';
+    position: absolute;
+    inset: -12px 0;
+  }
+}
+
+.list {
+  overflow: hidden;
+}
+
+.list .listHead {
+  padding: 15px 20px 15px 24px;
+}
+
+.listTitle:focus {
+  outline: none;
+}
+
+.listTitle:focus-visible {
+  border-radius: var(--radius-cell);
+  box-shadow: var(--focus-ring);
+}
+
+.group + .group {
+  border-top: 1px solid var(--track);
+}
+
+.groupHeading {
+  padding: 14px 24px 0;
+  font-family: var(--font-body-stack);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+  color: var(--muted);
+}
+
+.listEmpty {
+  padding: 24px;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--muted);
+}
+
+.more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  margin-top: -6px;
+}
+
+.showing {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+/* Loading (loading.js): the top bar, the numbers, a pills row and one card with three rows. */
+/* The shell's main column gap, inherited. */
+.skeletonPage {
+  display: flex;
+  flex-direction: column;
+  gap: inherit;
+  min-width: 0;
+}
+
+.skeletonTop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px 24px;
+  min-height: 59px;
+}
+
+.skeletonHeading {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.skeletonActions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.skeletonKpi {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 18px 20px 17px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+}
+
+.skeletonPills {
+  display: flex;
+  gap: 8px;
+}
+
+.skeletonHead {
+  padding: 18px 24px;
+  border-bottom: 1px solid var(--line);
+}
+
+.skeletonRow {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 18px 24px 19px;
+}
+
+.skeletonRow + .skeletonRow {
+  border-top: 1px solid var(--track);
+}
+
+/* A phone: the three numbers stay in one row, compact; the card's sides narrow. */
+@media (max-width: 640px) {
+  .numbers {
+    gap: 8px;
+  }
+
+  .numbers > div {
+    padding: 12px 12px 11px;
+  }
+
+  .numbers > * > p:first-child {
+    font-size: 12px;
+    line-height: 16px;
+    white-space: normal;
+  }
+
+  .numbers > * > p:nth-child(2) {
+    margin-top: 4px;
+  }
+
+  .numbers > * > p:nth-child(2) > span {
+    font-size: 20px;
+    line-height: 24px;
+  }
+
+  .numbers > * > p:nth-child(3) {
+    margin-top: 4px;
+    font-size: 12px;
+    line-height: 16px;
+  }
+
+  .list .listHead {
+    padding: 14px 16px;
+  }
+
+  .groupHeading {
+    padding: 12px 16px 0;
+  }
+
+  .skeletonKpi {
+    padding: 12px 12px 11px;
+  }
+
+  .skeletonHead,
+  .skeletonRow {
+    padding: 16px;
+  }
+}

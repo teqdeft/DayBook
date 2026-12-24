@@ -3,16 +3,17 @@
    it). --wn-chrome is the pop-up's height without the picture plus its margins, measured on the
    built pop-up: the slides' picture gives way first on short screens, so Next never needs a
    scroll. The sheet's sum is measured at 360 px wide (the words wrap most there), with its
-   stacked footer and the Dialog's 32 px above it. */
+   stacked footer and the Dialog's 32 px above it. 1.16's tallest slide text (My leave, four lines)
+   adds 20 px to both sums (CONTRACT 33, As built). */
 .popup[role='dialog'] {
-  --wn-chrome: 475px;
-  --wn-chrome-sheet: 538px;
+  --wn-chrome: 495px;
+  --wn-chrome-sheet: 558px;
 }
 
 @media (min-width: 521px) {
   .popup[role='dialog'] {
     align-self: flex-start;
-    margin-top: clamp(0px, calc(100dvh - 721px), calc(10dvh - 24px));
+    margin-top: clamp(0px, calc(100dvh - 741px), calc(10dvh - 24px));
   }
 }
 

@@ -94,7 +94,8 @@ describe('migration 022: the table, its keys and foreign keys', () => {
     for (let round = 1; round <= 2; round += 1) {
       await down();
       await expectNoTable(expect);
-      expect(await pendingNames()).toEqual([MIGRATION, MIGRATION_023]);
+      // 024 (CONTRACT 33) and any later migration are taken down after it too: the list starts so.
+      expect((await pendingNames()).slice(0, 2)).toEqual([MIGRATION, MIGRATION_023]);
       await db.migrate.latest();
       await expectSchema(expect);
     }
@@ -248,7 +249,11 @@ describe(
     });
 
     it('latest brings both back, 018 first', async () => {
-      expect(await pendingNames()).toEqual(['018_hr_tools.js', MIGRATION, MIGRATION_023]);
+      expect((await pendingNames()).slice(0, 3)).toEqual([
+        '018_hr_tools.js',
+        MIGRATION,
+        MIGRATION_023,
+      ]);
       await db.migrate.latest();
       await expectSchema(expect);
       expect(Object.keys(await tablesOf(TABLES_018)).sort()).toEqual([...TABLES_018].sort());

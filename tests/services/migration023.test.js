@@ -110,7 +110,7 @@ afterAll(async () => {
 describe('migration 023 up', () => {
   it('adds from_time and to_time (TIME NULL, no default) at the end of both tables', async () => {
     for (const table of TABLES) await expectTimes(table);
-    expect((await completedNames()).at(-1)).toBe(MIGRATION);
+    expect(await completedNames()).toContain(MIGRATION);
   });
 
   it('up again changes nothing: no ALTER, the 30 s lock wait set', async () => {
@@ -192,7 +192,8 @@ describe('migration 023 down', () => {
   });
 
   it('rollBackTo(db, 022) takes 023 and 022 down and leaves 021 run', async () => {
-    expect(await rollBackTo(db, '022_leave_requests.js')).toEqual([
+    // Later migrations (024, CONTRACT 33) go down first: the list ends with 023, 022.
+    expect((await rollBackTo(db, '022_leave_requests.js')).slice(-2)).toEqual([
       MIGRATION,
       '022_leave_requests.js',
     ]);

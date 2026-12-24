@@ -14,10 +14,11 @@
 // before it, as db/demo/calendar.js counts them), a person's leave requests and check-in of today
 // (leave-requests.spec.js), a task's work status kept and put back (blocked-and-due.spec.js), and
 // a report turned into a draft and put back (missed-report.spec.js: setReportState and
-// restoreReportState).
+// restoreReportState). CONTRACT 33 (1.16) adds a person's work from home requests and project
+// requests (requests-and-leave.spec.js puts its own back at the end).
 import knex from 'knex';
 import { buildKnexConfig } from '../../../knexfile.js';
-import { addDays, isoWeekday } from '../../../src/lib/time.js';
+import { addDays, isoWeekday, localToUtc } from '../../../src/lib/time.js';
 
 let connection = null;
 
@@ -234,8 +235,28 @@ export async function awayBreakDay(email) {
 }
 
 /**
+ * The check-in a break that starts at `startedAt` needs. The demo's evening state dates today's
+ * check-in by the canvas clock (about 9 AM), so a run before then finds it still ahead: it moves
+ * back to an hour before the break, never before the day's midnight (and an earlier check-in is
+ * never late).
+ * @returns {{ checkInAt?: Date, lateMinutes?: number }} the columns to change, none when it's fine
+ */
+function checkInBefore(row, startedAt, { workDate, timeZone, email }) {
+  if (row.checkInAt < startedAt) return {};
+  const midnight = localToUtc(workDate, '00:00', timeZone).toDate();
+  const checkInAt = new Date(Math.max(midnight.getTime(), startedAt.getTime() - 60 * 60_000));
+  if (checkInAt >= startedAt) {
+    throw new Error(
+      `No break can start 10 minutes ago today for ${email}: it is just after midnight.`,
+    );
+  }
+  return { checkInAt, lateMinutes: 0 };
+}
+
+/**
  * Puts a person on a break that started 10 minutes ago: their check-in of today is open again
- * (the demo's evening state has most people checked out) with one open break.
+ * (the demo's evening state has most people checked out), moved earlier when it is still ahead
+ * (checkInBefore), with one open break.
  * @param {string} email
  * @returns {Promise<string>} 'HH:mm', company time: five minutes after the break started, an end
  *   HR may give it
@@ -243,14 +264,14 @@ export async function awayBreakDay(email) {
 export async function startBreakToday(email) {
   const userId = await userIdByEmail(email);
   const workDate = await companyToday();
+  const timeZone = await companyTimeZone();
   const row = await db()('attendance').where({ userId, workDate }).first('id', 'checkInAt');
   const startedAt = new Date(Math.floor(Date.now() / 60_000) * 60_000 - 10 * 60_000);
-  if (!row || row.checkInAt >= startedAt) {
-    throw new Error(`The demo data has no check-in today before ${startedAt} for ${email}.`);
-  }
+  if (!row) throw new Error(`The demo data has no check-in today for ${email}.`);
+  const moved = checkInBefore(row, startedAt, { workDate, timeZone, email });
   await db()('attendance')
     .where({ id: row.id })
-    .update({ checkOutAt: null, checkoutStatus: 'open' });
+    .update({ ...moved, checkOutAt: null, checkoutStatus: 'open' });
   // One open break per person (the open_user_id key).
   await db()('attendanceBreaks').where({ userId }).whereNull('endedAt').delete();
   await db()('attendanceBreaks').insert({
@@ -263,7 +284,6 @@ export async function startBreakToday(email) {
     updatedAt: startedAt,
   });
   const end = new Date(startedAt.getTime() + 5 * 60_000);
-  const timeZone = await companyTimeZone();
   return new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit' }).format(
     end,
   );
@@ -400,6 +420,33 @@ export async function leaveRequestsFor(email) {
       'reply',
       'leaveEntryId',
     );
+}
+
+/**
+ * A person's work from home requests (CONTRACT 17), newest first.
+ * @param {string} email
+ * @returns {Promise<Array<{ id: number, fromDate: string, toDate: string, reason: string,
+ *   status: string }>>}
+ */
+export async function wfhRequestsFor(email) {
+  const userId = await userIdByEmail(email);
+  return db()('wfhRequests')
+    .where({ userId })
+    .orderBy('id', 'desc')
+    .select('id', 'fromDate', 'toDate', 'reason', 'status');
+}
+
+/**
+ * A person's project requests, newest first.
+ * @param {string} email
+ * @returns {Promise<Array<{ id: number, name: string, status: string }>>}
+ */
+export async function projectRequestsFor(email) {
+  const requestedBy = await userIdByEmail(email);
+  return db()('projectRequests')
+    .where({ requestedBy })
+    .orderBy('id', 'desc')
+    .select('id', 'name', 'status');
 }
 
 /**

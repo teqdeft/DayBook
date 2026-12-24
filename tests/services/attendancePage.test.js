@@ -118,13 +118,15 @@ describe('Attendance page data', () => {
     const forHr = await loadAttendance({ user: hr, date: DAY });
     expect(forHr.rows.map((item) => item.user.id)).not.toContain(ceo.id);
     expect(forHr.summary).toMatchObject({ tracked: 4, present: 3, missingCheckouts: 1 });
-    expect(forHr.corrections).toEqual({ total: 0, items: [] });
+    // The correction requests moved to Requests: the line counts none of an Admin's for HR.
+    expect(forHr).not.toHaveProperty('corrections');
+    expect(forHr.requestsWaiting).toBe(0);
     expect(forHr.missing.items.map((item) => item.title)).toEqual(['Vishal Saini, Tue 29 Sep']);
 
     const forAdmin = await loadAttendance({ user: ceo, date: DAY });
     expect(forAdmin.rows.map((item) => item.user.id)).toContain(ceo.id);
     expect(forAdmin.summary).toMatchObject({ tracked: 5, present: 4, missingCheckouts: 2 });
-    expect(forAdmin.corrections.items.map((item) => item.own)).toEqual([true]);
+    expect(forAdmin.requestsWaiting).toBe(0); // their own isn't waiting for them
     expect(forAdmin.missing.total).toBe(2);
   });
 });

@@ -96,7 +96,7 @@ async function sendRequest({ person, approvers, days, details, ip, today, shift 
         );
         const notice = askNotice({ user: person, days, today });
         const userIds = approvers.map((approver) => approver.id);
-        const link = '/attendance#leave-requests';
+        const link = `/requests?type=leave#request-leave-${newId}`;
         await notifications.notify(
           { userIds, type: 'leave_request.created', ...notice, link },
           trx,

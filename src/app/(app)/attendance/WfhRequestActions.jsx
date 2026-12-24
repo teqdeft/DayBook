@@ -1,10 +1,11 @@
 'use client';
-// Decline / Approve on a work-from-home request (CONTRACT 17). Approve applies right away: on
-// those days the person can check in as WFH. Decline shows their whole reason and asks for one,
-// which the person receives. A request someone else already handled (or that is gone, or whose
-// days are over) refreshes the card. The decided tile goes away with the refresh, so the focus
-// moves to the card first instead of dropping to the page.
-import { useEffect, useId, useRef, useState } from 'react';
+// Decline / Approve on a work-from-home request (CONTRACT 17; on Requests since 1.16, CONTRACT 33
+// Q35). Approve applies right away: on those days the person can check in as WFH. Decline shows
+// their whole reason and asks for one, which the person receives. A request someone else already
+// handled (or that is gone, or whose days are over) refreshes the list. Pressing either counts as
+// seeing the card (Seen, Q21); the decided card goes away with the refresh, so the focus moves on
+// to the next card's title (Q36).
+import { useId, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Button from '@/components/Button';
 import Dialog from '@/components/Dialog';
@@ -12,6 +13,9 @@ import Field from '@/components/Field';
 import Textarea from '@/components/Textarea';
 import { useToast } from '@/components/ToastProvider';
 import { api } from '@/lib/apiClient';
+import { focusAfterDecision } from '../requests/focusAfter';
+import actions from '../requests/RequestActions.module.css';
+import { useSeen } from '../requests/useSeen';
 import styles from './WfhRequestsCard.module.css';
 
 /**
@@ -23,38 +27,30 @@ function isStale(error) {
 }
 
 /**
- * @param {{ id: number, name: string, days: string, reason: string }} props days: "Tue, 14 –
- *   Thu, 16 Oct"; reason: theirs, shown whole in the Decline dialog
+ * @param {{ id: number, name: string, days: string, reason: string, cardKey?: string }} props
+ *   days: "Tue, 14 – Thu, 16 Oct"; reason: theirs, shown whole in the Decline dialog; cardKey =
+ *   the card's `data-request-key` ('wfh-12')
  */
-export default function WfhRequestActions({ id, name, days, reason: asked }) {
+export default function WfhRequestActions({ id, name, days, reason: asked, cardKey }) {
   const router = useRouter();
   const toast = useToast();
+  const { markSeen } = useSeen();
   const fieldId = useId();
   const [busy, setBusy] = useState(null);
   const [declining, setDeclining] = useState(false);
   const [reason, setReason] = useState('');
   const [error, setError] = useState(null);
   const [formError, setFormError] = useState(null);
-  const toCard = useRef(false);
-  const buttonsRef = useRef(null);
 
-  // After the dialog has closed (and given the focus back to Decline): over to the card, unless
-  // the person has moved on meanwhile.
-  useEffect(() => {
-    if (!toCard.current || declining || busy) return;
-    toCard.current = false;
-    const focused = document.activeElement;
-    if (focused && focused !== document.body && !buttonsRef.current?.contains(focused)) return;
-    document.getElementById('wfh')?.focus({ preventScroll: true });
-  }, [declining, busy]);
-
+  // The card leaves with the refresh: the focus goes on to the next card's title (Q36).
   function refreshCard() {
-    toCard.current = true;
+    focusAfterDecision(cardKey);
     router.refresh();
   }
 
   async function approve() {
     if (busy) return;
+    markSeen(cardKey);
     setBusy('approve');
     try {
       await api.post(`/api/wfh-requests/${id}/approve`, {});
@@ -72,6 +68,7 @@ export default function WfhRequestActions({ id, name, days, reason: asked }) {
   }
 
   function openDecline() {
+    markSeen(cardKey);
     setReason('');
     setError(null);
     setFormError(null);
@@ -107,11 +104,16 @@ export default function WfhRequestActions({ id, name, days, reason: asked }) {
   }
 
   return (
-    <div className={styles.buttons} ref={buttonsRef}>
-      <Button variant="secondary" size="medium" onClick={openDecline} disabled={busy !== null}>
+    <div className={actions.actions}>
+      <Button variant="secondary" size="compact" onClick={openDecline} disabled={busy !== null}>
         Decline
       </Button>
-      <Button size="medium" onClick={approve} loading={busy === 'approve'} disabled={busy !== null}>
+      <Button
+        size="compact"
+        onClick={approve}
+        loading={busy === 'approve'}
+        disabled={busy !== null}
+      >
         Approve
       </Button>
       <Dialog

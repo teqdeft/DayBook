@@ -17,12 +17,12 @@ import { afterCalendarWrite } from './calendarEffects';
 import { checkNoOverlap, checkWorkingDays, insertLeaveIn } from './leave';
 import * as askRepo from './leaveAskRepo';
 import {
-  approvedLink,
   approvedNotice,
   askSnapshot,
   canAsk,
   checkReply,
   declinedNotice,
+  leaveRequestLink,
   toLeaveRequest,
 } from './leaveAskRules';
 import { checkLeaveHours, shiftFor } from './leaveHoursWrite';
@@ -112,7 +112,7 @@ async function markApproved({ actor, locked, entry, entryId, ip, today }, trx) {
     trx,
   );
   const notice = approvedNotice({ request: locked, entry, today });
-  const link = approvedLink(entry, today);
+  const link = leaveRequestLink(locked.id);
   const userIds = [locked.userId];
   await notifications.notify({ userIds, type: 'leave_request.approved', ...notice, link }, trx);
 }
@@ -208,7 +208,7 @@ export async function declineLeaveRequest({ actor, id, reply, ip }) {
       const notice = declinedNotice({ request: { ...locked, reply: text }, today });
       const userIds = [locked.userId];
       await notifications.notify(
-        { userIds, type: 'leave_request.declined', ...notice, link: '/today' },
+        { userIds, type: 'leave_request.declined', ...notice, link: leaveRequestLink(id) },
         trx,
       );
     }),

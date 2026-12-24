@@ -83,8 +83,14 @@ describe('GET /api/whats-new and POST /api/whats-new/seen', () => {
     const answer = await get();
     expect(answer.status).toBe(200);
     expect(whatsNewShape.parse(answer.data)).toEqual(answer.data);
-    expect(answer.data).toMatchObject({ version: '1.15', unseen: true });
+    expect(answer.data).toMatchObject({
+      version: '1.16',
+      title: "What's new in your last 2 updates",
+      unseen: true,
+    });
     expect(answer.data.slides.map((slide) => slide.id)).toEqual([
+      'leave-page',
+      'leave-steps',
       'ask-leave',
       'sick-today',
       'missed-report',
@@ -94,13 +100,21 @@ describe('GET /api/whats-new and POST /api/whats-new/seen', () => {
     signInAs(riya);
     const pm = (await get()).data;
     expect(whatsNewShape.parse(pm)).toEqual(pm);
-    expect(pm.slides[0].id).toBe('daily-reports');
+    expect(pm.slides.map((slide) => slide.id).slice(0, 2)).toEqual(['seen-by', 'daily-reports']);
+    expect(pm.slides[0].picture.src).toBe('/whats-new/1.16/seen-by-edits.webp');
     expect(JSON.stringify(pm)).not.toMatch(/leave/i);
   });
 
   it('saves seen, and the next GET says so', async () => {
     expect(await post({ version: '1.15' })).toEqual({ status: 200, data: { seen: '1.15' } });
     expect((await preferences.getFor(simran.id)).whatsNewSeen).toBe('1.15');
+    // 1.16 is still unseen: its own deck.
+    expect((await get()).data).toMatchObject({
+      version: '1.16',
+      title: "What's new in Daybook 1.16",
+      unseen: true,
+    });
+    expect(await post({ version: '1.16' })).toEqual({ status: 200, data: { seen: '1.16' } });
     const after = (await get()).data;
     expect(after.unseen).toBe(false);
     expect(whatsNewShape.parse(after)).toEqual(after);

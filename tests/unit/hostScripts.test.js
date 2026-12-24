@@ -2,7 +2,7 @@
 // and threads and refuses Node's WebAssembly memory reservation, so each one starts Node itself with
 // the trap handler off and a small V8 pool. A bare `knex migrate:latest` printed only "Aborted" on
 // the live server. The README's cPanel steps run migrations, seeds, doctor and reset the same way,
-// without npm, one command per code block (CONTRACT 28, 29 and 30, README).
+// without npm, one command per code block (CONTRACT 28, 29, 30 and 33, README).
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
@@ -214,6 +214,47 @@ describe('the scripts the host runs', () => {
     expect(clear).toBeLessThan(flat.indexOf('1. On your computer'));
   });
 
+  it('give the 1.16 steps the pull, the migrate line, the unlock line and the doctor line', () => {
+    // CONTRACT 33: one migration (024), no new npm dependency and no new setting; the release day
+    // of "Not seen yet" (the 1.16 What's new since) is set before the push when it slips.
+    expect(cpanel).toContain('For 1.16 (My leave, one Requests page, Seen), step by step:');
+    const steps = stepsFor('1.16');
+    expect(blocksOf(steps).map((block) => block.trim())).toEqual([
+      'git pull origin deploy',
+      lean('migrate:latest'),
+      lean('migrate:unlock'),
+      lean('migrate:latest'),
+      DOCTOR,
+    ]);
+    expect(steps).toContain('Lock wait timeout exceeded');
+    expect(steps).toContain('024_request_views.js');
+    expect(steps).toContain('"Migration check"');
+    expect(steps).toContain('one database update: 024');
+    const flat = steps.replace(/\s+/g, ' ');
+    expect(flat).toContain('set `since` to that day first');
+    expect(flat.indexOf('set `since`')).toBeLessThan(flat.indexOf('1. phpMyAdmin'));
+    expect(flat).toContain('As the PM, Requests looks as before.');
+  });
+
+  it('keep the 1.16 database update file when going back to 1.15, before the push', () => {
+    // 1.15 never reads request_views, but Knex refuses a folder without a migration it has run.
+    // Waiting requests are decided first: bells sent by 1.16 link to pages 1.15 doesn't have.
+    const back = backSlice('To go back to 1.15, step by step:');
+    expect(blocksOf(back).map((block) => block.trim())).toEqual([
+      'git revert --no-commit <the 1.16 commit>',
+      'git checkout <the 1.16 commit> -- db/migrations/024_request_views.js',
+      'git commit -m "Back to 1.15"',
+      'git push',
+      'git pull origin deploy',
+    ]);
+    expect(back.indexOf('024_request_views.js')).toBeLessThan(back.indexOf('git push'));
+    expect(existsSync(new URL('db/migrations/024_request_views.js', ROOT))).toBe(true);
+    const flat = back.replace(/\s+/g, ' ');
+    const clear = flat.indexOf('open Requests and approve or decline every waiting request');
+    expect(clear).toBeGreaterThan(-1);
+    expect(clear).toBeLessThan(flat.indexOf('1. On your computer'));
+  });
+
   it('run no host command through npm run, and npm ci only to install', () => {
     // npm commands abort on the host. Local development (Getting started, Scripts) keeps npm run.
     const commands = blocksOf(cpanel);
@@ -250,10 +291,20 @@ describe('the scripts the host runs', () => {
     expect(notes.replace(/\s+/g, ' ')).toContain(
       'two database updates (migration 022 adds the `leave_requests` table, migration 023 adds two time columns to `leave_entries` and `leave_requests`)',
     );
+    expect(notes.replace(/\s+/g, ' ')).toContain(
+      'My leave for everyone who checks in, one Requests page for HR and Admins with Seen, one badge; one database update (024).',
+    );
   });
 
   it('list leave by hours in Changes from the build guide (CONTRACT 32)', () => {
     const changes = readme.slice(readme.indexOf('Changes from the build guide'));
     expect(changes).toContain('**Leave by hours** (company request, CONTRACT 32, Daybook 1.15)');
+  });
+
+  it('list My leave and one Requests page in Changes from the build guide (CONTRACT 33)', () => {
+    const changes = readme.slice(readme.indexOf('Changes from the build guide'));
+    expect(changes).toContain(
+      '**My leave and one Requests page** (company request, CONTRACT 33, Daybook 1.16)',
+    );
   });
 });

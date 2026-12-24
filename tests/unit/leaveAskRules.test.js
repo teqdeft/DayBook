@@ -3,7 +3,8 @@
 // reason and reply limits; the approvers' notice never holds the type or the reason; the person's
 // notices; who decides in Today's words; off this morning; the request as the API shows it. Leave
 // by hours (CONTRACT 32): hours on one day only, the times passed on, H29's notices, the times in
-// the audit snapshot and the request.
+// the audit snapshot and the request. My leave (CONTRACT 33): the decision bells' link and
+// differenceOf.
 import { afterEach, describe, expect, it } from 'vitest';
 import { setNowForTests } from '@/lib/time';
 import {
@@ -12,7 +13,6 @@ import {
   ASK_REASON_MAX,
   MINE_DECIDED_DAYS,
   REPLY_MAX,
-  approvedLink,
   approvedNotice,
   approverOf,
   askNotice,
@@ -22,6 +22,8 @@ import {
   checkAskDetails,
   checkReply,
   declinedNotice,
+  differenceOf,
+  leaveRequestLink,
   offThisMorning,
   toLeaveRequest,
 } from '@/modules/attendance/leaveAskRules';
@@ -301,11 +303,19 @@ describe('the notices (L6, L11)', () => {
     expect(declinedNotice({ request }).body).toBeNull();
   });
 
-  it('the approved link: Today until the leave is over, else My log on its month', () => {
-    expect(approvedLink({ fromDate: '2026-12-08', toDate: '2026-12-10' }, TODAY)).toBe('/today');
-    expect(approvedLink({ fromDate: '2026-11-30', toDate: '2026-12-09' }, TODAY)).toBe(
-      '/log?month=2026-11',
-    );
+  it('the approved and declined link opens My leave at the request (CONTRACT 33, Q43)', () => {
+    expect(leaveRequestLink(41)).toBe('/leave?request=41');
+  });
+
+  it('differenceOf is exported for My leave’s Asked line (CONTRACT 33, Q7)', () => {
+    const day = { fromDate: '2026-12-14', toDate: '2026-12-14', part: 'full' };
+    expect(differenceOf(day, { ...day })).toBe('same');
+    expect(differenceOf(day, { ...day, toDate: '2026-12-15' })).toBe('days');
+    expect(differenceOf(day, { ...day, part: 'first_half' })).toBe('days');
+    const hours = { ...day, part: 'hours', fromTime: '14:00', toTime: '16:00' };
+    expect(differenceOf(hours, { ...hours, toTime: '16:30:00' })).toBe('hours');
+    expect(differenceOf(hours, { ...hours, fromTime: '14:00:00' })).toBe('same');
+    expect(differenceOf(day, hours)).toBe('hours');
   });
 });
 

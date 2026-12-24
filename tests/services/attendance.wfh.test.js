@@ -69,7 +69,11 @@ describe('asking to work from home', () => {
     const title = 'Vishal Saini asked to work from home on Thu, 1 Oct';
     expect(await toldOf('wfh_request.created', title)).toEqual([hr.id, hr2.id]);
     const note = await db('notifications').where({ userId: hr.id, title }).first();
-    expect(note).toMatchObject({ body: 'Plumber visit', link: '/attendance#wfh' });
+    // CONTRACT 33, Q43: the card on Requests; the Slack link below stays.
+    expect(note).toMatchObject({
+      body: 'Plumber visit',
+      link: `/requests?type=wfh#request-wfh-${request.id}`,
+    });
     const dms = await db('slackOutbox').where({ kind: 'dm', relatedType: 'wfh_request' });
     expect(dms.map((dm) => dm.channel).sort()).toEqual(['UHR1', 'UHR2']);
     expect(parseJson(dms[0].payload).text).toBe(

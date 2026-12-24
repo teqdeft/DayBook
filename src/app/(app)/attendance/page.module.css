@@ -280,90 +280,10 @@
   font-weight: 600;
 }
 
-/* Correction requests */
-.corrections {
-  --card-pad: 20px 24px 19px;
-}
-
-.correctionList {
-  display: flex;
-  flex-direction: column;
-  gap: 13px;
-  margin: 14px 0 0;
-  padding: 0;
-  list-style: none;
-}
-
-.correction {
-  display: flex;
-  flex-direction: column;
-  padding: 15px 14px 14px;
-  border-radius: var(--radius-tile);
-  background: var(--surface-muted);
-}
-
-.correctionPerson {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-
-.correctionName {
-  overflow: hidden;
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 20px;
-  color: var(--ink);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.correctionTitle {
-  display: -webkit-box;
-  margin-top: 8px;
-  overflow: hidden;
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 22px;
-  color: var(--ink);
-  overflow-wrap: anywhere;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-}
-
-.correctionText {
-  margin-top: 8px;
-  font-size: 14px;
-  line-height: 18px;
-  color: var(--muted);
-}
-
-.correctionOwn {
-  margin-top: 8px;
-  font-size: var(--text-small);
-  line-height: 18px;
-  color: var(--muted);
-}
-
-.correctionButtons {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-  margin-top: 8px;
-}
-
 .sideEmpty {
   margin-top: 12px;
   font-size: 14px;
   line-height: 20px;
-  color: var(--muted);
-}
-
-.sideMore {
-  margin-top: 12px;
-  font-size: var(--text-small);
-  line-height: 18px;
   color: var(--muted);
 }
 

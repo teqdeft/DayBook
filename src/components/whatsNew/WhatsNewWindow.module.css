@@ -1,16 +1,17 @@
 /* The first-open window (CONTRACT 31, Look): the Dialog at width 480, hung from a fixed top line
    like the update pop-up, so the last slide's Done only moves its bottom edge. --wn-chrome is the
-   window's height without the picture, plus its margin (the slides' picture rule). */
+   window's height without the picture, plus its margin (the slides' picture rule); 1.16's tallest
+   slide text adds 20 px (CONTRACT 33, As built). */
 
 .window[role='dialog'] {
-  --wn-chrome: 383px;
-  --wn-chrome-sheet: 410px;
+  --wn-chrome: 403px;
+  --wn-chrome-sheet: 430px;
 }
 
 @media (min-width: 521px) {
   .window[role='dialog'] {
     align-self: flex-start;
-    margin-top: clamp(0px, calc(100dvh - 721px), calc(10dvh - 24px));
+    margin-top: clamp(0px, calc(100dvh - 741px), calc(10dvh - 24px));
   }
 }
 

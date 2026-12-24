@@ -4,8 +4,8 @@
 //    office hours help and the preview "2h of leave: …"; a new From keeps the length; a later Last
 //    day turns Hours off and goes back to Full day; the same day again, Hours; Send; the waiting
 //    line names the times.
-// 2. Neha Gupta (HR) sees the tile's days with the times and approves it with To moved to 12:00
-//    PM; Simran's bell says the hours differ from her request.
+// 2. Neha Gupta (HR) sees the card's days with the times on Requests (CONTRACT 33, 1.16) and
+//    approves it with To moved to 12:00 PM; Simran's bell says the hours differ from her request.
 // 3. Harsh Vardhan's demo hours day (working-day offset 5, db/demo/hrTools.js): his Attendance row
 //    reads "On leave, 9:30 AM to 11:30 AM" with no late mark (he checked in at 11:28).
 // 4. The month holding that day: Harsh's Leave cell reads "2h" and "2h paid"; the Leave KPI is the
@@ -179,9 +179,10 @@ test('HR approves the request with other hours (E2e 2)', async ({ signInAs }) =>
   const neha = await pageOf(signInAs, PEOPLE.neha);
   const asked = daysWith(askDay, '9:30 AM', '11:30 AM');
   const approved = daysWith(askDay, '9:30 AM', '12:00 PM');
-  await open(neha, '/attendance');
-  const card = neha.getByRole('region', { name: 'Leave requests' });
-  const tile = card.getByRole('listitem').filter({ hasText: SIMRAN.name });
+  // The leave cards moved from Attendance to Requests in 1.16 (CONTRACT 33).
+  await open(neha, '/requests?type=leave');
+  const cards = neha.locator('article[data-request-key^="leave-"]');
+  const tile = cards.filter({ hasText: SIMRAN.name });
   await expect(tile).toContainText(asked);
 
   await neha
@@ -202,7 +203,7 @@ test('HR approves the request with other hours (E2e 2)', async ({ signInAs }) =>
   await dialog.getByRole('button', { name: 'Approve', exact: true }).click();
   expect((await sent).status()).toBe(200);
   await expect(dialog).toBeHidden();
-  await expect(card.getByRole('listitem').filter({ hasText: asked })).toHaveCount(0);
+  await expect(cards.filter({ hasText: SIMRAN.name }).filter({ hasText: asked })).toHaveCount(0);
 
   const [notice] = await notificationsFor(SIMRAN.email, { type: 'leave_request.approved' });
   expect(notice).toMatchObject({

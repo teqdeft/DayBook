@@ -84,7 +84,8 @@ describe('correction requests', () => {
     expect(note).toMatchObject({
       title: 'Deepak Joshi asked for a correction',
       body: 'Forgot to check out yesterday',
-      link: '/attendance',
+      // CONTRACT 33, Q43: the card on Requests.
+      link: `/requests?type=corrections#request-correction-${correction.id}`,
     });
     const dm = await db('slackOutbox').where({ channel: 'UHR1', kind: 'dm' }).first();
     expect(parseJson(dm.payload).text).toContain('says they left at 6:40 PM on Tue, 29 Sep.');
@@ -284,7 +285,7 @@ describe('approving and rejecting', () => {
   });
 
   it('rejecting needs a note and tells the person', async () => {
-    const simran = await createUser({ name: 'Simran Kaur' });
+    const simran = await createUser({ name: 'Simran Kaur', slackUserId: 'USIMRAN' });
     await addRow(simran, '2026-09-29', { checkOut: '18:00' });
     const request = await attendance.requestCorrection({
       user: simran,
@@ -309,9 +310,14 @@ describe('approving and rejecting', () => {
       .where({ userId: simran.id, type: 'attendance_correction.rejected' })
       .first();
     expect(told).toMatchObject({
-      title: 'Your attendance correction was rejected',
+      title: 'Your attendance correction was declined', // CONTRACT 33, Q50
       body: 'The door log says 6:00 PM.',
     });
+    // The Slack DM says declined too (CONTRACT 33, Q50), with HR's note as the reason.
+    const dm = await db('slackOutbox').where({ channel: 'USIMRAN' }).first();
+    expect(parseJson(dm.payload).text).toBe(
+      'Your attendance correction for Tue, 29 Sep was declined.\nReason: The door log says 6:00 PM.',
+    );
     const row = await db('attendance').where({ userId: simran.id }).first();
     expect(row.checkOutAt.toISOString()).toBe(iso('18:00', '2026-09-29'));
     expect(

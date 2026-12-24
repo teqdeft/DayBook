@@ -37,10 +37,18 @@
   white-space: nowrap;
 }
 
+/* New, the kind and the day (CONTRACT 33, Look): one row on the right of the head, 8 px apart. */
+.tags {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
 /* The canvas pads the tag 11 px from its letters on both sides; the capital's side bearing
    already adds 1-2 px on the left. */
-.head .tag {
-  margin-top: 4px;
+.tags .tag {
   padding-left: 10px;
 }
 
@@ -51,6 +59,15 @@
   font-weight: 600;
   line-height: 22px;
   color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+/* A correction's detail: what the person says happened. */
+.detail {
+  margin-top: 6px;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--ink-2);
   overflow-wrap: anywhere;
 }
 
@@ -82,6 +99,18 @@
 }
 
 @media (max-width: 640px) {
+  /* Two or three tags go under the name on a phone; one stays beside it, as in 1.15. */
+  .headWrap {
+    flex-wrap: wrap;
+  }
+
+  .headWrap .tags {
+    flex-wrap: wrap;
+    width: 100%;
+    margin-top: 0;
+    padding-left: 46px;
+  }
+
   .foot {
     flex-direction: column;
     align-items: stretch;
@@ -91,7 +120,9 @@
     justify-content: stretch;
   }
 
+  /* 44 px tall on a phone, as 1.15's leave card (CONTRACT 30, Phone). */
   .foot > div > button {
     flex: 1;
+    min-height: 44px;
   }
 }

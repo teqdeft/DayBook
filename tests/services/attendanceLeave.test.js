@@ -196,7 +196,7 @@ describe('marking leave', () => {
       type: 'leave.marked',
       title: 'Neha Kapoor marked leave for you: Mon, 23 – Tue, 24 Nov',
       body: 'Sick, unpaid.',
-      link: '/today',
+      link: `/leave?entry=${entry.id}`,
     });
     expect(JSON.stringify(bell)).not.toContain('Fever');
     const [audit] = await db('auditLogs').where({ action: 'leave.create' });
@@ -215,17 +215,46 @@ describe('marking leave', () => {
 
     await attendance.updateLeave({ actor: neha, id: entry.id, toDate: MON, reason: 'One day' });
     await attendance.deleteLeave({ actor: neha, id: entry.id, reason: 'Came in' });
-    const titles = await db('notifications')
+    const bells = await db('notifications')
       .where({ userId: meera.id })
       .orderBy('id')
-      .pluck('title');
-    expect(titles.slice(1)).toEqual([
-      'Neha Kapoor changed your leave: Mon, 23 Nov',
-      'Neha Kapoor removed your leave on Mon, 23 Nov',
+      .select('type', 'title', 'link');
+    // CONTRACT 33 Q43: changed opens My leave at the entry; removed keeps 1.15's day link.
+    expect(bells.slice(1)).toEqual([
+      {
+        type: 'leave.changed',
+        title: 'Neha Kapoor changed your leave: Mon, 23 Nov',
+        link: `/leave?entry=${entry.id}`,
+      },
+      {
+        type: 'leave.removed',
+        title: 'Neha Kapoor removed your leave on Mon, 23 Nov',
+        link: '/today',
+      },
     ]);
     const deleted = await db('auditLogs').where({ action: 'leave.delete' }).first();
     expect(deleted.reason).toBe('Came in');
     expect(JSON.parse(deleted.before)).toMatchObject({ fromDate: MON, toDate: MON, note: NOTE });
+  });
+
+  it('past leave: changed opens My leave, removed My log on its month [Q43]', async () => {
+    const entry = await mark({ userId: aman.id, fromDate: '2026-10-29', toDate: '2026-10-30' });
+    await attendance.updateLeave({
+      actor: neha,
+      id: entry.id,
+      toDate: '2026-10-29',
+      reason: 'One',
+    });
+    await attendance.deleteLeave({ actor: neha, id: entry.id, reason: 'Came in' });
+    const bells = await db('notifications')
+      .where({ userId: aman.id })
+      .orderBy('id')
+      .select('type', 'link');
+    expect(bells).toEqual([
+      { type: 'leave.marked', link: `/leave?entry=${entry.id}` },
+      { type: 'leave.changed', link: `/leave?entry=${entry.id}` },
+      { type: 'leave.removed', link: '/log?month=2026-10' },
+    ]);
   });
 
   it('a half day needs one day; no working days and missing reasons are refused', async () => {

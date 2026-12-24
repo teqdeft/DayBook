@@ -126,7 +126,7 @@ describe('createRequest', () => {
     await db('projectRequests').where({ id: sent.request.id }).update({ status: 'declined' });
   });
 
-  it('saves the request, notifies and DMs only the reports_to PM', async () => {
+  it('saves the request, notifies and DMs the reports_to PM and every Admin, PM first (CONTRACT 33, Q51)', async () => {
     setNowForTests('2026-09-29T11:51:00Z');
     const { request, similarProject } = await projects.createRequest({
       user: priya,
@@ -141,20 +141,22 @@ describe('createRequest', () => {
       requestedBy: priya.id,
       requester: { id: priya.id, name: 'Priya Sharma' },
     });
-    const notes = await db('notifications').where({
-      type: 'project_request.created',
-      title: 'Priya Sharma asked for a project: acme-blog',
-    });
-    expect(notes.map((row) => row.userId)).toEqual([pm.id]);
+    const notes = await db('notifications')
+      .where({
+        type: 'project_request.created',
+        title: 'Priya Sharma asked for a project: acme-blog',
+      })
+      .orderBy('id');
+    expect(notes.map((row) => row.userId)).toEqual([pm.id, admin.id]);
+    expect(notes[1]).toMatchObject({ link: '/requests' });
     expect(notes[0]).toMatchObject({
       title: 'Priya Sharma asked for a project: acme-blog',
       link: '/requests',
     });
-    const dms = await db('slackOutbox').where({
-      relatedType: 'project_request',
-      relatedId: request.id,
-    });
-    expect(dms.map((row) => row.channel)).toEqual(['U0PM']);
+    const dms = await db('slackOutbox')
+      .where({ relatedType: 'project_request', relatedId: request.id })
+      .orderBy('id');
+    expect(dms.map((row) => row.channel)).toEqual(['U0PM', 'U0ADMIN']);
     const text = parseJson(dms[0].payload).text;
     expect(text).toContain('Priya Sharma asked for a new project: *acme-blog*');
     expect(text).toContain('Client wants &lt;monthly&gt; blog posts.');
@@ -197,6 +199,30 @@ describe('createRequest', () => {
     });
     expect(notes.map((row) => row.userId)).toEqual([admin.id]);
     await db('projectRequests').where({ id: request.id }).update({ status: 'declined' });
+  });
+
+  it('tells an Admin who is also the reports_to once, and never the requester (Q51)', async () => {
+    const ben = await createUser({ name: 'Ben Bose', reportsToId: admin.id, slackUserId: 'U0BEN' });
+    const told = async (user, name) => {
+      const { request } = await projects.createRequest({
+        user,
+        input: { name, note: 'New work.' },
+      });
+      const notes = await db('notifications')
+        .where({
+          type: 'project_request.created',
+          title: `${user.name} asked for a project: ${name}`,
+        })
+        .orderBy('id');
+      const dms = await db('slackOutbox')
+        .where({ relatedType: 'project_request', relatedId: request.id })
+        .orderBy('id');
+      await db('projectRequests').where({ id: request.id }).update({ status: 'declined' });
+      return { bells: notes.map((row) => row.userId), dms: dms.map((row) => row.channel) };
+    };
+    expect(await told(ben, 'ben-site')).toEqual({ bells: [admin.id], dms: ['U0ADMIN'] });
+    // The only Admin asks: nobody else is an Admin and they report to no PM, so nobody is told.
+    expect(await told(admin, 'admin-site')).toEqual({ bells: [], dms: [] });
   });
 
   it('saves a double submit only once', async () => {

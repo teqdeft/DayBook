@@ -29,6 +29,16 @@ export const NAV_ITEMS = {
     permission: 'report.self',
     tracksAttendance: true,
   },
+  // My leave (CONTRACT 33): the person's own leave and leave requests, for everyone who can ask for
+  // leave (`features.leave` from attendance.hasLeavePage, passed by the app frame). HR's and the
+  // Admins' Leave page stays under Attendance (/attendance/leave).
+  leave: {
+    label: 'My leave',
+    href: '/leave',
+    icon: 'CalendarCheck',
+    permission: 'attendance.self',
+    feature: 'leave',
+  },
   projects: { label: 'Projects', href: '/projects', icon: 'Folder', permission: 'project.request' },
   team: { label: 'Team', href: '/team', icon: 'Users', permission: 'team.view' },
   // Daily reports (CONTRACT 30): every submitted report of a date for PMs and Admins; no badge.
@@ -55,23 +65,24 @@ export const NAV_ITEMS = {
     icon: 'Monitor',
     permission: 'activity.view_all',
   },
+  // Attendance has no badge since 1.16 (CONTRACT 33, Q41): its leave, WFH and correction requests
+  // moved to Requests, which carries the one badge.
   attendance: {
     label: 'Attendance',
     href: '/attendance',
     icon: 'CalendarDays',
     permission: 'attendance.view_all',
-    badge: 'corrections', // pending correction and work-from-home requests
-    // Guide section 8 shows correction counts to HR; CONTRACT 17 adds Admins, who decide when the
-    // company has no HR and on HR's and other Admins' requests.
-    badgeRoles: ['hr', 'admin'],
   },
+  // Requests (CONTRACT 33, Q29, Q30): every request the person may decide, each with their kinds
+  // (a PM report edits and new projects, HR leave, WFH and corrections, an Admin all five). The one
+  // badge (Q41) counts them all for PMs, HR and Admins.
   requests: {
     label: 'Requests',
     href: '/requests',
     icon: 'Inbox',
-    permission: 'project_request.handle',
-    badge: 'requests', // pending report edit and project requests for this approver
-    badgeRoles: ['pm'], // guide section 8: request counts are shown to PMs
+    anyPermission: ['project_request.handle', 'attendance.correct'],
+    badge: 'requests',
+    badgeRoles: ['pm', 'hr', 'admin'],
   },
   // Ask Daybook (CONTRACT 20): Admin, PM and HR, only while AI and Ask Daybook are on (the
   // `features.ask` flag from aiAsk.isAvailableFor, passed by the app frame).
@@ -105,7 +116,7 @@ export const NAV_ITEMS = {
 };
 
 export const NAVIGATION = {
-  employee: ['today', 'log', 'projects', 'mySettings'],
+  employee: ['today', 'log', 'leave', 'projects', 'mySettings'],
   // PMs don't check in or write reports, so no Today or My log.
   pm: [
     'projects',
@@ -119,18 +130,31 @@ export const NAVIGATION = {
     'summaries',
     'mySettings',
   ],
-  hr: ['today', 'log', 'attendance', 'ask', 'summaries', 'people', 'mySettings'],
-  // Today and My log appear for an Admin only when they track attendance (the CEO doesn't).
+  hr: [
+    'today',
+    'log',
+    'leave',
+    'attendance',
+    'requests',
+    'ask',
+    'summaries',
+    'people',
+    'mySettings',
+  ],
+  // Today and My log appear for an Admin only when they track attendance (the CEO doesn't); My
+  // leave only when someone else can approve their leave (`features.leave`).
   admin: [
     'overview',
     'myTasks',
     'today',
     'log',
+    'leave',
     'team',
     'dailyReports',
     'screenTime',
     'projects',
     'attendance',
+    'requests',
     'ask',
     'summaries',
     'people',
@@ -154,10 +178,12 @@ function allowed(user, item) {
 /**
  * The sidebar items for a user.
  * @param {{ role: string, tracksAttendance: boolean }} user
- * @param {{ corrections?: number, requests?: number, myTasks?: number }} [badges]
- * @param {{ ask?: boolean, summaries?: boolean }} [features] items that show only then (ask:
- *   Ask Daybook is available; summaries: the person has AI summaries; CONTRACT 20); a missing
- *   flag hides the item
+ * @param {{ requests?: number, myTasks?: number }} [badges] getNavBadges (CONTRACT 33, Q41);
+ *   other keys are ignored
+ * @param {{ ask?: boolean, summaries?: boolean, leave?: boolean }} [features] items that show
+ *   only then (ask: Ask Daybook is available; summaries: the person has AI summaries, CONTRACT
+ *   20; leave: the person has My leave, attendance.hasLeavePage, CONTRACT 33 Q1); a missing flag
+ *   hides the item
  */
 export function navigationFor(user, badges = {}, features = {}) {
   return (NAVIGATION[user.role] ?? [])
@@ -178,7 +204,8 @@ export function navigationFor(user, badges = {}, features = {}) {
 
 /**
  * The href of the item to highlight for a path: the longest item path (or `matches` path) that
- * is the path itself or a parent of it, so /settings/roles picks Roles, not Settings.
+ * is the path itself or a parent of it, so /settings/roles picks Roles, not Settings, and HR's
+ * /attendance/leave stays on Attendance while /leave lights My leave (CONTRACT 33).
  * @param {{ href: string, matches?: string[] }[]} items
  * @param {string} pathname
  * @returns {string | null}

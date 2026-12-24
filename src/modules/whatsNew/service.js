@@ -71,7 +71,7 @@ async function leaveReadyFor(user) {
 
 /** W2's facts, reading attendance only when a leave slide of these versions could apply. */
 async function factsFor(user, versions) {
-  const leaveRules = leaveRulesIn({ entries: WHATS_NEW, versions, user });
+  const leaveRules = leaveRulesIn({ entries: WHATS_NEW, versions, user, current: APP_VERSION });
   if (leaveRules.size === 0) return factsOf(user, null, { leaveReady: false });
   const [leaveReady, approver] = await Promise.all([
     leaveReadyFor(user),
@@ -102,7 +102,7 @@ export async function listFor(user) {
   const unseen = unseenVersions({ entries: WHATS_NEW, seen, current: APP_VERSION, joinedOn });
   const versions = unseen.length > 0 ? unseen : ownVersions(joinedOn);
   const facts = await factsFor(user, versions);
-  const slides = slidesFor({ entries: WHATS_NEW, versions, facts });
+  const slides = slidesFor({ entries: WHATS_NEW, versions, facts, current: APP_VERSION });
   const version = unseen[0] ?? newestListed();
   return {
     version,

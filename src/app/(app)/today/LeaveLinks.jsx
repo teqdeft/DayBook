@@ -71,6 +71,10 @@ function AskLink({ words, buttonRef, onAsk }) {
         onClick={onAsk}
       >
         {words.ask}
+      </Button>{' '}
+      or{' '}
+      <Button variant="text" size="small" href="/leave" className={styles.hit}>
+        see all your leave
       </Button>
     </p>
   );

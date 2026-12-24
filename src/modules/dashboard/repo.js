@@ -4,83 +4,7 @@
 import { db, parseJson } from '@/lib/db';
 import { readWithTodoColumns } from './todoColumns';
 
-// ---------- sidebar badges ----------
-
-/**
- * Pending counts for the sidebar in one query. Parts that are not asked for count as 0.
- * @param {{ edits: false | 'all' | number, projects: boolean, corrections: boolean,
- *   selfId?: number, withAdmins?: boolean, wfhFrom?: string }} scope
- *   `edits`: false, 'all' (Admin) or the PM's user id (requests from people who report to them);
- *   `corrections` also counts pending work-from-home requests (`wfh`, CONTRACT 17), only those
- *   whose last day is `wfhFrom` (today, 'YYYY-MM-DD') or later;
- *   `selfId`: the viewer, whose own edit, correction and WFH requests never count (nobody decides
- *   on their own); `withAdmins: false` leaves out Admins' correction and WFH requests (their
- *   attendance).
- * @returns {Promise<{ edits: number, projects: number, corrections: number, wfh: number }>}
- */
-export async function countNavBadges({
-  edits,
-  projects,
-  corrections,
-  selfId,
-  withAdmins = true,
-  wfhFrom,
-}) {
-  const zero = db.raw('0');
-  const editsQuery =
-    edits === false
-      ? zero
-      : db('reportEditRequests as r')
-          .count('*')
-          .where('r.status', 'pending')
-          .modify((q) => {
-            if (selfId) q.whereNot('r.requestedBy', selfId);
-            if (edits !== 'all') {
-              q.whereExists(
-                db('users as u').select(db.raw('1')).whereRaw('u.id = r.requested_by').where({
-                  'u.reportsToId': edits,
-                }),
-              );
-            }
-          });
-  const projectsQuery = projects
-    ? db('projectRequests').count('*').where('status', 'pending')
-    : zero;
-  // Pending attendance requests (corrections, WFH): not the viewer's own, an Admin's only for Admins.
-  const pendingOf = (table, alias) =>
-    db(`${table} as ${alias}`)
-      .count('*')
-      .where(`${alias}.status`, 'pending')
-      .modify((q) => {
-        if (selfId) q.whereNot(`${alias}.userId`, selfId);
-        if (!withAdmins) {
-          q.whereNotExists(
-            db(`users as ${alias}u`)
-              .select(db.raw('1'))
-              .whereRaw(`${alias}u.id = ${alias}.user_id`)
-              .where(`${alias}u.role`, 'admin'),
-          );
-        }
-      });
-  const row = await db
-    .select({
-      edits: editsQuery,
-      projects: projectsQuery,
-      corrections: corrections ? pendingOf('attendanceCorrections', 'c') : zero,
-      wfh: corrections
-        ? pendingOf('wfhRequests', 'w').modify((q) => {
-            if (wfhFrom) q.where('w.toDate', '>=', wfhFrom);
-          })
-        : zero,
-    })
-    .first();
-  return {
-    edits: Number(row?.edits ?? 0),
-    projects: Number(row?.projects ?? 0),
-    corrections: Number(row?.corrections ?? 0),
-    wfh: Number(row?.wfh ?? 0),
-  };
-}
+// The sidebar badge's and Pending requests' counts live in requestCountsRepo.js (CONTRACT 33).
 
 // ---------- one day for everyone (Team board, KPIs, donut) ----------
 
@@ -398,54 +322,6 @@ export async function countProjects() {
     )
     .first();
   return { active: Number(row?.active ?? 0), urgent: Number(row?.urgent ?? 0) };
-}
-
-/**
- * Report edit, project and attendance correction requests created since `since` (a Date) and
- * already handled, in the scope the viewer sees them while pending (the "Pending requests" bar).
- * Parts that are not asked for count as 0.
- * @param {Date} since
- * @param {{ edits: false | 'all' | number, projects: boolean, corrections: boolean,
- *   selfId?: number, withAdmins?: boolean }} scope as countNavBadges: `edits` false, 'all'
- *   (Admin) or the PM's user id; `selfId`: the viewer, whose own edit requests never count;
- *   `withAdmins: false` leaves out Admins' correction requests
- * @returns {Promise<{ editsHandled: number, projectsHandled: number, correctionsHandled: number }>}
- */
-export async function countHandledRequests(
-  since,
-  { edits, projects, corrections, selfId, withAdmins = true },
-) {
-  const zero = db.raw('0');
-  const handled = (table, alias) =>
-    db(`${table} as ${alias}`)
-      .count('*')
-      .whereNot(`${alias}.status`, 'pending')
-      .where(`${alias}.createdAt`, '>=', since);
-  const usersWhere = (where) => db('users').select('id').where(where);
-  const editsQuery =
-    edits === false
-      ? zero
-      : handled('reportEditRequests', 'r').modify((q) => {
-          if (selfId) q.whereNot('r.requestedBy', selfId);
-          if (edits !== 'all') q.whereIn('r.requestedBy', usersWhere({ reportsToId: edits }));
-        });
-  const correctionsQuery = corrections
-    ? handled('attendanceCorrections', 'c').modify((q) => {
-        if (!withAdmins) q.whereNotIn('c.userId', usersWhere({ role: 'admin' }));
-      })
-    : zero;
-  const row = await db
-    .select({
-      editsHandled: editsQuery,
-      projectsHandled: projects ? handled('projectRequests', 'p') : zero,
-      correctionsHandled: correctionsQuery,
-    })
-    .first();
-  return {
-    editsHandled: Number(row?.editsHandled ?? 0),
-    projectsHandled: Number(row?.projectsHandled ?? 0),
-    correctionsHandled: Number(row?.correctionsHandled ?? 0),
-  };
 }
 
 /** Check-outs the midnight job marked missing and nobody fixed yet, per day, newest first. */

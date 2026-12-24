@@ -8,7 +8,8 @@
 // on internal-tool (projectPlans.js), and for 1.14 (CONTRACT 29) tasks for every My tasks tab and
 // period, with work statuses set by hand once migration 021 is in (myTasks.js), and for 1.15
 // (CONTRACT 30) Simran's overdue and due today tasks (dueTasks.js) and leave requests, written
-// once migration 022 is in (leaveRequests.js).
+// once migration 022 is in (leaveRequests.js), and for 1.16 (CONTRACT 33) who has seen the waiting
+// requests, written once migration 024 is in (requestViews.js).
 //
 //   npm run seed:demo                 evening state (the dashboards, 6:52 PM on the canvas)
 //   npm run seed:demo -- --midday     Vishal still checked in with a draft report (01 and 02)
@@ -48,6 +49,7 @@ import { buildProjectPlanRows } from './projectPlanRows.js';
 import { addMyTasks, insertHandStatuses } from './myTasks.js';
 import { addDueTasks } from './dueTasks.js';
 import { buildLeaveRequests, insertLeaveRequests } from './leaveRequests.js';
+import { buildRequestViews, insertRequestViews } from './requestViews.js';
 import { COMPLETED_PROJECTS, PROJECTS } from './projects.js';
 import {
   buildPriorityNotifications,
@@ -193,7 +195,8 @@ async function insertDemo(trx, { settings, anchor, days, midday, slackChannel })
   const { editRequests, projectRequests } = buildRequests(extrasCtx);
   await insertMany(trx, 'projectRequests', projectRequests);
   await insertMany(trx, 'reportEditRequests', editRequests);
-  await insertMany(trx, 'attendanceCorrections', buildCorrections(extrasCtx));
+  const corrections = buildCorrections(extrasCtx);
+  await insertMany(trx, 'attendanceCorrections', corrections);
   await insertMany(trx, 'officeNetworks', buildOfficeNetworks(extrasCtx));
   await insertMany(trx, 'notifications', buildNotifications(extrasCtx));
   await insertMany(
@@ -206,6 +209,12 @@ async function insertDemo(trx, { settings, anchor, days, midday, slackChannel })
   // 1.15: three waiting leave requests (one by hours) and a declined one (none before 022).
   const asks = buildLeaveRequests({ ...hrCtx, today: workDate(tz), hrRows });
   const leaveRequests = await insertLeaveRequests(trx, asks);
+  // 1.16: who has seen the waiting leave requests, corrections and the newer edit (none before 024).
+  const views = buildRequestViews(
+    { users, when },
+    { leaveRequests: asks, editRequests, corrections },
+  );
+  const requestViews = await insertRequestViews(trx, views);
   // After the 1.10 entries: their ids are 1..n.
   const firstId = timerDays.entries.length + 1;
   const taskTimers = buildTaskTimers({ users, projects, index, tasks: projectTasks, firstId });
@@ -223,6 +232,7 @@ async function insertDemo(trx, { settings, anchor, days, midday, slackChannel })
     holidays: hrRows.holidays.length,
     leaveEntries: hrRows.leave.length,
     leaveRequests,
+    requestViews,
     timeEntries: timerDays.entries.length,
     breaks: timerDays.breaks.length,
     taskTimers: taskTimers.length,

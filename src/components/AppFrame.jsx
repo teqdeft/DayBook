@@ -10,6 +10,7 @@ import { logger } from '@/lib/logger';
 import { can } from '@/lib/permissions';
 import { aiAsk } from '@/modules/aiAsk';
 import { aiSummaries } from '@/modules/aiSummaries';
+import { attendance } from '@/modules/attendance';
 import { dashboard } from '@/modules/dashboard';
 import { notifications } from '@/modules/notifications';
 import { preferences, preferencesFor } from '@/modules/preferences';
@@ -59,13 +60,15 @@ export default async function AppFrame({ user, children }) {
   // Timers (CONTRACT 15): only for people who can use them; a failure just hides the chip. The
   // state is read even while timers are off: a timer left running then still shows, with Stop.
   // AI items (CONTRACT 20): Ask Daybook while it is available to them, Summaries once they have
-  // one; a failure just hides the item. Preferences (CONTRACT 21): read once per request (the
-  // page shares the read); a failure gives the defaults (the computer's theme, a ringing bell).
+  // one; a failure just hides the item. My leave (CONTRACT 33, Q1): for people who can ask for
+  // leave and have someone to approve it; a failure hides it too. Preferences (CONTRACT 21): read
+  // once per request (the page shares the read); a failure gives the defaults (the computer's
+  // theme, a ringing bell).
   // The live bell (CONTRACT 26) starts from the newest notification id at this render; without it
   // the tab's first live check sets the starting point and alerts nothing. It is keyed by the
   // person: when someone else signs in on this browser, a refresh of an open page (Today's auto
   // refresh) mounts a fresh one for them, quiet, instead of reusing the last person's cursor.
-  const [all, badges, timerState, ask, summaries, prefs, latestId] = await Promise.all([
+  const [all, badges, timerState, ask, summaries, leave, prefs, latestId] = await Promise.all([
     safely(settings.getAll(), {}, 'shell: could not load settings', user.id),
     safely(dashboard.getNavBadges(user), {}, 'shell: could not load nav badges', user.id),
     timers.canUse(user)
@@ -73,6 +76,7 @@ export default async function AppFrame({ user, children }) {
       : null,
     safely(aiAsk.isAvailableFor(user), false, 'shell: could not check Ask Daybook', user.id),
     safely(aiSummaries.countMine(user), 0, 'shell: could not count AI summaries', user.id),
+    safely(attendance.hasLeavePage(user), false, 'shell: could not check My leave', user.id),
     safely(
       preferencesFor(user),
       preferences.PREFERENCE_DEFAULTS,
@@ -88,7 +92,7 @@ export default async function AppFrame({ user, children }) {
   ]);
   const timersOff = timerState?.mode === 'off' || all?.timersMode === 'off';
   const showTimer = Boolean(timerState?.canUse) && (!timersOff || Boolean(timerState.running));
-  const items = navigationFor(user, badges ?? {}, { ask, summaries: summaries > 0 });
+  const items = navigationFor(user, badges ?? {}, { ask, summaries: summaries > 0, leave });
   // Screen time (CONTRACT 11): only tracked people with activity.self, while it's turned on.
   const tracksScreenTime =
     all?.activityTrackingEnabled === true && can(user, 'activity.self') && user.tracksAttendance;

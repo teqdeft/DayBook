@@ -1,7 +1,7 @@
-// The Attendance page's "Work from home requests" card (CONTRACT 17): HR and Admins get the
-// pending requests (soonest day first) and the ones handled in the last 7 days; HR never sees an
-// Admin's request; the viewer's own has no buttons; PMs get no card, and with nothing to show the
-// card is left out.
+// The Attendance page's Requests line (CONTRACT 33, Q39, Q41): the work-from-home card moved to
+// Requests, and HR and Admins get one number instead, the Requests badge's (getNavBadges): the
+// pending requests from today on, never their own, an Admin's only for Admins; a decided request
+// or one whose days are over isn't counted; a PM gets no line, and the page carries no card data.
 import { beforeAll, describe, expect, it } from 'vitest';
 import { db } from '@/lib/db';
 import { setNowForTests } from '@/lib/time';
@@ -22,22 +22,7 @@ let karan;
 const ask = (user, fromDate, toDate, reason = 'Plumber visit in the morning') =>
   attendance.requestWfh({ user, fromDate, toDate, reason });
 
-/** A request someone decided on at `handledAt` (UTC). */
-function addHandled(user, { status, handledAt, by, fromDate }) {
-  return db('wfhRequests').insert({
-    userId: user.id,
-    fromDate,
-    toDate: fromDate,
-    reason: 'Earlier request',
-    status,
-    handledBy: by.id,
-    handledAt: new Date(handledAt),
-    declineReason: status === 'declined' ? 'Busy week' : null,
-  });
-}
-
-const wfhFor = async (user) => (await loadAttendance({ user })).wfh;
-const names = (items) => items.map((item) => item.user.name);
+const lineFor = async (user) => (await loadAttendance({ user })).requestsWaiting;
 
 beforeAll(async () => {
   await resetDatabase();
@@ -51,137 +36,44 @@ beforeAll(async () => {
   karan = await createUser({ name: 'Karan Mehta' });
 });
 
-describe('Attendance: work from home requests card', () => {
-  it('is left out while there are no requests', async () => {
-    expect(await wfhFor(hr)).toBeNull();
-    expect(await wfhFor(ceo)).toBeNull();
+describe('Attendance: the Requests line', () => {
+  it('says 0 while nothing waits, and the page has no request cards', async () => {
+    const data = await loadAttendance({ user: hr });
+    expect(data.requestsWaiting).toBe(0);
+    for (const key of ['wfh', 'leaveRequests', 'corrections']) expect(data).not.toHaveProperty(key);
+    expect(await lineFor(ceo)).toBe(0);
   });
 
-  it("shows HR the pending requests, soonest first, without an Admin's", async () => {
+  it("counts the pending requests for HR without an Admin's or their own", async () => {
     await ask(vishal, '2026-10-14', '2026-10-16');
     await ask(karan, '2026-10-13', null, 'Waiting for a delivery');
     await ask(hr2, '2026-10-20');
     await ask(ceo2, '2026-10-15');
-
-    const card = await wfhFor(hr);
-    expect(card.waiting).toBe(3);
-    expect(names(card.pending)).toEqual(['Karan Mehta', 'Vishal Saini', 'Sunita Rao']);
-    expect(card.pending[0]).toMatchObject({
-      days: 'Tue, 13 Oct',
-      reason: 'Waiting for a delivery',
-      sent: 'Sent today at 10:12',
-      today: true,
-      own: false,
-    });
-    expect(card.pending[1]).toMatchObject({ days: 'Wed, 14 – Fri, 16 Oct', today: false });
-    expect(card.handled).toEqual([]);
-    expect(card.more).toBe(0);
+    expect(await lineFor(hr)).toBe(3);
+    expect(await lineFor(hr2)).toBe(2);
   });
 
-  it("marks the viewer's own request and leaves it out of their count", async () => {
-    const card = await wfhFor(hr2);
-    expect(card.waiting).toBe(2);
-    const own = card.pending.find((item) => item.user.id === hr2.id);
-    expect(own).toMatchObject({
-      own: true,
-      ownNote: 'Your own request. Another HR person or an Admin decides.',
-    });
-    expect(card.pending.filter((item) => item.own)).toHaveLength(1);
+  it('counts every request for Admins but their own', async () => {
+    expect(await lineFor(ceo)).toBe(4);
+    expect(await lineFor(ceo2)).toBe(3);
   });
 
-  it("shows Admins every request, an Admin's own marked as theirs", async () => {
-    const card = await wfhFor(ceo);
-    expect(card.waiting).toBe(4);
-    expect(names(card.pending)).toEqual(['Karan Mehta', 'Vishal Saini', 'Anil Shah', 'Sunita Rao']);
-    const other = await wfhFor(ceo2);
-    expect(other.waiting).toBe(3);
-    expect(other.pending.find((item) => item.own)).toMatchObject({
-      user: { id: ceo2.id },
-      ownNote: 'Your own request. Another Admin decides.',
-    });
-  });
-
-  it('lists decisions from the last 7 days, newest first, with their status', async () => {
-    await addHandled(vishal, {
-      status: 'approved',
-      handledAt: '2026-10-10T06:00:00Z',
-      by: hr,
-      fromDate: '2026-10-12',
-    });
-    await addHandled(karan, {
-      status: 'cancelled',
-      handledAt: '2026-10-12T06:00:00Z',
-      by: karan,
-      fromDate: '2026-10-19',
-    });
-    await addHandled(vishal, {
-      status: 'declined',
-      handledAt: '2026-10-03T06:00:00Z', // 10 days ago: no longer on the card
-      by: hr,
-      fromDate: '2026-10-05',
-    });
-    await addHandled(ceo2, {
-      status: 'approved',
-      handledAt: '2026-10-12T07:00:00Z',
-      by: ceo,
-      fromDate: '2026-10-12',
-    });
-
-    const card = await wfhFor(hr);
-    expect(card.pending).toHaveLength(3);
-    expect(card.handled.map((item) => [item.user.name, item.status, item.line])).toEqual([
-      ['Karan Mehta', 'cancelled', 'They cancelled it yesterday'],
-      ['Vishal Saini', 'approved', 'Approved by you on Sat, 10 Oct'],
-    ]);
-    const admins = await wfhFor(ceo);
-    expect(admins.handled.map((item) => [item.user.name, item.line])).toEqual([
-      ['Anil Shah', 'Approved by you yesterday'],
-      ['Karan Mehta', 'They cancelled it yesterday'],
-      ['Vishal Saini', 'Approved by Neha Gupta on Sat, 10 Oct'],
-    ]);
-  });
-
-  it('shows only handled ones once nothing is waiting, and the count follows decisions', async () => {
-    const pending = await db('wfhRequests')
-      .where({ status: 'pending' })
-      .whereNot({ userId: ceo2.id });
-    for (const row of pending) await attendance.approveWfh({ actor: ceo, id: row.id });
-    const card = await wfhFor(hr);
-    expect(card.waiting).toBe(0);
-    expect(card.pending).toEqual([]);
-    expect(card.handled.length).toBeGreaterThan(2);
-    expect(card.handled[0]).toMatchObject({
-      status: 'approved',
-      line: 'Approved by Ravi Kapoor today',
-    });
-  });
-
-  it('shows a pending request whose days are over as expired, for 7 days after them', async () => {
-    const asked = (fromDate, toDate) => ({
+  it('leaves out decided requests and those whose days are over', async () => {
+    await db('wfhRequests').insert({
       userId: karan.id,
-      fromDate,
-      toDate,
+      fromDate: '2026-10-08',
+      toDate: '2026-10-09',
       reason: 'Nobody looked',
       status: 'pending',
       createdAt: new Date('2026-10-01T04:00:00Z'),
     });
-    await db('wfhRequests').insert([
-      asked('2026-10-08', '2026-10-09'),
-      asked('2026-10-01', '2026-10-02'), // over for more than 7 days: off the card
-    ]);
-    const card = await wfhFor(hr);
-    expect(card.waiting).toBe(0);
-    expect(card.pending).toEqual([]);
-    expect(card.handled[0]).toMatchObject({
-      user: { name: 'Karan Mehta' },
-      days: 'Thu, 8 – Fri, 9 Oct',
-      status: 'expired',
-      line: 'Not decided in time',
-    });
-    expect(card.handled.filter((item) => item.status === 'expired')).toHaveLength(1);
+    expect(await lineFor(hr)).toBe(3);
+    const vishals = await db('wfhRequests').where({ userId: vishal.id, status: 'pending' });
+    await attendance.approveWfh({ actor: ceo, id: vishals[0].id });
+    expect(await lineFor(hr)).toBe(2);
   });
 
-  it('is not loaded for PMs, who see Attendance read-only', async () => {
-    expect(await wfhFor(pm)).toBeNull();
+  it('gives PMs no line: they see Attendance read-only', async () => {
+    expect(await lineFor(pm)).toBeNull();
   });
 });

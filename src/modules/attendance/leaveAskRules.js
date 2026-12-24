@@ -133,8 +133,16 @@ export function askNotice({ user, days, today }) {
   return { title: `${user.name} asked for leave on ${leaveDaysText(days, today)}`, body: null };
 }
 
-/** How HR's entry differs from the request (H29): 'same', 'hours' or 'days'. */
-function differenceOf(request, entry) {
+/**
+ * How HR's entry differs from the request (H29): 'same', 'hours' or 'days'. My leave's Asked line
+ * says the same (CONTRACT 33, Q7).
+ * @param {{ fromDate: string, toDate: string, part: string, fromTime?: string | null,
+ *   toTime?: string | null }} request
+ * @param {{ fromDate: string, toDate: string, part: string, fromTime?: string | null,
+ *   toTime?: string | null }} entry
+ * @returns {'same' | 'hours' | 'days'}
+ */
+export function differenceOf(request, entry) {
   if (request.fromDate !== entry.fromDate || request.toDate !== entry.toDate) return 'days';
   const time = (value) => (value ? String(value).slice(0, 5) : null);
   if (request.part === entry.part) {
@@ -179,13 +187,12 @@ export function declinedNotice({ request, today }) {
 }
 
 /**
- * Where the approved notice opens (leave.js's rule): Today while the leave isn't over, else My
- * log on the month it starts.
- * @param {{ fromDate: string, toDate: string }} entry
- * @param {string} today company date
+ * Where the approved and declined notices open (CONTRACT 33, Q43): My leave at that request.
+ * @param {number} id the request's id
+ * @returns {string} '/leave?request=<id>'
  */
-export function approvedLink(entry, today) {
-  return entry.toDate >= today ? '/today' : `/log?month=${entry.fromDate.slice(0, 7)}`;
+export function leaveRequestLink(id) {
+  return `/leave?request=${id}`;
 }
 
 /**

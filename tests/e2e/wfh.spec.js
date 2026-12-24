@@ -1,13 +1,15 @@
 // CONTRACT 17: working from home needs HR's approval. An employee asks HR from Today ("Working
 // from home another day? Ask HR"), a mistake in the days shows under the right field, HR approves
-// the request on Attendance and the employee's Today then shows the approved day.
+// the request on Requests (CONTRACT 33, 1.16: the cards moved from Attendance) and the employee's
+// Today then shows the approved day.
 //
 // The check-in card's WFH option (approved / "Needs HR's approval" with Ask HR / "Waiting for HR")
 // can't be reached here: the demo saves this computer's addresses (127.0.0.1 and ::1) as office
 // networks, where the only option is Office, and the people the demo leaves without a check-in
 // today (Karan, Deepak) are checked in by the specs that run first. The options are covered by
 // tests/unit/wfhOptions.test.js and the server's rule by tests/services/attendance.wfhCheckIn.
-// Sahil Khan is the person: no other spec uses him.
+// Sahil Khan is the person: requests-and-leave.spec.js also asks for him, for another day, and
+// cancels it before it ends.
 import { PEOPLE, dayShort, expect, open, test, toasts } from './support/fixtures.js';
 
 const SAHIL = { email: 'sahil@company.com', name: 'Sahil Khan' };
@@ -61,22 +63,21 @@ test('an employee asks HR to work from home and HR approves it', async ({ signIn
 
   const neha = await signInAs(PEOPLE.neha);
 
-  await test.step('HR approves it on Attendance', async () => {
-    await open(neha, '/attendance');
-    const card = neha.getByRole('region', { name: 'Work from home requests' });
-    const request = card
-      .getByRole('listitem')
+  await test.step('HR approves it on Requests', async () => {
+    await open(neha, '/requests?type=wfh');
+    const request = neha
+      .locator('article[data-request-key^="wfh-"]')
       .filter({ hasText: SAHIL.name })
       .filter({ hasText: REASON });
-    await expect(request).toContainText(dayShort(day));
+    await expect(request).toContainText(`Asked to work from home on ${dayShort(day)}`);
     await request.getByRole('button', { name: 'Approve' }).click();
 
     await expect(toasts(neha)).toContainText('Working from home approved');
     await expect(request).toHaveCount(0);
-    const handled = card
+    // Recently handled, beside the cards.
+    const handled = neha
       .getByRole('listitem')
-      .filter({ hasText: SAHIL.name })
-      .filter({ hasText: dayShort(day) });
+      .filter({ hasText: `${SAHIL.name}, work from home for ${dayShort(day)}` });
     await expect(handled).toContainText('Approved');
   });
 

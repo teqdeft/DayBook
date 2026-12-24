@@ -15,3 +15,6 @@ export {
   previewMyLeave,
   waitingAskUserIds,
 } from './leaveAskReads';
+// The Requests page and Overview's bar (CONTRACT 33): waiting or handled leave requests in the
+// viewer's scope, and how many were handled since a time.
+export { countHandledLeave, listLeaveForRequests } from './leaveAskPage';

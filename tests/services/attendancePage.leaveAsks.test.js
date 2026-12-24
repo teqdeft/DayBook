@@ -1,8 +1,8 @@
-// The Attendance page's leave requests (CONTRACT 30, item 1): HR and Admins get the Leave requests
-// card (waiting soonest first, the handled ones, the Badge number) and the Everyone table's
-// "Asked for leave" line, from the card's list; HR never sees an Admin's request; an Admin sees
-// their own without buttons and without it in the count; a PM gets neither, and before
-// migration 022 nobody gets the card while the page still loads.
+// The Attendance page's leave requests (CONTRACT 30, item 1; CONTRACT 33 Q39, Q40): the Leave
+// requests card moved to Requests, so HR and Admins get the Requests line's number (the waiting
+// requests they may decide: never an Admin's for HR, never their own) and still the Everyone
+// table's "Asked for leave" line from the 1.15 list; a PM gets neither, and before migration 022
+// the count is 0 while the page still loads.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { db } from '@/lib/db';
 import { setNowForTests } from '@/lib/time';
@@ -35,7 +35,6 @@ function addRequest(user, fields = {}) {
 }
 
 const whereLineOf = (data, user) => data.rows.find((row) => row.id === user.id)?.whereLine;
-const names = (items) => items.map((item) => item.user.name);
 
 beforeAll(async () => {
   await resetDatabase();
@@ -65,58 +64,33 @@ afterAll(() => {
 });
 
 describe('Attendance: leave requests', () => {
-  it('gives a PM no card and no "Asked for leave" line', async () => {
+  it('gives a PM no line and no "Asked for leave" line', async () => {
     const data = await loadAttendance({ user: pm });
-    expect(data.leaveRequests).toBeNull();
+    expect(data.requestsWaiting).toBeNull();
     expect(data.rows.some((row) => row.whereLine === 'Asked for leave')).toBe(false);
     expect(whereLineOf(data, pooja)).toBeNull();
   });
 
-  it("gives HR the card without an Admin's request, and the line under Not checked in", async () => {
+  it("counts HR's waiting requests without an Admin's, and keeps the line under Not checked in", async () => {
     const data = await loadAttendance({ user: neha });
-    const card = data.leaveRequests;
-    expect(card.waiting).toBe(2);
-    expect(names(card.pending)).toEqual(['Pooja Nair', 'Rahul Verma']);
-    expect(card.pending[0]).toMatchObject({
-      days: 'Thu, 10 Dec',
-      kind: 'Casual leave',
-      reason: "My sister's wedding in Pune.",
-      sent: 'Sent yesterday at 4:05 PM',
-      tag: { label: 'Today', tone: 'blue' },
-      own: false,
-    });
-    expect(card.pending[1]).toMatchObject({ days: 'Fri, 11 Dec', kind: 'Sick leave', tag: null });
-    expect(card.handled.map((row) => [row.user.name, row.status, row.line])).toEqual([
-      ['Harsh Jain', 'declined', 'Declined by you yesterday: We need you on call that day.'],
-    ]);
-    expect(card.more).toBe(0);
-    expect(card).not.toHaveProperty('askedOn'); // a function never leaves the server data
+    expect(data.requestsWaiting).toBe(2);
+    expect(data).not.toHaveProperty('leaveRequests');
     expect(whereLineOf(data, pooja)).toBe('Asked for leave');
     expect(whereLineOf(data, rahul)).toBeNull(); // asked for tomorrow, not today
     expect(data.rows.some((row) => row.id === meera.id)).toBe(false);
   });
 
-  it('shows an Admin their own request with its note, outside the count', async () => {
-    const card = (await loadAttendance({ user: meera })).leaveRequests;
-    expect(card.waiting).toBe(2);
-    const own = card.pending.find((tile) => tile.user.id === meera.id);
-    expect(own).toMatchObject({
-      days: 'Thu, 10 Dec, second half',
-      own: true,
-      ownNote: 'Your own request. Another Admin decides.',
-    });
-    const forCeo = (await loadAttendance({ user: ceo })).leaveRequests;
-    expect(forCeo.waiting).toBe(3);
-    expect(forCeo.pending.find((tile) => tile.user.id === meera.id).own).toBe(false);
+  it("counts an Admin's requests without their own", async () => {
+    expect((await loadAttendance({ user: meera })).requestsWaiting).toBe(2);
+    expect((await loadAttendance({ user: ceo })).requestsWaiting).toBe(3);
   });
 
-  it('leaves the card out before migration 022, and the page still loads', async () => {
+  it('counts no leave before migration 022, and the page still loads', async () => {
     await rollBackTo(db, '022_leave_requests.js');
     try {
       const data = await loadAttendance({ user: neha });
-      expect(data.leaveRequests).toBeNull();
+      expect(data.requestsWaiting).toBe(0);
       expect(whereLineOf(data, pooja)).toBeNull();
-      expect(data.wfh).toBeNull();
     } finally {
       await db.migrate.latest();
     }

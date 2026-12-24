@@ -25,18 +25,18 @@ function canHandle(user) {
 }
 
 /**
- * Who hears about a new request (guide 2 and 11): the requester's reports_to when that is an active
- * PM, otherwise every active Admin. They get the bell and a Slack DM. Any other PM or Admin can
- * still handle it from Requests (its badge counts every pending request). The requester is never
- * notified of their own request.
+ * Who hears about a new request (guide 2 and 11; CONTRACT 33 Q51): the requester's reports_to
+ * when that is an active PM, first, plus every active Admin (the CEO too), each person once and
+ * never the requester. They get the bell and a Slack DM. Any other PM can still handle it from
+ * Requests (its badge counts every pending request but their own).
  */
 async function approversFor(requester, trx) {
-  if (requester.reportsToId && requester.reportsToId !== requester.id) {
-    const [lead] = await repo.findUsersByIds([requester.reportsToId], trx);
-    if (lead?.status === 'active' && lead.role === 'pm') return [lead];
-  }
-  return (await repo.listActiveUsers({ roles: ['admin'] }, trx)).filter(
-    (admin) => admin.id !== requester.id,
+  const own = requester.reportsToId && requester.reportsToId !== requester.id;
+  const leads = own ? await repo.findUsersByIds([requester.reportsToId], trx) : [];
+  const pm = leads.filter((lead) => lead?.status === 'active' && lead.role === 'pm');
+  const told = new Set([Number(requester.id)]);
+  return [...pm, ...(await repo.listActiveUsers({ roles: ['admin'] }, trx))].filter(
+    (person) => !told.has(Number(person.id)) && told.add(Number(person.id)),
   );
 }
 
@@ -64,8 +64,7 @@ async function describeSimilar(similar) {
  * Asks for a missing project. The name is first compared with every project and pending request,
  * ignoring case, spaces and dashes: when one matches and `sendAnyway` is not set, nothing is saved
  * and the match comes back as `similarProject` so the dialog can suggest it. The request notifies
- * the requester's PM, or the Admins when they have none (bell + Slack DM when
- * slack_requests_notify is on).
+ * the requester's PM and every Admin (bell + Slack DM when slack_requests_notify is on).
  * @param {{ user: object, input: { name: string, note: string, sendAnyway?: boolean },
  *   ip?: string | null }} args
  * @returns {Promise<{ request: object | null, similarProject: object | null }>} request is null

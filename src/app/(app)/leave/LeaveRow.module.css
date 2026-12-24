@@ -1,0 +1,171 @@
+/* One My leave row (CONTRACT 33, Look "My leave"): the main column (title, kind, reason, steps)
+   and the right column (status pill, Cancel). The steps are a short timeline: an 8 px dot per
+   step joined by a 1 px line; the decision's dot takes the pill's colour. */
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 20px;
+  padding: 18px 24px 19px;
+  transition: background-color var(--dur-fill) var(--ease-flash);
+}
+
+.row + .row {
+  border-top: 1px solid var(--track);
+}
+
+/* Q17: the deep-linked row, for 2 s (no fade under reduced motion: --dur-fill is 0). */
+.target {
+  background: var(--primary-soft);
+}
+
+.main {
+  min-width: 0;
+}
+
+.title {
+  font-family: var(--font-body-stack);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 22px;
+  color: var(--ink);
+}
+
+.title:focus {
+  outline: none;
+}
+
+.title:focus-visible {
+  border-radius: var(--radius-cell);
+  box-shadow: var(--focus-ring);
+}
+
+.kind {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--muted);
+}
+
+.reason {
+  max-width: 720px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-control);
+  background: var(--surface-muted);
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+
+.steps {
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.step {
+  position: relative;
+  padding-left: 18px;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--muted);
+}
+
+.step + .step {
+  margin-top: 6px;
+}
+
+.step::before {
+  content: '';
+  position: absolute;
+  top: 5px;
+  left: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--line-strong);
+}
+
+.step:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  top: 14px;
+  bottom: -10px;
+  left: 3.5px;
+  width: 1px;
+  background: var(--line);
+}
+
+.decision {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.green::before {
+  background: var(--green);
+}
+
+.marigold::before {
+  background: var(--marigold);
+}
+
+.neutral::before {
+  background: var(--ink-2);
+}
+
+.line {
+  display: block;
+  margin-top: 2px;
+  font-weight: 400;
+  color: var(--ink-2);
+}
+
+.reply {
+  display: block;
+  max-width: 720px;
+  margin-top: 4px;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 20px;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+
+.side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+@media (max-width: 640px) {
+  .row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    padding: 16px 16px 17px;
+  }
+
+  .side {
+    order: -1;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .reason {
+    padding: 9px 11px;
+  }
+}
+
+/* Cancel is 37 px high; on a phone and on touch its tap area reaches 44 px without moving it. */
+.cancel {
+  position: relative;
+}
+
+@media (max-width: 640px), (pointer: coarse) {
+  .cancel::after {
+    content: '';
+    position: absolute;
+    inset: -4px 0;
+  }
+}

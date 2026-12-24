@@ -146,6 +146,7 @@ describe('the Ask Daybook nav item', () => {
       'today',
       'log',
       'attendance',
+      'requests',
       'ask',
       'people',
       'mySettings',

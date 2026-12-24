@@ -1,17 +1,14 @@
 // Attendance page blocks (artboard 09): the "Everyone today" table (its cells are in DayCells.jsx,
-// CONTRACT 25) and the correction requests. Server Components; row actions are small client
-// components. The On leave and On break pills show only above 0 (dayRows.pillsFor), and for HR on
-// today the Not checked in and On break filters get D's "Remind all".
+// CONTRACT 25). Server Components; row actions are small client components. The On leave and On
+// break pills show only above 0 (dayRows.pillsFor), and for HR on today the Not checked in and On
+// break filters get D's "Remind all". The correction requests moved to Requests (CONTRACT 33 Q39).
 import Link from 'next/link';
 import { CalendarDays } from 'lucide-react';
-import Avatar from '@/components/Avatar';
-import Badge from '@/components/Badge';
 import Card, { CardHeader } from '@/components/Card';
 import DataTable from '@/components/DataTable';
 import EmptyState from '@/components/EmptyState';
 import FilterPills from '@/components/FilterPills';
 import BreakListHost from './BreakListHost';
-import CorrectionActions from './CorrectionActions';
 import {
   ActionCell,
   CheckInCell,
@@ -105,47 +102,6 @@ export function EveryoneCard({ data, title }) {
           }
         />
       </BreakListHost>
-    </Card>
-  );
-}
-
-export function CorrectionsCard({ corrections }) {
-  const { items, total } = corrections;
-  return (
-    <Card className={styles.corrections}>
-      <CardHeader
-        title="Correction requests"
-        actions={total > 0 ? <Badge label={`${total} waiting`}>{total}</Badge> : null}
-      />
-      {items.length === 0 ? (
-        <p className={styles.sideEmpty}>No requests waiting. People ask from their Today page.</p>
-      ) : (
-        <ul className={styles.correctionList}>
-          {items.map((item) => (
-            <li key={item.id} className={styles.correction}>
-              <span className={styles.correctionPerson}>
-                <Avatar user={item.user} size={30} />
-                <span className={styles.correctionName}>{item.user.name}</span>
-              </span>
-              <p className={styles.correctionTitle} title={item.reason}>
-                {item.reason}
-              </p>
-              <p className={styles.correctionText}>{item.summary}</p>
-              {item.own ? (
-                <p className={styles.correctionOwn}>
-                  Your own request. Another HR person or an Admin decides.
-                </p>
-              ) : (
-                <CorrectionActions id={item.id} name={item.user.name} title={item.reason} />
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
-      {total > items.length ? (
-        <p className={styles.sideMore}>{total - items.length} more after these.</p>
-      ) : null}
-      <p className={styles.sideFoot}>Your reason is saved with every correction.</p>
     </Card>
   );
 }
