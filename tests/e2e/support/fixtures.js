@@ -2,7 +2,9 @@
 // context, through the development sign-in route), open a page and wait until React has hydrated
 // it, collect console and page errors, format dates the way the app shows them, and (CONTRACT 29)
 // set a task's work status through the API as a given person. CONTRACT 30 adds asking for leave
-// and deciding a leave request through the API as a given person (askLeave, decideLeave).
+// and deciding a leave request through the API as a given person (askLeave, decideLeave);
+// CONTRACT 33 (1.16) adds asking for work from home and cancelling or deciding it (askWfh,
+// decideWfh), and any API request as a person outside a test (sendAs).
 import { test as base, expect } from '@playwright/test';
 
 export { expect };
@@ -17,6 +19,12 @@ export const PEOPLE = {
   pm2: { email: 'pm2@company.com', name: '[PM 2 name]' }, // another project manager
   neha: { email: 'neha@company.com', name: 'Neha Gupta' }, // HR
   ceo: { email: 'ceo@company.com', name: '[CEO name]' }, // Admin
+  // CONTRACT 33 (1.16): the people of tests/e2e/requests-and-leave.spec.js.
+  harsh: { email: 'harsh@company.com', name: 'Harsh Vardhan' }, // employee, reports to PM 2
+  pooja: { email: 'pooja@company.com', name: 'Pooja Iyer' }, // employee, waiting leave request
+  sahil: { email: 'sahil@company.com', name: 'Sahil Khan' }, // employee, asks for work from home
+  anjali: { email: 'anjali@company.com', name: 'Anjali Bose' }, // HR, Neha's manager
+  meera: { email: 'meera@company.com', name: 'Meera Pillai' }, // Admin who tracks her day
 };
 
 /**
@@ -79,16 +87,27 @@ export function toasts(page) {
 }
 
 /**
- * The cell of a table row under the column whose header starts with `header`.
+ * The cell of a table row under the column whose header starts with `header`. Waits for that
+ * header (the expect timeout): `open` returns once the shell has hydrated, and a streamed page can
+ * still show its loading skeleton then.
  * @param {import('@playwright/test').Locator} table
  * @param {import('@playwright/test').Locator} row
  * @param {string} header
  */
 export async function cellUnder(table, row, header) {
-  const headers = await table.getByRole('columnheader').allTextContents();
-  const index = headers.findIndex((text) => text.trim().startsWith(header));
-  if (index < 0) throw new Error(`No "${header}" column in: ${headers.join(', ')}`);
-  return row.getByRole('cell').nth(index);
+  let headers = [];
+  const index = () => headers.findIndex((text) => text.trim().startsWith(header));
+  try {
+    await expect
+      .poll(async () => {
+        headers = await table.getByRole('columnheader').allTextContents();
+        return index();
+      })
+      .toBeGreaterThanOrEqual(0);
+  } catch (error) {
+    throw new Error(`No "${header}" column in: ${headers.join(', ')}`, { cause: error });
+  }
+  return row.getByRole('cell').nth(index());
 }
 
 /**
@@ -175,28 +194,36 @@ export function dayRange(from, to = from, today = null) {
 }
 
 /**
- * Posts as a person in a browser context of its own (signed in, then closed), with the Origin
- * header every write needs. Answers the route's status and JSON.
+ * Sends one API request as a person: a browser context of its own, signed in, closed after.
+ * CONTRACT 33 (1.16) exports it for the clean-ups of an `afterAll`, where the test fixtures below
+ * can't be used. Answers the route's status and JSON (null for an empty body).
  * @param {import('@playwright/test').Browser} browser
  * @param {string} baseURL
  * @param {string} email
+ * @param {'POST' | 'PATCH' | 'DELETE'} method
  * @param {string} path
- * @param {object} data
- * @returns {Promise<{ status: number, body: object }>}
+ * @param {object} [data]
+ * @returns {Promise<{ status: number, body: object | null }>}
  */
-async function postAs(browser, baseURL, email, path, data) {
+export async function sendAs(browser, baseURL, email, method, path, data) {
   const context = await browser.newContext({ baseURL });
   try {
     await signIn(context, email, baseURL);
-    const response = await context.request.post(path, {
+    const response = await context.request.fetch(path, {
+      method,
       data,
       headers: { Origin: new URL(baseURL).origin },
     });
-    return { status: response.status(), body: await response.json() };
+    const text = await response.text();
+    return { status: response.status(), body: text ? JSON.parse(text) : null };
   } finally {
     await context.close();
   }
 }
+
+/** POSTs as a person (sendAs). */
+const postAs = (browser, baseURL, email, path, data) =>
+  sendAs(browser, baseURL, email, 'POST', path, data);
 
 export const test = base.extend({
   /**
@@ -248,6 +275,26 @@ export const test = base.extend({
   decideLeave: async ({ browser, baseURL }, provide) => {
     await provide((email, id, action, body = {}) =>
       postAs(browser, baseURL, email, `/api/leave-requests/${id}/${action}`, body),
+    );
+  },
+  /**
+   * `askWfh(email, body)` asks HR to work from home as that person (CONTRACT 17, `POST
+   * /api/wfh-requests`, body `{ fromDate, toDate?, reason }`). Answers the route's status and JSON
+   * (201 `{ data: WfhRequest }`, or `{ error }`).
+   * @returns {(email: string, body: object) => Promise<{ status: number, body: object }>}
+   */
+  askWfh: async ({ browser, baseURL }, provide) => {
+    await provide((email, body) => postAs(browser, baseURL, email, '/api/wfh-requests', body));
+  },
+  /**
+   * `decideWfh(email, id, action, body)` approves, declines or cancels a work from home request as
+   * that person (`POST /api/wfh-requests/:id/approve|decline|cancel`).
+   * @returns {(email: string, id: number, action: 'approve' | 'decline' | 'cancel',
+   *   body?: object) => Promise<{ status: number, body: object }>}
+   */
+  decideWfh: async ({ browser, baseURL }, provide) => {
+    await provide((email, id, action, body = {}) =>
+      postAs(browser, baseURL, email, `/api/wfh-requests/${id}/${action}`, body),
     );
   },
 });

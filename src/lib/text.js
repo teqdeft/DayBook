@@ -16,6 +16,19 @@ export function initials(name) {
   return (first[0] + words[1][0]).toUpperCase();
 }
 
+/**
+ * The first name: 'Neha Gupta' -> 'Neha'. A placeholder name like '[PM name]' stays whole, so it
+ * never reads '[PM' (the demo's PM and CEO; Today's firstName in wfhOptions.js does the same).
+ * Seen by, the Handled rows and My leave's steps use it (CONTRACT 33).
+ * @param {string | null | undefined} name
+ * @returns {string} '' for no name
+ */
+export function firstNameOf(name) {
+  const value = String(name ?? '').trim();
+  if (!value || value.startsWith('[')) return value;
+  return value.split(/\s+/)[0];
+}
+
 // Order chosen so the hash below gives each person the same tint on every screen.
 const PERSON_TONES = ['orange', 'pink', 'violet', 'red', 'green', 'blue', 'teal'];
 

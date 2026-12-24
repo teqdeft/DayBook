@@ -11,13 +11,10 @@ import {
   monthRange,
   weekRange,
 } from '@/lib/time';
-import { can } from '@/lib/permissions';
 import { plural } from '@/lib/text';
-import { attendance } from '@/modules/attendance';
-import { projects } from '@/modules/projects';
-import { reports } from '@/modules/reports';
 import * as repo from './repo';
 import { attendanceWeek } from './overviewWeek';
+import { handledCounts, waitingCounts } from './requestCounts';
 import { requestsKpi } from './requestsCard';
 import {
   checkedInKpi,
@@ -77,33 +74,39 @@ function hoursKpi({ weekMinutes, people, calendar, ctx }) {
 }
 
 /**
- * The requests waiting for this viewer, counted as /requests and /attendance list them (never
- * their own report edit request), each kind only when the viewer may handle it, plus those
- * created since `since` and already handled, in the same scope (the card's bar).
- * @returns {Promise<{ edits, projects, corrections, editsHandled, projectsHandled,
- *   correctionsHandled }>} numbers
+ * The requests waiting for this viewer (CONTRACT 33, Q42), the five kinds counted as Requests
+ * lists them (requestCounts.waitingCounts, the badge's count), each kind only when the viewer may
+ * decide it, plus those handled since `since` in the same scope (the card's bar; leave through
+ * attendance.countHandledLeave, guarded).
+ * @returns {Promise<{ leave, wfh, corrections, edits, projects, leaveHandled, wfhHandled,
+ *   correctionsHandled, editsHandled, projectsHandled }>} numbers
  */
 async function requestCounts(viewer, since) {
-  const corrections = can(viewer, 'attendance.correct');
-  const edits = can(viewer, 'report.approve_edit') && (viewer.role === 'admin' ? 'all' : viewer.id);
-  const [pendingEdits, pendingProjects, pendingCorrections, handled] = await Promise.all([
-    reports.countPendingEditRequestsFor(viewer),
-    projects.countPendingRequestsFor(viewer),
-    corrections ? attendance.countPendingCorrections({ viewer }) : 0,
-    repo.countHandledRequests(since, {
-      edits,
-      projects: can(viewer, 'project_request.handle'),
-      corrections,
-      selfId: viewer?.id,
-      withAdmins: viewer?.role === 'admin',
-    }),
+  const [waiting, handled] = await Promise.all([
+    waitingCounts(viewer),
+    handledCounts(viewer, since),
   ]);
-  return {
-    edits: pendingEdits,
-    projects: pendingProjects,
-    corrections: pendingCorrections,
-    ...handled,
-  };
+  const handledKeys = Object.entries(handled).map(([key, count]) => [`${key}Handled`, count]);
+  return { ...waiting, ...Object.fromEntries(handledKeys) };
+}
+
+/** "Needs attention" lines for waiting requests (CONTRACT 33 Words), each with its screen. */
+const REQUEST_LINES = [
+  ['edits', 'report edit', '/requests'],
+  ['projects', 'new project', '/requests'],
+  ['corrections', 'attendance correction', '/requests?type=corrections'],
+  ['leave', 'leave', '/requests?type=leave'],
+  ['wfh', 'work from home', '/requests?type=wfh'],
+];
+
+/** The waiting requests' lines, kinds without one left out. */
+function requestLines(counts) {
+  return REQUEST_LINES.filter(([key]) => counts[key] > 0).map(([key, words, href]) => ({
+    key,
+    status: 'pending',
+    text: `${counts[key]} ${words} ${plural(counts[key], 'request')}`,
+    href,
+  }));
 }
 
 function missingCheckoutText(rows, ctx) {
@@ -142,30 +145,7 @@ function needsAttention({ summary, counts, missing, ctx }) {
           },
     );
   }
-  if (counts.edits > 0) {
-    items.push({
-      key: 'edits',
-      status: 'pending',
-      text: `${counts.edits} report edit ${plural(counts.edits, 'request')}`,
-      href: '/requests',
-    });
-  }
-  if (counts.projects > 0) {
-    items.push({
-      key: 'projects',
-      status: 'pending',
-      text: `${counts.projects} new project ${plural(counts.projects, 'request')}`,
-      href: '/requests',
-    });
-  }
-  if (counts.corrections > 0) {
-    items.push({
-      key: 'corrections',
-      status: 'pending',
-      text: `${counts.corrections} attendance correction ${plural(counts.corrections, 'request')}`,
-      href: '/attendance',
-    });
-  }
+  items.push(...requestLines(counts));
   if (missing.length > 0) {
     items.push({
       key: 'checkouts',

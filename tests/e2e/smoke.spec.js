@@ -1,7 +1,9 @@
 // Every main screen opens for the roles that can use it, without console or page errors, and the
 // sidebar shows each role the right items (company rule: PMs have no Today or My log; PMs and
 // Admins have My tasks, CONTRACT 28, with Given by me since 1.14; PMs and Admins have Daily
-// reports after Team since 1.15, CONTRACT 30), with the screen's item marked as the current page.
+// reports after Team since 1.15, CONTRACT 30; CONTRACT 33, 1.16: My leave after My log for those
+// who ask for leave, Requests for HR and Admins too, with the one badge, and Attendance without
+// one), with the screen's item marked as the current page.
 // Screens are [path, page title, sidebar item]. A project page opens on each of its five tabs
 // (CONTRACT 27), and the hours range works both on the projects table and on a project's Hours
 // tab.
@@ -14,11 +16,12 @@ const ROLES = [
     role: 'Employee',
     person: PEOPLE.vishal,
     home: '/today',
-    nav: ['Today', 'My log', 'Projects', 'My settings'],
+    nav: ['Today', 'My log', 'My leave', 'Projects', 'My settings'],
     screens: [
       ['/today', GREETING('Vishal'), 'Today'],
       ['/report', 'Daily report', 'Today'],
       ['/log', 'My log', 'My log'],
+      ['/leave', 'My leave', 'My leave'],
       ['/projects', 'Projects', 'Projects'],
       ['/my-settings', 'My settings', 'My settings'],
     ],
@@ -54,12 +57,16 @@ const ROLES = [
     role: 'HR',
     person: PEOPLE.neha,
     home: '/today',
-    nav: ['Today', 'My log', 'Attendance', 'People', 'My settings'],
+    nav: ['Today', 'My log', 'My leave', 'Attendance', 'Requests', 'People', 'My settings'],
     screens: [
       ['/today', GREETING('Neha'), 'Today'],
       ['/report', 'Daily report', 'Today'],
       ['/log', 'My log', 'My log'],
+      ['/leave', 'My leave', 'My leave'],
       ['/attendance', 'Attendance', 'Attendance'],
+      ['/attendance/leave', 'Leave', 'Attendance'],
+      ['/requests', 'Requests', 'Requests'],
+      ['/requests?view=handled', 'Requests', 'Requests'],
       ['/people', 'People', 'People'],
       ['/my-settings', 'My settings', 'My settings'],
     ],
@@ -76,6 +83,7 @@ const ROLES = [
       'Screen time',
       'Projects',
       'Attendance',
+      'Requests',
       'People',
       'Roles',
       'Settings',
@@ -90,6 +98,7 @@ const ROLES = [
       ['/screen-time', 'Screen time', 'Screen time'],
       ['/projects', 'Projects', 'Projects'],
       ['/attendance', 'Attendance', 'Attendance'],
+      ['/requests', 'Requests', 'Requests'],
       ['/people', 'People', 'People'],
       ['/settings/roles', 'Roles and permissions', 'Roles'],
       ['/settings', 'Settings', 'Settings'],
@@ -100,6 +109,8 @@ const ROLES = [
 
 /** A sidebar label, optionally followed by its badge ("Requests 3 waiting", "My tasks 1 due now"). */
 const navItem = (label) => new RegExp(`^${label}(\\s*\\d+\\+?\\s*(waiting|due now))?$`);
+/** Items that carry a badge since 1.16 (CONTRACT 33, Q41): Attendance has none. */
+const BADGED = new Set(['Requests', 'My tasks']);
 
 for (const { role, person, home, nav, screens } of ROLES) {
   test(`${role}: the sidebar and every main screen`, async ({ signInAs }) => {
@@ -109,6 +120,12 @@ for (const { role, person, home, nav, screens } of ROLES) {
     await open(page, '/');
     await expect(page).toHaveURL(new URL(home, page.url()).href);
     await expect(sidebarLinks(page)).toHaveText(nav.map(navItem));
+    // Only Requests and My tasks carry a number: Attendance's badge moved to Requests (Q41).
+    for (const label of nav.filter((name) => !BADGED.has(name))) {
+      await expect(sidebarLinks(page).filter({ hasText: new RegExp(`^${label}`) })).toHaveText(
+        new RegExp(`^${label}$`),
+      );
+    }
 
     for (const [path, title, item] of screens) {
       await test.step(path, async () => {

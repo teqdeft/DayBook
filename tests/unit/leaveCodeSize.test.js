@@ -14,6 +14,7 @@ import { describe, expect, it } from 'vitest';
 
 const TODAY = 'src/app/(app)/today';
 const ATTENDANCE = 'src/app/(app)/attendance';
+const LEAVE = 'src/app/(app)/leave';
 const MODULE = 'src/modules/attendance';
 const ROUTES = 'src/app/api/leave-requests';
 
@@ -59,12 +60,22 @@ describe("the leave screens' code (CONTRACT 30, item 1)", () => {
     `${TODAY}/todayLeave.js`,
     `${ATTENDANCE}/LeaveDeclineDialog.jsx`,
     `${ATTENDANCE}/LeaveRequestActions.jsx`,
-    `${ATTENDANCE}/LeaveRequestsCard.jsx`,
     `${ATTENDANCE}/leaveRequestsCard.js`,
     `${ATTENDANCE}/LeaveDialog.jsx`,
     `${ATTENDANCE}/useLeaveDialog.js`,
     `${ATTENDANCE}/leaveForm.js`,
     `${ATTENDANCE}/useLeavePreview.js`,
+    // My leave (CONTRACT 33): the page and its parts.
+    `${LEAVE}/page.js`,
+    `${LEAVE}/loading.js`,
+    `${LEAVE}/LeaveSkeleton.jsx`,
+    `${LEAVE}/LeaveNumbers.jsx`,
+    `${LEAVE}/LeaveList.jsx`,
+    `${LEAVE}/LeaveRow.jsx`,
+    `${LEAVE}/AskLeaveButton.jsx`,
+    `${LEAVE}/useLeaveFocus.js`,
+    `${LEAVE}/leaveRowView.js`,
+    `${LEAVE}/leaveListView.js`,
   ];
 
   it('are all there to measure', () => {

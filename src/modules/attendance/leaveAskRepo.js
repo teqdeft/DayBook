@@ -33,7 +33,7 @@ const columnsOf = (withTimes, alias = '') => {
 };
 
 /** A row of requestRows as the modules above see it: the request's and the entry's hours. */
-function requestRowOf(row) {
+export function requestRowOf(row) {
   if (!row?.entryId) return withHoursPart(row);
   const { entryPart: part, entryFromDate: fromDate, entryToDate: toDate } = row;
   const entry = partOfRow({
@@ -48,13 +48,13 @@ function requestRowOf(row) {
 }
 
 /** Runs a read with the times (read023), each row as partOfRow reads it (`shape`). */
-async function readRows(run, shape = withHoursPart) {
+export async function readRows(run, shape = withHoursPart) {
   const found = await read023(run);
   return Array.isArray(found) ? found.map(shape) : shape(found);
 }
 
 /** Requests with their person, who decided, and the linked leave entry (while it exists). */
-function requestRows(trx, withTimes) {
+export function requestRows(trx, withTimes) {
   return trx('leaveRequests as r')
     .join('users as u', 'u.id', 'r.userId')
     .leftJoin('users as d', 'd.id', 'r.decidedBy')
@@ -77,7 +77,7 @@ function requestRows(trx, withTimes) {
 }
 
 /** Keeps the people who can ask now (Words, Leave request); `u` is the person who asked. */
-function canAskNow(query) {
+export function canAskNow(query) {
   return query.where('u.status', 'active').where('u.tracksAttendance', 1).whereNot('u.role', 'pm');
 }
 

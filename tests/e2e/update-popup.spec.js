@@ -9,6 +9,7 @@ import { stubAi } from './support/projectPlan.js';
 import {
   ARMED_MS,
   NEXT,
+  SLIDES,
   W,
   addTodoLine,
   coverOf,
@@ -61,14 +62,14 @@ test('the pop-up, Later and the tab', async ({ signInAs, baseURL }) => {
   await expect(popup).toHaveAccessibleDescription(new RegExp(W.description.slice(0, 40)));
   await expect(popup.getByText(`Daybook ${NEXT.version} is ready`)).toBeFocused();
   const slides = popup.locator('[data-update-body]');
-  await expect(slides.getByText('1 of 4', { exact: true })).toBeVisible();
+  await expect(slides.getByText(`1 of ${SLIDES}`, { exact: true })).toBeVisible();
   await expect(popup.getByRole('button', { name: W.later })).toBeVisible();
   await expect(popup.getByRole('button', { name: W.updateNow })).toBeVisible();
 
   await popup.getByRole('button', { name: 'Next' }).click();
-  await expect(slides.getByText('2 of 4', { exact: true })).toBeVisible();
+  await expect(slides.getByText(`2 of ${SLIDES}`, { exact: true })).toBeVisible();
   await popup.getByRole('button', { name: 'Skip' }).click();
-  await expect(popup.getByText('4 things for you')).toBeVisible();
+  await expect(popup.getByText(`${SLIDES} things for you`)).toBeVisible();
   await expect(popup.getByRole('button', { name: 'Next' })).toHaveCount(0);
 
   await popup.getByRole('button', { name: W.later }).click();
@@ -82,7 +83,7 @@ test('the pop-up, Later and the tab', async ({ signInAs, baseURL }) => {
   await tab.click();
   const again = popupOf(page);
   await expect(again).toBeVisible();
-  await expect(again.getByText('4 things for you')).toBeVisible();
+  await expect(again.getByText(`${SLIDES} things for you`)).toBeVisible();
   await expect(tab).toHaveCount(0);
   expect(problemsOf(page)).toEqual([]);
 });
@@ -147,9 +148,9 @@ test('short screens', async ({ signInAs, baseURL }) => {
   await simulate(page);
   const popup = await popupOpens(page);
   const body = popup.locator('[data-modal-body]');
-  for (let slide = 1; slide <= 4; slide += 1) {
-    await expect(popup.getByText(`${slide} of 4`, { exact: true })).toBeVisible();
-    const button = popup.getByRole('button', { name: slide < 4 ? 'Next' : 'Done' });
+  for (let slide = 1; slide <= SLIDES; slide += 1) {
+    await expect(popup.getByText(`${slide} of ${SLIDES}`, { exact: true })).toBeVisible();
+    const button = popup.getByRole('button', { name: slide < SLIDES ? 'Next' : 'Done' });
     const [inner, outer] = [await button.boundingBox(), await body.boundingBox()];
     expect(inner.y).toBeGreaterThanOrEqual(outer.y);
     expect(inner.y + inner.height).toBeLessThanOrEqual(outer.y + outer.height + 0.5);
@@ -158,7 +159,7 @@ test('short screens', async ({ signInAs, baseURL }) => {
     const box = await popup.boundingBox();
     expect(box.y).toBeGreaterThanOrEqual(0);
     expect(box.y + box.height).toBeLessThanOrEqual(657);
-    if (slide < 4) await button.click();
+    if (slide < SLIDES) await button.click();
   }
 });
 
@@ -311,7 +312,7 @@ test('unfinished slides', async ({ signInAs, baseURL }) => {
   await simulate(page);
   const popup = await popupOpens(page);
   await popup.getByRole('button', { name: 'Next' }).click();
-  await expect(popup.getByText('2 of 4', { exact: true })).toBeVisible();
+  await expect(popup.getByText(`2 of ${SLIDES}`, { exact: true })).toBeVisible();
   const reload = expectReload(page);
   await popup.getByRole('button', { name: W.updateNow }).click();
   await reload.landed();
@@ -319,9 +320,9 @@ test('unfinished slides', async ({ signInAs, baseURL }) => {
   const landed = page.getByRole('status').filter({ hasText: W.updated(NEXT.version).title });
   await expect(landed).toBeVisible();
   await landed.getByRole('button', { name: W.seeWhatsNew }).click();
-  const window = page.getByRole('dialog', { name: /^What's new in Daybook/ });
+  const window = page.getByRole('dialog', { name: "What's new in your last 2 updates" });
   await expect(window).toBeVisible();
-  await expect(window.getByText('2 of 4', { exact: true })).toBeVisible();
+  await expect(window.getByText(`2 of ${SLIDES}`, { exact: true })).toBeVisible();
   expect(problemsOf(page)).toEqual([]);
 });
 
@@ -336,9 +337,9 @@ test('Skip, Done and See them keep focus in the pop-up', async ({ signInAs, base
   const next = popup.getByRole('button', { name: 'Next' });
   await expect(next).toBeFocused();
   await page.waitForTimeout(ARMED_MS); // the slides' buttons, drawn again, take presses again
-  for (const count of ['2 of 4', '3 of 4', '4 of 4']) {
+  for (let slide = 2; slide <= SLIDES; slide += 1) {
     await next.click();
-    await expect(popup.getByText(count, { exact: true })).toBeVisible();
+    await expect(popup.getByText(`${slide} of ${SLIDES}`, { exact: true })).toBeVisible();
   }
   await popup.getByRole('button', { name: 'Done' }).click();
   await expect(see).toBeFocused();
@@ -349,7 +350,7 @@ test('slides seen in another tab fold here', async ({ signInAs, baseURL }) => {
   const first = await start({ signInAs, baseURL }, PEOPLE.simran, '/today');
   await simulate(first);
   const popup = await popupOpens(first);
-  await expect(popup.getByText('1 of 4', { exact: true })).toBeVisible();
+  await expect(popup.getByText(`1 of ${SLIDES}`, { exact: true })).toBeVisible();
 
   const second = await first.context().newPage();
   await stubAi(second);
@@ -357,9 +358,9 @@ test('slides seen in another tab fold here', async ({ signInAs, baseURL }) => {
   await simulate(second);
   const there = await popupOpens(second);
   await there.getByRole('button', { name: 'Skip' }).click();
-  await expect(there.getByText('4 things for you')).toBeVisible();
+  await expect(there.getByText(`${SLIDES} things for you`)).toBeVisible();
 
-  await expect(popup.getByText('4 things for you')).toBeVisible();
+  await expect(popup.getByText(`${SLIDES} things for you`)).toBeVisible();
   await expect(popup.getByRole('button', { name: 'Next' })).toHaveCount(0);
 });
 

@@ -32,11 +32,11 @@
         },
         {
           "key": "x-daybook-build",
-          "value": "2c20f4ebb9f3.51243128418.1"
+          "value": "bd4d48ea5915.51507747809.1"
         },
         {
           "key": "x-daybook-version",
-          "value": "1.15"
+          "value": "1.16"
         }
       ],
       "regex": "^(?:/((?:[^/]+?)(?:/(?:[^/]+?))*))?(?:/)?$"
@@ -947,6 +947,12 @@
       "namedRegex": "^/api/reports/me(?:/)?$"
     },
     {
+      "page": "/api/request-views",
+      "regex": "^/api/request\\-views(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/request\\-views(?:/)?$"
+    },
+    {
       "page": "/api/settings",
       "regex": "^/api/settings(?:/)?$",
       "routeKeys": {},
@@ -1089,6 +1095,12 @@
       "regex": "^/dev/ui(?:/)?$",
       "routeKeys": {},
       "namedRegex": "^/dev/ui(?:/)?$"
+    },
+    {
+      "page": "/leave",
+      "regex": "^/leave(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/leave(?:/)?$"
     },
     {
       "page": "/log",

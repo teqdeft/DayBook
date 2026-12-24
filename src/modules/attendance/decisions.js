@@ -106,11 +106,13 @@ async function applyCorrection({ correction, person }, current, trx) {
 async function tellRequester({ correction, person, approved, note, detail }, trx) {
   const day = formatDayShort(correction.workDate);
   const verdict = approved ? 'approved' : 'rejected';
+  // "Declined" is the one word a person reads for no (CONTRACT 33, Q50); the type stays.
+  const word = approved ? 'approved' : 'declined';
   await notifications.notify(
     {
       userIds: [correction.userId],
       type: `attendance_correction.${verdict}`,
-      title: `Your attendance correction was ${verdict}`,
+      title: `Your attendance correction was ${word}`,
       body: approved
         ? [detail, note ? `Note from HR: ${note}` : null].filter(Boolean).join(' ')
         : note,
@@ -122,7 +124,7 @@ async function tellRequester({ correction, person, approved, note, detail }, trx
   await slack.queueDm(
     {
       slackUserId: person?.slackUserId,
-      text: `Your attendance correction for ${day} was ${verdict}.${reasonLine}`,
+      text: `Your attendance correction for ${day} was ${word}.${reasonLine}`,
       settingKey: 'slackRequestsNotify',
       relatedType: 'attendance_correction',
       relatedId: correction.id,

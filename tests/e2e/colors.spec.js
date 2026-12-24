@@ -1,5 +1,6 @@
 // CONTRACT 23 (Daybook 1.08). The Admin follows the Company overview's "Pending requests" card to
-// Requests, and both count the same. A PM picks Yellow, then Plum from More colours, closes the
+// Requests, and both count the same (CONTRACT 33, 1.16: all five kinds, and the card's number is
+// the Requests subtitle's; the attendance fixes line went, the fixes are on Requests). A PM picks Yellow, then Plum from More colours, closes the
 // panel with Escape while the drawer stays open (focus shows the primary ring on the chosen colour
 // too), saves and sees the colour on the projects list; a colour from "Any colour" that is too
 // light or too dark to see is refused in the drawer.
@@ -56,28 +57,51 @@ async function openEdit(page, name) {
 const labels = (locator) =>
   locator.evaluateAll((elements) => elements.map((element) => element.getAttribute('aria-label')));
 
+/** The card's words for each kind (requestsCard.js), to the Requests pill of that kind. */
 const WAITING = {
-  edit: 'edits',
-  edits: 'edits',
-  'new project': 'projects',
-  'new projects': 'projects',
-  fix: 'corrections',
-  fixes: 'corrections',
+  'leave request': 'Leave',
+  'leave requests': 'Leave',
+  'work from home request': 'Work from home',
+  'work from home requests': 'Work from home',
+  fix: 'Corrections',
+  fixes: 'Corrections',
+  edit: 'Report edits',
+  edits: 'Report edits',
+  'new project': 'New projects',
+  'new projects': 'New projects',
 };
+/** The Admin's pills on Requests, in order (Q29, Q34). */
+const PILLS = ['All', 'Leave', 'Work from home', 'Corrections', 'Report edits', 'New projects'];
 
 /**
- * The card's sub text back into counts: '2 edits, 1 new project, 1 fix' or 'Nothing waiting'.
+ * The card's sub text back into counts: '3 leave requests, 2 fixes and 3 more requests',
+ * '2 edits, 1 new project' or 'Nothing waiting' (at most two kinds named, CONTRACT 33 Q42).
  * @param {string} sub
+ * @returns {{ named: Record<string, number>, rest: number }} named by pill label
  */
 function waitingCounts(sub) {
-  const counts = { edits: 0, projects: 0, corrections: 0 };
+  const counts = { named: {}, rest: 0 };
   if (sub === 'Nothing waiting') return counts;
-  for (const part of sub.split(', ')) {
+  const [, named, rest] = /^(.+?)(?: and (\d+) more requests?)?$/.exec(sub) ?? [];
+  for (const part of named.split(', ')) {
     const [, count, what] = /^(\d+) (.+)$/.exec(part) ?? [];
     if (!WAITING[what]) throw new Error(`Unexpected part "${part}" in the sub text "${sub}"`);
-    counts[WAITING[what]] = Number(count);
+    counts.named[WAITING[what]] = Number(count);
   }
+  counts.rest = Number(rest ?? 0);
   return counts;
+}
+
+/** The pills' labels and counts: [['All', 8], ['Leave', 3], …]. */
+async function pillCounts(page) {
+  const names = await page
+    .getByRole('group', { name: 'Request type' })
+    .getByRole('link')
+    .allInnerTexts();
+  return names.map((name) => {
+    const [, label, count] = /^(.+) \((\d+)\)$/.exec(name.trim()) ?? [];
+    return [label, Number(count)];
+  });
 }
 
 test('the Admin follows Pending requests to Requests, and both count the same', async ({
@@ -86,6 +110,7 @@ test('the Admin follows Pending requests to Requests, and both count the same', 
   const page = await openAs(signInAs, PEOPLE.ceo, '/overview');
   const card = page.getByRole('link', { name: /^Pending requests / });
   let counts;
+  let total;
 
   await test.step('the card is one link, named by its text', async () => {
     await expect(card).toHaveAttribute('href', '/requests');
@@ -93,11 +118,11 @@ test('the Admin follows Pending requests to Requests, and both count the same', 
     const [, value, sub] = /^Pending requests (\d+) (.+)$/.exec(text) ?? [];
     expect(sub, `card text "${text}"`).toBeTruthy();
     counts = waitingCounts(sub);
-    expect(Number(value)).toBe(counts.edits + counts.projects + counts.corrections);
-    // The demo has report edits and a project request waiting (so the card goes to Requests),
-    // and attendance fixes from employees.
-    expect(counts.edits + counts.projects).toBeGreaterThan(0);
-    expect(counts.corrections).toBeGreaterThan(0);
+    total = Number(value);
+    const named = Object.values(counts.named).reduce((sum, count) => sum + count, 0);
+    expect(total).toBe(named + counts.rest);
+    // The demo has leave requests, attendance fixes, report edits and a project request waiting.
+    expect(total).toBeGreaterThan(0);
     // The chevron is hidden, so the name is the card's text.
     await expect(card).toHaveAccessibleName(text);
     await card.hover();
@@ -108,25 +133,20 @@ test('the Admin follows Pending requests to Requests, and both count the same', 
     await card.click();
     await expect(page).toHaveURL(/\/requests$/);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Requests');
-    const pills = page.getByRole('group', { name: 'Request type' });
-    await expect(
-      pills.getByRole('link', { name: `Report edits (${counts.edits})`, exact: true }),
-    ).toBeVisible();
-    await expect(
-      pills.getByRole('link', { name: `New projects (${counts.projects})`, exact: true }),
-    ).toBeVisible();
-    await expect(page.getByText(`${counts.edits + counts.projects} waiting for you`)).toBeVisible();
+    // The card's number is the subtitle's N (and the badge's, Q41).
+    await expect(page.getByText(`${total} waiting for you`, { exact: true })).toBeVisible();
+    const pills = await pillCounts(page);
+    expect(pills.map(([label]) => label)).toEqual(PILLS);
+    expect(pills[0][1]).toBe(total);
+    expect(pills.slice(1).reduce((sum, [, count]) => sum + count, 0)).toBe(total);
+    for (const [label, count] of Object.entries(counts.named)) {
+      expect(pills.find(([name]) => name === label)?.[1], label).toBe(count);
+    }
   });
 
-  await test.step('the fixes line counts the attendance fixes and opens Attendance', async () => {
-    const n = counts.corrections;
-    const line = page.getByText(
-      `${n} attendance ${n === 1 ? 'fix is' : 'fixes are'} waiting on Attendance.`,
-    );
-    await expect(line).toBeVisible();
-    await line.getByRole('link', { name: 'Open attendance' }).click();
-    await expect(page).toHaveURL(/\/attendance$/);
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Attendance');
+  await test.step('the attendance fixes line is gone: the fixes are on Requests', async () => {
+    await expect(page.getByText(/waiting on Attendance\./)).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Open attendance' })).toHaveCount(0);
   });
   expect(problemsOf(page), 'console and page errors').toEqual([]);
 });

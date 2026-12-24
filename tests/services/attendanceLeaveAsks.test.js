@@ -143,7 +143,7 @@ describe('asking (L1 to L4, L6)', () => {
       expect(notice).toMatchObject({
         title: 'Simran Kaur asked for leave on Mon, 14 – Tue, 15 Dec',
         body: null,
-        link: '/attendance#leave-requests',
+        link: `/requests?type=leave#request-leave-${request.id}`, // CONTRACT 33, Q43
       });
     }
     expect(await db('slackOutbox').count({ n: '*' }).first()).toEqual({ n: 0 });
@@ -330,7 +330,7 @@ describe('cancel (L9)', () => {
     });
     expect(await code(attendance.cancelLeaveRequest({ user: simran, id: request.id }))).toEqual({
       code: 'REQUEST_ALREADY_HANDLED',
-      message: 'Someone already handled this request.',
+      message: 'This request was already decided or cancelled.',
       fields: undefined,
     });
     const declined = await ask(simran, { fromDate: TUE });

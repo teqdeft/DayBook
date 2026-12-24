@@ -1,24 +1,30 @@
-// The Requests screen: pending cards on the left, "Recently handled" and "How edits work" on the
-// right. Report edits come from the reports module, project requests from projects.
+// The Requests screen (artboard 08, CONTRACT 33 Q29 to Q38): every request the viewer may decide,
+// of their kinds only (requests.listFor), never their own. HR and Admins switch between Waiting
+// (the cards, "Recently handled" and "How requests work") and Handled (the last 30 days); a PM
+// keeps the 1.15 page: report edits and new projects, newest sent first, "Recently handled" (10)
+// and "How edits work". The page refreshes every minute (AutoRefresh); the cards' Seen keys stay
+// across a refresh because the list keeps its place in the tree.
+import Button from '@/components/Button';
 import Card, { CardHeader } from '@/components/Card';
 import EmptyState from '@/components/EmptyState';
 import FilterPills from '@/components/FilterPills';
-import Button from '@/components/Button';
 import TopBar from '@/components/TopBar';
 import { can } from '@/lib/permissions';
 import { logger } from '@/lib/logger';
-import { workDate } from '@/lib/time';
-import { attendance } from '@/modules/attendance';
 import { projects } from '@/modules/projects';
 import { reports } from '@/modules/reports';
+import { requests } from '@/modules/requests';
+import { ATTENDANCE_KINDS, TYPE_FILTERS } from '@/modules/requests/kinds';
 import { settings } from '@/modules/settings';
 import ProjectEditorProvider from '../projects/ProjectEditorProvider';
-import AttendanceFixes from './AttendanceFixes';
+import AutoRefresh from '../today/AutoRefresh';
+import HandledList from './HandledList';
 import RecentlyHandled from './RecentlyHandled';
-import RequestCard from './RequestCard';
+import { clientItem, emptyWords } from './requestCards';
+import { EMPTY_ID } from './focusAfter';
+import RequestsList from './RequestsList';
+import ViewSwitch, { requestsHref } from './ViewSwitch';
 import styles from './page.module.css';
-
-const FILTERS = ['all', 'edits', 'projects'];
 
 async function safely(promise, fallback, message, userId) {
   try {
@@ -36,149 +42,227 @@ export function lockSentence(reportLock) {
   return `Reports lock at ${match[2]} ${match[1] === 'next' ? 'the day after' : 'the same day'}.`;
 }
 
-function filterHref(type) {
-  return type === 'all' ? '/requests' : `/requests?type=${type}`;
+/** The 1.15 lock paragraph (How edits work, and the Admin's last line). */
+const lockText = (reportLock) =>
+  `${lockSentence(reportLock)} Approving an edit unlocks that one report, and every change is saved in its history.`;
+
+/** HR's lines of How requests work (Words, Requests). */
+const ATTENDANCE_LINES = [
+  'Approving leave marks it, as Mark leave does.',
+  'On approved days they can check in as work from home.',
+  'Your reason is saved with every correction you approve.',
+];
+
+/** The `?type=` key of a kind ('correction' → 'corrections'); null = All. */
+function typeKeyOf(kind) {
+  return Object.keys(TYPE_FILTERS).find((key) => TYPE_FILTERS[key].kind === kind) ?? null;
 }
 
-function emptyCopy(type) {
-  if (type === 'edits')
-    return { title: 'No report edits waiting', body: 'Edit requests from your team show up here.' };
-  if (type === 'projects')
-    return {
-      title: 'No new project requests',
-      body: 'When someone asks for a missing project, it shows up here.',
-    };
-  return {
-    title: 'You are all caught up',
-    body: 'Report edits and new project requests show up here.',
-  };
+/** The pills (Q34): All, then the viewer's kinds in order, each with the view's count. */
+function filterItems({ kinds, counts, view }) {
+  const total = kinds.reduce((sum, kind) => sum + (counts[kind] ?? 0), 0);
+  return [
+    { value: 'all', label: `All (${total})`, href: requestsHref({ view, type: null }) },
+    ...kinds.map((kind) => {
+      const type = typeKeyOf(kind);
+      const label = `${TYPE_FILTERS[type].label} (${counts[kind] ?? 0})`;
+      return { value: type, label, href: requestsHref({ view, type }) };
+    }),
+  ];
 }
 
-export default async function RequestsView({ user, params }) {
-  const type = FILTERS.includes(params?.type) ? params.type : 'all';
-  const handlesEdits = can(user, 'report.approve_edit');
-  // Attendance fixes are handled on Attendance; this screen only says how many wait (CONTRACT 23).
-  const countFixes = can(user, 'attendance.correct')
-    ? safely(attendance.countPendingCorrections({ viewer: user }), 0, 'requests: fixes', user.id)
-    : 0;
-  const [config, edits, projectRequests, handledEdits, handledProjects, managers, people, fixes] =
-    await Promise.all([
-      settings.getAll(),
-      handlesEdits
-        ? safely(reports.listPendingEditRequestsFor(user), [], 'requests: edit requests', user.id)
-        : [],
-      projects.listPendingRequestsFor(user),
-      handlesEdits
-        ? safely(
-            reports.listHandledEditRequestsFor(user, { limit: 10 }),
-            [],
-            'requests: handled edit requests',
-            user.id,
-          )
-        : [],
-      projects.listHandledRequestsFor(user, { limit: 10 }),
-      projects.listManagerOptions(user),
-      projects.listPeopleOptions(),
-      countFixes,
-    ]);
-  const needsMoveTargets = projectRequests.some((request) => request.hasEntries);
-  const moveTargets = needsMoveTargets
-    ? (await projects.listActiveOptions()).map((project) => ({
-        value: project.id,
-        label: project.name,
-      }))
-    : [];
+/**
+ * The New project drawer's reads, only when a waiting project request is on screen (Create
+ * project), and the projects its hours may move to on Decline.
+ */
+async function editorReads(user, items) {
+  const projectItems = items.filter((item) => item.kind === 'project');
+  if (projectItems.length === 0) return { managers: [], people: [], moveTargets: [] };
+  const withHours = projectItems.some((item) => item.detail?.hasEntries);
+  const [managers, people, active] = await Promise.all([
+    projects.listManagerOptions(user),
+    projects.listPeopleOptions(),
+    withHours ? projects.listActiveOptions() : [],
+  ]);
+  const moveTargets = active.map((project) => ({ value: project.id, label: project.name }));
+  return { managers, people, moveTargets };
+}
 
-  const pending = [
-    ...edits.map((request) => ({ kind: 'edit', request })),
-    ...projectRequests.map((request) => ({ kind: 'project', request })),
-  ].sort(
-    (a, b) =>
-      new Date(b.request.createdAt) - new Date(a.request.createdAt) ||
-      (a.kind === b.kind ? b.request.id - a.request.id : a.kind === 'edit' ? -1 : 1),
-  );
-  const shown = pending.filter(
-    (item) =>
-      type === 'all' ||
-      (type === 'edits' && item.kind === 'edit') ||
-      (type === 'projects' && item.kind === 'project'),
-  );
-  const total = pending.length;
-  const tz = config.timezone;
-  const today = workDate(tz);
-  const empty = emptyCopy(type);
+/** A PM's 1.15 Recently handled reads (10 each, newest first). */
+async function pmRecentReads(user) {
+  const [edits, projectRequests] = await Promise.all([
+    can(user, 'report.approve_edit')
+      ? safely(
+          reports.listHandledEditRequestsFor(user, { limit: 10 }),
+          [],
+          'requests: handled edit requests',
+          user.id,
+        )
+      : [],
+    projects.listHandledRequestsFor(user, { limit: 10 }),
+  ]);
+  return { edits, projectRequests };
+}
 
+/** The empty Waiting card; its block takes the focus after the last decision (Q36). */
+function EmptyCard({ data, isPm }) {
+  const words = emptyWords({ view: 'waiting', kind: data.kind, role: isPm ? 'pm' : 'other' });
+  let action = null;
+  if (data.kind) {
+    action = (
+      <Button variant="secondary" href="/requests">
+        See all requests
+      </Button>
+    );
+  } else if (isPm) {
+    action = (
+      <Button variant="secondary" href="/projects">
+        Open projects
+      </Button>
+    );
+  }
   return (
-    <ProjectEditorProvider
-      managers={managers}
-      people={people}
-      viewer={{ id: user.id, isAdmin: user.role === 'admin' }}
-    >
+    <Card className={styles.emptyCard}>
+      <EmptyState
+        id={EMPTY_ID}
+        tabIndex={-1}
+        title={words.title}
+        body={words.body}
+        action={action}
+      />
+    </Card>
+  );
+}
+
+/** How requests work (HR, Admin) or How edits work (PM). */
+function HowCard({ kinds, isPm, reportLock }) {
+  // The PM's card is 1.15's How edits work, whatever their kinds.
+  const lines = [
+    ...(!isPm && kinds.some((kind) => ATTENDANCE_KINDS.includes(kind)) ? ATTENDANCE_LINES : []),
+    ...(isPm || kinds.includes('edit') ? [lockText(reportLock)] : []),
+  ];
+  if (lines.length === 0) return null;
+  return (
+    <Card className={styles.howCard}>
+      <CardHeader
+        title={isPm ? 'How edits work' : 'How requests work'}
+        className={styles.howHeader}
+      />
+      {lines.map((line) => (
+        <p key={line} className={styles.howText}>
+          {line}
+        </p>
+      ))}
+    </Card>
+  );
+}
+
+/** The left column: the Waiting cards or the Handled card. */
+function Main({ data, user, isPm, moveTargets }) {
+  const items = data.items.map(clientItem);
+  if (data.view === 'handled') {
+    const empty = emptyWords({ view: 'handled', kind: data.kind, role: 'other' });
+    return (
+      <HandledList
+        items={items}
+        total={items.length}
+        tz={data.tz}
+        today={data.today}
+        viewerId={user.id}
+        emptyText={empty.title}
+      />
+    );
+  }
+  return (
+    <RequestsList
+      items={items}
+      seen={data.seen}
+      tz={data.tz}
+      today={data.today}
+      viewer={{ id: user.id, role: user.role }}
+      moveTargets={moveTargets}
+      empty={<EmptyCard data={data} isPm={isPm} />}
+    />
+  );
+}
+
+/** Recently handled beside Waiting: the PM's 1.15 reads, or listFor's five newest. */
+function Recent({ data, user, isPm, pmRecent }) {
+  if (data.view !== 'waiting') return null;
+  if (isPm) {
+    return <RecentlyHandled edits={pmRecent.edits} projectRequests={pmRecent.projectRequests} />;
+  }
+  return (
+    <RecentlyHandled
+      recent={data.recent.map(clientItem)}
+      tz={data.tz}
+      today={data.today}
+      viewerId={user.id}
+    />
+  );
+}
+
+/** The right column: Recently handled (Waiting) and the How card. */
+function Side({ data, user, isPm, pmRecent, reportLock }) {
+  return (
+    <aside className={styles.side}>
+      <Recent data={data} user={user} isPm={isPm} pmRecent={pmRecent} />
+      <HowCard kinds={data.kinds} isPm={isPm} reportLock={reportLock} />
+    </aside>
+  );
+}
+
+/**
+ * @param {{ user: object, params?: { view?: string, type?: string } }} props the session user
+ *   (kindsFor not empty, page.js) and the address
+ */
+export default async function RequestsView({ user, params }) {
+  const isPm = user.role === 'pm';
+  const [data, config] = await Promise.all([
+    requests.listFor(user, { view: params?.view, type: params?.type }),
+    settings.getAll(),
+  ]);
+  const waiting = data.view === 'waiting';
+  const hasProjects = data.kinds.includes('project');
+  const [editor, pmRecent] = await Promise.all([
+    hasProjects && waiting ? editorReads(user, data.items) : null,
+    isPm ? pmRecentReads(user) : null,
+  ]);
+  const type = typeKeyOf(data.kind);
+  const page = (
+    <>
+      <AutoRefresh tz={data.tz} />
       <TopBar
         title="Requests"
-        subtitle={total > 0 ? `${total} waiting for you` : 'Nothing waiting for you'}
+        subtitle={
+          data.waitingTotal > 0 ? `${data.waitingTotal} waiting for you` : 'Nothing waiting for you'
+        }
+        actions={isPm ? null : <ViewSwitch view={data.view} type={type} />}
         bell
       />
       <div className={styles.filters}>
-        <FilterPills
-          label="Request type"
-          value={type}
-          items={[
-            { value: 'all', label: `All (${total})`, href: filterHref('all') },
-            { value: 'edits', label: `Report edits (${edits.length})`, href: filterHref('edits') },
-            {
-              value: 'projects',
-              label: `New projects (${projectRequests.length})`,
-              href: filterHref('projects'),
-            },
-          ]}
-        />
-        <AttendanceFixes viewer={user} count={fixes} />
+        <FilterPills label="Request type" value={type ?? 'all'} items={filterItems(data)} />
       </div>
       <div className={styles.layout}>
-        <section className={styles.list} aria-label="Waiting for you">
-          {shown.length > 0 ? (
-            shown.map((item) => (
-              <RequestCard
-                key={`${item.kind}-${item.request.id}`}
-                kind={item.kind}
-                request={item.request}
-                tz={tz}
-                today={today}
-                moveTargets={moveTargets}
-              />
-            ))
-          ) : (
-            <Card className={styles.emptyCard}>
-              <EmptyState
-                title={empty.title}
-                body={empty.body}
-                action={
-                  type === 'all' ? (
-                    <Button variant="secondary" href="/projects">
-                      Open projects
-                    </Button>
-                  ) : (
-                    <Button variant="secondary" href="/requests">
-                      See all requests
-                    </Button>
-                  )
-                }
-              />
-            </Card>
-          )}
-        </section>
-        <aside className={styles.side}>
-          <RecentlyHandled edits={handledEdits} projectRequests={handledProjects} />
-          <Card className={styles.howCard}>
-            <CardHeader title="How edits work" className={styles.howHeader} />
-            <p className={styles.howText}>
-              {lockSentence(config.reportLock)} Approving an edit unlocks that one report, and every
-              change is saved in its history.
-            </p>
-          </Card>
-        </aside>
+        <Main data={data} user={user} isPm={isPm} moveTargets={editor?.moveTargets ?? []} />
+        <Side
+          data={data}
+          user={user}
+          isPm={isPm}
+          pmRecent={pmRecent}
+          reportLock={config.reportLock}
+        />
       </div>
+    </>
+  );
+  if (!hasProjects) return page;
+  return (
+    <ProjectEditorProvider
+      managers={editor?.managers ?? []}
+      people={editor?.people ?? []}
+      viewer={{ id: user.id, isAdmin: user.role === 'admin' }}
+    >
+      {page}
     </ProjectEditorProvider>
   );
 }

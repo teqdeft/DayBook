@@ -123,7 +123,7 @@ async function tellApprovers({ approvers, user, request }, trx) {
       type: 'wfh_request.created',
       title: `${user.name} asked to work from home on ${days}`,
       body: request.reason,
-      link: '/attendance#wfh',
+      link: `/requests?type=wfh#request-wfh-${request.id}`,
     },
     trx,
   );

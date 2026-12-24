@@ -131,7 +131,7 @@ npm run test:e2e
   projects table shows each project's all-time hours under "Hours this week".
 - **AI with Gemini, version label, notification center** (CONTRACT 20): see
   [AI with Gemini](#ai-with-gemini) below. The sidebar and sign-in page show the version, now
-  "Daybook v1.15" (`src/config/version.js`, raised with each release). In the bell, clicking a
+  "Daybook v1.16" (`src/config/version.js`, raised with each release). In the bell, clicking a
   notification marks it read; each one can be marked unread or deleted (swipe left on touch
   screens, with Undo), and the bell swings gently while there are unread ones.
 - **My settings** (company request, CONTRACT 21): every person has a **My settings** page (last
@@ -198,6 +198,18 @@ npm run test:e2e
   person's own shift. The hours come off the day's expected time and move the late mark when they
   start the day; totals show days plus hours ("2 days, 3h"). One database update (migration 023
   adds two time columns).
+- **My leave and one Requests page** (company request, CONTRACT 33, Daybook 1.16): everyone who
+  can ask for leave has **My leave** in the sidebar: what they took this year, what is coming up
+  and what waits, then every request they sent and every leave marked for them, with its steps
+  (sent, seen by HR, approved or declined with the reply), filters by status, earlier years and
+  Cancel on a waiting one. PMs, HR and Admins decide every request on one **Requests** page: HR
+  leave, work from home and corrections; Admins those plus report edits and new projects; PMs as
+  before. HR and Admins switch between Waiting and Handled (the last 30 days). A **New** tag marks
+  a request the person hasn't looked at yet, and "Seen by Neha" says who else has. Attendance keeps
+  one line that opens Requests, the one badge is on Requests, and Overview's Pending requests
+  counts all five kinds. Corrections say Declined, like every other request. A new project request
+  now reaches the person's PM and every Admin. One database update (migration 024 adds one table,
+  `request_views`); until it runs, everything works but Seen.
 
 ## Slack setup (one Slack app per environment)
 
@@ -384,6 +396,12 @@ hold the text of files and notes, and Ask Daybook never reads it.
   count whole days only; half days and leave by hours are in three new columns at the end, "Paid
   leave (hours)", "Unpaid leave (hours)" and "Planned leave (hours)". A sheet or formula that
   reads these columns by name needs the new names.
+- Daybook 1.16 (My leave, one Requests page, Seen): My leave for everyone who checks in, one
+  Requests page for HR and Admins with Seen, one badge; one database update (024). Migration 024
+  adds one table, `request_views`. Nothing new to install and no new setting. Bells about new
+  leave, work from home and correction requests now open Requests; leave decisions open My leave.
+  A new project request now also tells every Admin (the bell, and a Slack message when "Send
+  requests to the PM on Slack" is on).
 
 ## Deploying on cPanel (Setup Node.js App)
 
@@ -858,6 +876,100 @@ stays unseen until 1.15 is back.
    shows again when 1.15 is back. Leave by hours shows in 1.14 as the half day that holds most of
    its hours; its times stay in the database and show again when 1.15 is back. In 1.14, to change
    such a leave, remove it and mark it again.
+
+For 1.16 (My leave, one Requests page, Seen), step by step:
+
+Before you push: "Not seen yet" on My leave starts on the 1.16 release day, the `since` of the
+1.16 entry in `src/config/whatsNew.js`. If 1.16 goes live on a later day, set `since` to that day
+first.
+
+1. phpMyAdmin → your Daybook database → Export → Go: keep the file as a backup.
+2. Wait for the green "Build for cPanel" and "Migration check" runs on GitHub (the check tries this
+   update on MySQL 8.4 first). Then in Terminal, after the `source` command (it also goes to
+   `~/daybook`):
+
+   ```bash
+   git pull origin deploy
+   ```
+
+   then the migrate line:
+
+   ```bash
+   NODE_ENV=production UV_THREADPOOL_SIZE=2 node --disable-wasm-trap-handler --v8-pool-size=2 node_modules/knex/bin/cli.js migrate:latest
+   ```
+
+   It runs one database update: 024 (who has seen a request). It takes a second and ends with
+   "Batch … run". If it stops with `Aborted` (or says the migration table is already locked), run
+   this line once:
+
+   ```bash
+   NODE_ENV=production UV_THREADPOOL_SIZE=2 node --disable-wasm-trap-handler --v8-pool-size=2 node_modules/knex/bin/cli.js migrate:unlock
+   ```
+
+   then the migrate line again; it continues where it stopped:
+
+   ```bash
+   NODE_ENV=production UV_THREADPOOL_SIZE=2 node --disable-wasm-trap-handler --v8-pool-size=2 node_modules/knex/bin/cli.js migrate:latest
+   ```
+
+   If it says `Lock wait timeout exceeded` instead, the database was busy for 30 seconds and
+   nothing was changed. Wait a minute, then run the migrate line again (no unlock line needed).
+
+3. Press Restart in Setup Node.js App.
+4. Check, in Terminal after the `source` command:
+
+   ```bash
+   NODE_ENV=production UV_THREADPOOL_SIZE=2 node --disable-wasm-trap-handler --v8-pool-size=2 --import ./src/worker/alias.js scripts/doctor.js
+   ```
+
+   It shows "✓ Database is up to date" (no "024_request_views.js" left to run).
+
+5. Test: as an employee, open My leave in the sidebar: your leave and its numbers show. As HR,
+   open Requests: leave, work from home and correction requests show; Attendance shows "… are
+   waiting for you. Open Requests". As the PM, Requests looks as before.
+
+To go back to 1.15, step by step:
+
+Before you start: as HR or an Admin, open Requests and approve or decline every waiting request.
+1.15 shows them on Attendance again, but bells sent by 1.16 link to pages 1.15 doesn't have.
+
+1. On your computer, in the Daybook folder:
+
+   ```bash
+   git revert --no-commit <the 1.16 commit>
+   ```
+
+2. Put the database update file back. The live database has run it; without it, the doctor line
+   and the migrate line stop with "The migration directory is corrupt" (1.15 never reads the new
+   table):
+
+   ```bash
+   git checkout <the 1.16 commit> -- db/migrations/024_request_views.js
+   ```
+
+3. Save the change:
+
+   ```bash
+   git commit -m "Back to 1.15"
+   ```
+
+4. Send it to GitHub:
+
+   ```bash
+   git push
+   ```
+
+   If GitHub's "Migration check" turns red for this commit, that is expected. Only "Build for
+   cPanel" must be green.
+
+5. Wait for the green "Build for cPanel" run. Then in Terminal, after the `source` command:
+
+   ```bash
+   git pull origin deploy
+   ```
+
+6. Press Restart in Setup Node.js App. Leave the database as it is: the `request_views` table
+   stays and 1.15 never reads it. Who has seen a request shows again when 1.16 is back.
 
 **Checking** — the doctor line (after the `source` command, in `~/daybook`):
 

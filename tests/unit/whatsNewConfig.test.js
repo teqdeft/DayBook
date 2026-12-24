@@ -1,16 +1,38 @@
 // What's new config (CONTRACT 31, W1, W2, W8, W9): every slide names a known rule and keeps the
 // length limits and the house style; every picture is a real 840 by 480 WebP under 60 KB in
-// public/whats-new/<version>/; no PM deck holds a leave slide; `since` is a date.
+// public/whats-new/<version>/; no PM deck holds a leave slide; `since` is a date. CONTRACT 33: the
+// 1.16 entry is the newest, its folder holds exactly its 8 pictures, each role's 1.16 deck, and
+// only 1.15's leave-requests slide is retired (`retiredIn`), so no deck sends anyone to Attendance.
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { WHATS_NEW } from '@/config/whatsNew';
-import { isVersion } from '@/lib/versions';
+import { compareVersions, isVersion } from '@/lib/versions';
 import { RULE_NAMES, factsOf, slidesFor } from '@/modules/whatsNew/rules';
 
 const ROOT = path.resolve(import.meta.dirname, '../..');
 const DASHES = /\s-\s|[\u2013\u2014]/;
-const LEAVE_SLIDES = ['ask-leave', 'sick-today', 'leave-requests', 'approve-leave'];
+const LEAVE_SLIDES = [
+  'ask-leave',
+  'sick-today',
+  'leave-requests',
+  'approve-leave',
+  'leave-page',
+  'leave-steps',
+  'requests-hr',
+  'requests-admin',
+  'decide-same',
+];
+const PICTURES_116 = [
+  'decide-same.webp',
+  'leave-page.webp',
+  'leave-steps-plain.webp',
+  'leave-steps.webp',
+  'requests-admin.webp',
+  'requests-hr.webp',
+  'seen-by-attendance.webp',
+  'seen-by-edits.webp',
+];
 
 /** Every value of a field that may be one value or one per approver or role. */
 const valuesOf = (field) =>
@@ -84,9 +106,67 @@ describe("What's new config", () => {
         count += 1;
       }
     }
-    expect(count).toBe(12);
+    expect(count).toBe(20);
     // Nothing in the folder that no slide shows.
     expect(fs.readdirSync(path.join(ROOT, 'public/whats-new/1.15')).length).toBe(12);
+    expect(fs.readdirSync(path.join(ROOT, 'public/whats-new/1.16')).sort()).toEqual(PICTURES_116);
+  });
+
+  it('lists 1.16 newest, out from its release day, decide-same the 1.15 picture', () => {
+    expect(WHATS_NEW.at(-1)).toMatchObject({ version: '1.16', since: '2026-12-24' });
+    expect(WHATS_NEW.at(-1).slides.map((slide) => slide.id)).toEqual([
+      'leave-page',
+      'leave-steps',
+      'requests-hr',
+      'requests-admin',
+      'decide-same',
+      'seen-by',
+    ]);
+    const read = (version, file) =>
+      fs.readFileSync(path.join(ROOT, 'public/whats-new', version, file));
+    expect(read('1.16', 'decide-same.webp').equals(read('1.15', 'approve-leave.webp'))).toBe(true);
+  });
+
+  it('gives each role its 1.16 deck: employee 2, HR 5, PM 1, Admin who checks in 4, CEO 2', () => {
+    const deck = (user, approver) =>
+      slidesFor({ entries: WHATS_NEW, versions: ['1.16'], facts: factsOf(user, approver) }).length;
+    expect(deck({ role: 'employee', tracksAttendance: true }, 'hr')).toBe(2);
+    expect(deck({ role: 'hr', tracksAttendance: true }, 'admin')).toBe(5);
+    expect(deck({ role: 'pm', tracksAttendance: false }, null)).toBe(1);
+    expect(deck({ role: 'admin', tracksAttendance: true }, 'other-admin')).toBe(4);
+    expect(deck({ role: 'admin', tracksAttendance: false }, null)).toBe(2);
+    expect(deck({ role: 'admin', tracksAttendance: true }, null)).toBe(2); // the only Admin
+    expect(deck({ role: 'employee', tracksAttendance: false }, null)).toBe(0);
+  });
+
+  it('retires only 1.15’s leave-requests slide, and no deck sends anyone to Attendance', () => {
+    const retired = [];
+    for (const entry of WHATS_NEW) {
+      for (const slide of entry.slides.filter((item) => item.retiredIn !== undefined)) {
+        expect(isVersion(slide.retiredIn)).toBe(true);
+        expect(compareVersions(slide.retiredIn, entry.version)).toBe(1);
+        retired.push(`${entry.version} ${slide.id} ${slide.retiredIn}`);
+      }
+    }
+    expect(retired).toEqual(['1.15 leave-requests 1.16']);
+    // The decks of people who saw nothing: every version, newest first, as APP_VERSION gives them.
+    const versions = WHATS_NEW.map((entry) => entry.version).reverse();
+    const people = [
+      [{ role: 'employee', tracksAttendance: true }, 'hr'],
+      [{ role: 'hr', tracksAttendance: true }, 'admin'],
+      [{ role: 'pm', tracksAttendance: false }, null],
+      [{ role: 'admin', tracksAttendance: true }, 'other-admin'],
+      [{ role: 'admin', tracksAttendance: false }, null],
+      [{ role: 'admin', tracksAttendance: true }, null],
+    ];
+    for (const [user, approver] of people) {
+      const slides = slidesFor({ entries: WHATS_NEW, versions, facts: factsOf(user, approver) });
+      for (const slide of slides) {
+        expect(`${slide.title} ${slide.lines.join(' ')}`, user.role).not.toMatch(
+          /\b(?:on|to) Attendance\b/,
+        );
+      }
+    }
   });
 
   it('gives no PM a leave slide, tracked or not, whoever decides', () => {

@@ -152,7 +152,7 @@ describe('approve (L7, L11)', () => {
       type: 'leave_request.approved',
       title: 'Leave approved for Thu, 10 Dec, first half',
       body: 'Casual, paid.',
-      link: '/today',
+      link: `/leave?request=${request.id}`,
     });
   });
 
@@ -225,7 +225,7 @@ describe('approve (L7, L11)', () => {
     await attendance.declineLeaveRequest({ actor: ceo, id: admins.id });
     expect(await code(approve(ceo, admins.id))).toEqual({
       code: 'REQUEST_ALREADY_HANDLED',
-      message: 'Someone already handled this request.',
+      message: 'This request was already decided or cancelled.',
       fields: undefined,
     });
     expect(await code(approve(neha, 999999))).toMatchObject(gone);
@@ -265,7 +265,7 @@ describe('decline (L9) and the card', () => {
       userId: simran.id,
       title: 'Leave declined for Mon, 14 Dec',
       body: 'Team offsite that week.',
-      link: '/today',
+      link: `/leave?request=${first.id}`,
     });
     const audit = await db('auditLogs').where({ action: 'leave_request.decline' }).first();
     expect(JSON.parse(audit.after)).toEqual({

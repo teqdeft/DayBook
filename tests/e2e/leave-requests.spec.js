@@ -2,20 +2,21 @@
 //
 // 1. An employee asks for leave from Today ("Taking leave? Ask HR") with a reason: three working
 //    days over a weekend, which the preview counts and names. The waiting line shows. HR's bell
-//    names the person and the days only; Attendance's badge counts one more and the Leave
-//    requests card shows the tile. HR approves it with fewer days, Sick and Unpaid, and a note.
+//    names the person and the days only and opens the card on Requests; the Requests badge counts
+//    one more and Requests shows the card (CONTRACT 33, 1.16: the leave cards moved from
+//    Attendance to Requests). HR approves it with fewer days, Sick and Unpaid, and a note.
 //    The employee's Today says "Leave approved for …" and the bell's body says "Sick, unpaid. The
-//    days differ from your request."; HR's note shows nowhere for them.
+//    days differ from your request." and opens My leave; HR's note shows nowhere for them.
 // 2. Sick today before check-in, on a phone in dark: the confirm, the toast, Sick today gone and
 //    "You asked for leave today…" in its place. No check-in request was made and there is no
-//    attendance row. HR's Everyone table says "Asked for leave"; the PM's Attendance shows neither
-//    the card nor the line. HR approves it: the person is on leave today, so the Not checked in
+//    attendance row. HR's Everyone table says "Asked for leave" and Requests has the card; the
+//    PM's Attendance shows neither the Requests line nor "Asked for leave". HR approves it: the person is on leave today, so the Not checked in
 //    list (the people a reminder is for) leaves them out, and the PM sees only "On leave".
 // 3. A decline with a reply the employee reads, a waiting request cancelled, and the refusals: an
 //    overlapping ask (the API's sentences and the dialog's preview with Send disabled).
 // 4. Keyboard only: open the dialog, write the reason, send, cancel the request, and the focus
 //    comes back to "Ask HR" each time.
-// 5. Phone 390 px in dark: Today and Attendance never scroll sideways, their buttons are 44 px,
+// 5. Phone 390 px in dark: Today and Requests never scroll sideways, their buttons are 44 px,
 //    and a screenshot of each frame (Today, the Ask dialog, the HR card, Approve and Decline) is
 //    attached to the run.
 //
@@ -73,23 +74,30 @@ test.beforeAll(async () => {
   ask.approvedTo = addDays(friday, 3);
 });
 
-/** The Attendance item's badge in the sidebar ("Attendance 3 waiting"), 0 without one. */
-async function attendanceBadge(page) {
+/** The Requests item's badge in the sidebar ("Requests 3 waiting"), 0 without one (Q41). */
+async function requestsBadge(page) {
   const text = await page
     .getByRole('navigation', { name: 'Main' })
-    .getByRole('link', { name: /^Attendance/ })
+    .getByRole('link', { name: /^Requests/ })
     .textContent();
   return Number(/(\d+)/.exec(text ?? '')?.[1] ?? 0);
 }
 
-/** HR's Leave requests card on Attendance. */
-const leaveCard = (page) => page.getByRole('region', { name: 'Leave requests' });
+/** HR's leave cards on Requests (CONTRACT 33, Q35). */
+const leaveCards = (page) => page.locator('article[data-request-key^="leave-"]');
 
-/** A waiting tile on the card, by the person and (optionally) more of its text. */
+/** A waiting leave card, by the person and (optionally) more of its text. */
 function tileOf(page, name, text = null) {
-  const tiles = leaveCard(page).getByRole('listitem').filter({ hasText: name });
+  const tiles = leaveCards(page).filter({ hasText: name });
   return text ? tiles.filter({ hasText: text }) : tiles;
 }
+
+/** A row of the side card's Recently handled, by its first line. */
+const handledRow = (page, text) =>
+  page.getByRole('listitem').filter({ hasText: text }).filter({ hasNotText: 'Asked for' });
+
+/** The Requests bell link of a leave request (Q43). */
+const REQUEST_LINK = /^\/requests\?type=leave#request-leave-\d+$/;
 
 /** Opens the bell and its notice by the notice's title. */
 async function noticeInBell(page, title) {
@@ -125,8 +133,8 @@ test('an employee asks for leave and HR approves it with other days, Sick and Un
   signInAs,
 }) => {
   const neha = await signInAs(PEOPLE.neha);
-  await open(neha, '/attendance');
-  const badgeBefore = await attendanceBadge(neha);
+  await open(neha, '/requests?type=leave');
+  const badgeBefore = await requestsBadge(neha);
   const divya = await signInAs(DIVYA);
   const asked = dayRange(ask.from, ask.to, today);
 
@@ -168,22 +176,24 @@ test('an employee asks for leave and HR approves it with other days, Sick and Un
     expect(notice).toMatchObject({
       title: `${DIVYA.name} asked for leave on ${asked}`,
       body: null,
-      link: '/attendance#leave-requests',
+      link: expect.stringMatching(REQUEST_LINK),
     });
     await open(neha, '/today');
     const item = await noticeInBell(neha, `${DIVYA.name} asked for leave on ${asked}`);
     await expect(item).not.toContainText('Casual');
     await expect(item).not.toContainText(REASON);
     await item.click();
-    await expect(neha).toHaveURL(/\/attendance#leave-requests$/);
+    await expect(neha).toHaveURL(
+      (url) => `${url.pathname}${url.search}${url.hash}` === notice.link,
+    );
+    await expect(neha.locator(notice.link.slice(notice.link.indexOf('#')))).toBeVisible();
   });
 
-  await test.step('Attendance: the badge counts it and the card shows it', async () => {
-    await open(neha, '/attendance');
-    expect(await attendanceBadge(neha)).toBe(badgeBefore + 1);
+  await test.step('Requests: the badge counts it and the card shows it', async () => {
+    await open(neha, '/requests?type=leave');
+    expect(await requestsBadge(neha)).toBe(badgeBefore + 1);
     const tile = tileOf(neha, DIVYA.name, REASON);
-    await expect(tile).toContainText(asked);
-    await expect(tile).toContainText('Casual leave');
+    await expect(tile).toContainText(`Asked for casual leave on ${asked}`);
     await expect(tile).toContainText(/Sent today at \d{1,2}:\d{2}/);
   });
 
@@ -215,10 +225,17 @@ test('an employee asks for leave and HR approves it with other days, Sick and Un
     );
     await expect(dialog).toBeHidden();
     await expect(tileOf(neha, DIVYA.name, REASON)).toHaveCount(0);
-    await expect(leaveCard(neha)).toBeFocused();
-    const handled = leaveCard(neha).getByRole('listitem').filter({ hasText: DIVYA.name });
-    await expect(handled.first()).toContainText('Approved by you today');
-    expect(await attendanceBadge(neha)).toBe(badgeBefore);
+    // Q36: focus goes to the next card's title, else the previous one's, else the empty heading.
+    await expect(neha.locator(':focus')).toHaveAttribute(
+      'id',
+      /^(request-[a-z]+-\d+-title|requests-empty)$/,
+    );
+    await expect(handledRow(neha, `${DIVYA.name}, leave for`).first()).toContainText('Approved');
+    await open(neha, '/requests?view=handled&type=leave');
+    await expect(handledRow(neha, `${DIVYA.name}, leave for`).first()).toContainText(
+      /Approved by you, today at \d{1,2}:\d{2}/,
+    );
+    expect(await requestsBadge(neha)).toBe(badgeBefore);
   });
 
   const approved = dayRange(ask.from, ask.approvedTo, today);
@@ -229,10 +246,11 @@ test('an employee asks for leave and HR approves it with other days, Sick and Un
     await expect(divya.getByText(/^Waiting for HR: Leave on/)).toHaveCount(0);
     await expect(divya.locator('body')).not.toContainText(HR_NOTE);
     const [notice] = await notificationsFor(DIVYA.email, { type: 'leave_request.approved' });
+    const [request] = await leaveRequestsFor(DIVYA.email);
     expect(notice).toMatchObject({
       title: `Leave approved for ${approved}`,
       body: 'Sick, unpaid. The days differ from your request.',
-      link: '/today',
+      link: `/leave?request=${request.id}`,
     });
     const item = await noticeInBell(divya, `Leave approved for ${approved}`);
     await expect(item).toContainText('Sick, unpaid. The days differ from your request.');
@@ -313,18 +331,19 @@ test('Sick today on a phone: no check-in, HR sees it, the PM never does', async 
       .getByRole('row')
       .filter({ hasText: RITU.name });
     await expect(row).toContainText('Asked for leave');
+    await open(neha, '/requests?type=leave');
     const tile = tileOf(neha, RITU.name);
     await expect(tile).toContainText('Today');
-    await expect(tile).toContainText('Sick leave');
+    await expect(tile).toContainText(`Asked for sick leave on ${dayShort(today)}`);
     await expect(tile).toContainText(SICK_NOTE);
   });
 
   const pm = await signInAs(PEOPLE.pm);
 
-  await test.step("the PM's Attendance: no card, no line, no type", async () => {
+  await test.step("the PM's Attendance: no Requests line, no type", async () => {
     await open(pm, '/attendance');
     await expect(pm.getByRole('heading', { level: 1 })).toHaveText('Attendance');
-    await expect(leaveCard(pm)).toHaveCount(0);
+    await expect(pm.locator('#leave-requests')).toHaveCount(0);
     await expect(pm.getByText('Asked for leave')).toHaveCount(0);
     await expect(pm.locator('body')).not.toContainText(SICK_NOTE);
   });
@@ -364,7 +383,7 @@ test('Sick today on a phone: no check-in, HR sees it, the PM never does', async 
     for (const word of ['Sick', 'sick', 'paid', SICK_NOTE]) {
       await expect(onLeave).not.toContainText(word);
     }
-    await expect(leaveCard(pm)).toHaveCount(0);
+    await expect(pm.locator('#leave-requests')).toHaveCount(0);
   });
   expect(problemsOf(ritu), 'console and page errors').toEqual([]);
   expect(problemsOf(pm), 'console and page errors').toEqual([]);
@@ -406,7 +425,7 @@ test('a decline with a reply, a cancel, and the overlaps refused', async ({
   const neha = await signInAs(PEOPLE.neha);
 
   await test.step('HR declines it with a reply', async () => {
-    await open(neha, '/attendance');
+    await open(neha, '/requests?type=leave');
     const days = dayOf(declined);
     await tileOf(neha, DIVYA.name, days)
       .getByRole('button', { name: `Decline leave for ${DIVYA.name}, ${days}`, exact: true })
@@ -422,11 +441,7 @@ test('a decline with a reply, a cancel, and the overlaps refused', async ({
     await expect(toasts(neha)).toContainText('Request declined');
     await expect(toasts(neha)).toContainText(`${DIVYA.name} gets a notification.`);
     await expect(dialog).toBeHidden();
-    await expect(
-      leaveCard(neha)
-        .getByRole('listitem')
-        .filter({ hasText: `Declined by you today: ${REPLY}` }),
-    ).toBeVisible();
+    await expect(handledRow(neha, `${DIVYA.name}, leave for ${days}`)).toContainText('Declined');
   });
 
   const divya = await signInAs(DIVYA);
@@ -439,10 +454,11 @@ test('a decline with a reply, a cancel, and the overlaps refused', async ({
       ),
     ).toBeVisible();
     const [notice] = await notificationsFor(DIVYA.email, { type: 'leave_request.declined' });
+    const [request] = await leaveRequestsFor(DIVYA.email);
     expect(notice).toMatchObject({
       title: `Leave declined for ${dayOf(declined)}`,
       body: REPLY,
-      link: '/today',
+      link: `/leave?request=${request.id}`,
     });
   });
 
@@ -467,13 +483,10 @@ test('a decline with a reply, a cancel, and the overlaps refused', async ({
     await expect(divya.getByText(`Waiting for HR: Leave on ${days}.`)).toHaveCount(0);
     const [latest] = await leaveRequestsFor(DIVYA.email);
     expect(latest).toMatchObject({ fromDate: cancelled, status: 'cancelled' });
-    await open(neha, '/attendance');
-    await expect(
-      leaveCard(neha)
-        .getByRole('listitem')
-        .filter({ hasText: DIVYA.name })
-        .filter({ hasText: 'They cancelled it today' }),
-    ).toHaveCount(1);
+    await open(neha, '/requests?view=handled&type=leave');
+    await expect(handledRow(neha, `${DIVYA.name}, leave for ${days}`)).toContainText(
+      /Cancelled by Divya, today at \d{1,2}:\d{2}/,
+    );
   });
 
   await test.step('the dialog refuses days on her leave before sending', async () => {
@@ -577,10 +590,10 @@ test('on a phone in dark: no sideways scroll, 44 px buttons, a screenshot of eac
   await neha.emulateMedia({ colorScheme: 'dark' });
 
   await test.step("HR's card, Approve and Decline", async () => {
-    await open(neha, '/attendance');
-    const card = leaveCard(neha);
+    await open(neha, '/requests?type=leave');
+    const card = leaveCards(neha).first();
     await card.scrollIntoViewIfNeeded();
-    await expectNoSidewaysScroll(neha, 'Attendance, 390 px dark');
+    await expectNoSidewaysScroll(neha, 'Requests, 390 px dark');
     const approve = card.getByRole('button', { name: /^Approve leave for / }).first();
     const decline = card.getByRole('button', { name: /^Decline leave for / }).first();
     await expectTapSize(approve, 'Approve');

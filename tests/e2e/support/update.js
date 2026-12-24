@@ -7,8 +7,13 @@ import { projectIdByName, removeCheckInToday } from './demoData.js';
 
 export { UPDATE_WORDS as W } from '../../../src/components/update/updateWords.js';
 
-/** The simulated new build and its version label (above APP_VERSION 1.15, so slides). */
-export const NEXT = { build: 'e2e-next', version: '1.16' };
+/** The simulated new build and its version label (above APP_VERSION 1.16, so slides). */
+export const NEXT = { build: 'e2e-next', version: '1.17' };
+/**
+ * Simran's slides with "seen" at '' (CONTRACT 33, What's new 1.16): 1.16's two (My leave) and
+ * 1.15's four, newest first, at most six.
+ */
+export const SLIDES = 6;
 /** The window's buttons ignore presses for 600 ms after it opens (U6), plus a little. */
 export const ARMED_MS = 700;
 

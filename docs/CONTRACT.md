@@ -33,6 +33,7 @@ contract is more specific than the guide, follow this contract.
   Paper background), dialogs (check-out with report pending, request a project, request an edit,
   correction request, decline with reason, attendance edit), the notification list, row menus,
   toasts, empty states and skeletons, the dark theme, and the < 1024 px layouts.
+- My leave and one Requests page (CONTRACT 33): `docs/design/requests-and-leave-prototype.html`.
 
 ### Checking your screen against the design
 
@@ -131,6 +132,8 @@ already in `ERROR_CODES`; for anything else pass `status` and `message` explicit
 
 - `@/lib/env` → `env` (parsed, frozen). `@/lib/db` → `db`, `parseJson`, `toJson`, `supportsSkipLocked`.
 - `@/lib/errors` → `AppError`, `validationError(fields, message)`, `ERROR_CODES`.
+  `REQUEST_ALREADY_HANDLED` (409) reads "This request was already decided or cancelled." for every
+  kind of request (CONTRACT 33; it was "Someone already handled this request.").
 - `@/lib/logger` → `logger` (pino). Never log tokens, cookies or report text.
 - `@/lib/permissions` → `can(user, key)`, `permissionsFor`, `ROLES`, `ROLE_LABELS`,
   `ROLE_DESCRIPTIONS`, `PERMISSIONS`, `PERMISSION_TABLE` (rows for the Roles screen).
@@ -166,7 +169,9 @@ already in `ERROR_CODES`; for anything else pass `status` and `message` explicit
 numFmt? }], rows }] })` → a download `Response` (return it from a `withRoute` handler).
 - Client IP in a Server Component: `clientIp({ headers: await headers() })` (`clientIp` from
   `@/lib/route` only reads `request.headers`).
-- `@/config/navigation` → `navigationFor(user, badges)`, `homePathFor(user)`.
+- `@/config/navigation` → `navigationFor(user, badges, features)` (`badges` = `getNavBadges`,
+  `{ requests, myTasks }`; `features` = `{ ask, summaries, leave }`, CONTRACT 20 and 33),
+  `homePathFor(user)`.
 - `src/lib/motion/` (CONTRACT 28, owner orchestrator after 1.13): `tokens`, `reducedMotion`,
   `animate`, `flip`, `clone`, `settle`, `commitMotion`, `useMotion`, `presence`.
 - The session user object (from `getSessionUser`/`requirePage`/`withRoute`):
@@ -267,6 +272,10 @@ checkInIp, checkOutIp, note, lateMinutes, isWorkingDay, checkoutStatus, source }
   `approveLeaveRequest`, `declineLeaveRequest`, `previewMyLeave`, `listMyLeaveRequests`,
   `listLeaveRequests`, `countWaitingLeave`, `leaveApproverOf`, `listWaitingLeave({ date })` →
   `[{ userId, part }]`, `waitingAskUserIds(date)`), through `leaveAskExports.js`.
+- Daybook 1.16 (CONTRACT 33): My leave (`getLeavePage({ user, year, status, request, entry })` →
+  `LeavePage | null`, `hasLeavePage(user)` → boolean, from `leavePage.js`) and Requests' leave
+  (`listLeaveForRequests({ viewer, view, since, limit })`, `countHandledLeave({ viewer, since })`
+  → number, through `leaveAskExports.js`).
 
 ### reports (owner: reports)
 
@@ -331,6 +340,9 @@ status, ip })`; `watchReportedDone` and `sendReportedDone` (called by the report
   page); `listOpenLines({ userIds, since, withAdmins, activeOnly, inProgressBy, limit })` (the
   open-lines read for both Tasks to watch cards, one person or many) replaces `listOpenTasks`;
   `getNavBadges` corrections also count waiting leave requests (CONTRACT 30).
+- `getNavBadges(user)` → `{ requests, myTasks }` (CONTRACT 33): `requests` counts every waiting
+  request of the five kinds this user may decide (leave, WFH, corrections, report edits, project
+  requests, never their own); `corrections` is gone, the badge is on Requests.
 
 ### timers (owner: timers)
 
@@ -384,6 +396,16 @@ bytes })` → a `ProjectFile` or a held `{ key }` (`db/demo` and tests, never a 
   attendance (`leaveApproverOf`, the leave request lists); writes only the person's `whatsNewSeen`
   preference. Nothing goes to Slack, AI, the bell, push or the audit log.
 
+### requests (owner: requests, CONTRACT 33)
+
+- `kindsFor(viewer)` → the kinds this person may decide, in the order `leave`, `wfh`,
+  `correction`, `edit`, `project`; `kindOfType(type, kinds)` → kind | null; `seenSinceOf()` →
+  'YYYY-MM-DD' | null (the three pure and client-safe, in `@/modules/requests/kinds`).
+- `listFor(viewer, { view, type })` → the Requests page's data; `recordViews({ viewer, items })` →
+  `{ stored }`; `seenForHandler({ viewer, kind, items })` and `seenForPerson({ approverIds, ids })`
+  → `{ ready, byId }` (`ready` false before migration 024).
+- Reads attendance, reports, projects and users (their services); writes only `request_views`.
+
 Until a module's owner finishes, `src/modules/<name>/` holds a stub with these signatures that
 returns empty data, so every page renders. Owners replace the stub completely.
 
@@ -412,7 +434,8 @@ projects → `projects/[id]/phase`, `deadline`, `phases/[phase]/dates`, `documen
 projects → `GET projects/[id]/files` (the picker), `POST projects/[id]/tasks/bulk`,
 `DELETE project-tasks/[id]/links/[fileId]` (28), projects → `POST project-tasks/[id]/work-status`
 (29), attendance → `leave-requests/**` (30), system → `version` (public) and `whats-new/**`
-(signed in; `whats-new/seen` refuses a body over 1 KB with 413 "That request is too large.") (31).
+(signed in; `whats-new/seen` refuses a body over 1 KB with 413 "That request is too large.") (31),
+requests → `request-views` (signed in; over 1 KB 413 "That request is too large.") (33).
 
 Downloads ("Download Excel" buttons) — each screen uses an endpoint its viewers are allowed to call:
 Team dashboard and Employee detail → `GET /api/exports/hours?from=&to=&userId=` (`export.hours`,
@@ -639,20 +662,28 @@ today? }`), the pure `workStatusLook.js` (the chip words and tones) and the rail
 | dashboards, shell (Daily reports, R)                     | `(app)/daily-reports/**`, `src/modules/dashboard/{dailyReports,dailyReportsRepo,dailyReportsView,dailyReportsGroups,dailyReportsKeys,watchLines}.js`, `src/config/navigation.js`, `src/components/NavIcon.jsx` (CONTRACT 30)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | reports, system (nudge, N)                               | `src/modules/reports/{missedReport,missedReportRule,missedRepo,service}.js`, `src/modules/slack/{queueDms,service}.js`, `src/worker/jobs/missingReportNudge.js`, `(app)/today/MissedReportStrip.jsx` (+ css), `(app)/settings/SlackSection.jsx` (CONTRACT 30)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | orchestrator (F)                                         | `tests/e2e/{leave-requests,blocked-and-due,daily-reports,missed-report,my-tasks-status,smoke,no-sideways-scroll}.spec.js`, `tests/e2e/support/{fixtures,demoData}.js` (CONTRACT 30)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| orchestrator (O first)                                   | `src/config/navigation.js` (the `leave` item, Requests `anyPermission` and `badgeRoles`, no Attendance badge, the orders), `src/components/NavIcon.jsx` (CalendarCheck), `src/components/AppFrame.jsx` (`features.leave`), `src/config/version.js` ('1.16'), `tests/unit/{navigation,appFrameLive}.test.js`; stubs: `src/modules/requests/{index,kinds}.js`, `src/modules/attendance/leavePage.js` and its export line in `src/modules/attendance/index.js` (CONTRACT 33)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| attendance, requests (server, RS)                        | `db/migrations/024_request_views.js`, `src/modules/requests/**` (after O's stubs), `api/request-views/route.js`, new `src/modules/attendance/{leavePage,leavePageRows,leaveNumbers,leaveBells,leaveAskPage,leaveAskPageRepo,leaveAskPersonRepo}.js`, `src/modules/attendance/{index,leaveAskExports,leaveAskRepo,leaveAskRules,leaveAsks,leaveAskDecisions,leave,wfh,corrections,decisions}.js`, new `src/modules/dashboard/{requestCounts,requestCountsRepo}.js`, `src/modules/dashboard/{service,repo,overview,requestsCard}.js`, `src/lib/errors.js` (one message), `src/modules/projects/requests.js` (`approversFor`, Q51; or new `projects/requestApprovers.js`), `db/demo/{requestViews,seedDemo}.js` (CONTRACT 33)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| attendance, requests (screens, RC)                       | `(app)/leave/**` (new), new `(app)/requests/{HandledList,SeenTracker,ViewSwitch,RequestsList}.jsx` (+ css) and `{requestCards,focusAfter,useSeen}.js`, `(app)/requests/page.js` and `{RequestsView,RequestCard,RecentlyHandled,ReportEditActions,ProjectRequestActions}.jsx` (+ css), new `(app)/attendance/RequestsLine.jsx` (+ css), `(app)/attendance/{page,attendanceData}.js` and `{AttendanceCards,CorrectionActions,LeaveRequestActions,WfhRequestActions}.jsx`, `(app)/today/LeaveLinks.jsx` (+ css); deletes `(app)/requests/AttendanceFixes.jsx`, `(app)/attendance/{WfhRequestsCard,LeaveRequestsCard}.jsx` and `CorrectionsCard` (CONTRACT 33)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| orchestrator (RJ, the join)                              | new `tests/e2e/requests-and-leave.spec.js` and `public/whats-new/1.16/*.webp` (8), `src/config/whatsNew.js` (the 1.16 entry), `src/modules/whatsNew/rules.js` (`handlesRequests`, `admin`, `handles`), `tests/unit/{whatsNewConfig,whatsNewRules,whatsNewShapes}.test.js`, `tests/services/{whatsNew,whatsNewRoute}.test.js`, the changed e2e specs and `tests/e2e/support/{update,fixtures,demoData}.js` (CONTRACT 33)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| orchestrator (O last)                                    | `.github/workflows/migration-check.yml`, `README.md`, `tests/unit/hostScripts.test.js`, `docs/CONTRACT.md` (section 33 and its Other section edits), `docs/design/requests-and-leave-prototype.html` (CONTRACT 33)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 
 Every page starts with `const user = await requirePage('<permission>')`, renders `<TopBar ... />`
 then its blocks, has a loading skeleton (`loading.js`) and empty states. Page permissions:
 /today `attendance.self`, /report and /log `report.self`, /projects `project.request`
 (`project.manage` holders see the PM view), /projects/[id] `project.request` (`team.view` holders
 see the PM view, active members the member view, anyone else 404; CONTRACT 27), /team `team.view`,
-/requests `project_request.handle`, /attendance `attendance.view_all`, /attendance/missing and
+/requests any of `project_request.handle`, `attendance.correct`, `report.approve_edit` (CONTRACT
+33), /attendance `attendance.view_all`, /attendance/missing and
 /attendance/holidays `attendance.view_all`, /attendance/month, /attendance/people/[userId] and
 /attendance/leave `attendance.correct` (CONTRACT 25), /people `people.manage`, /overview
 `overview.view`, /settings `settings.manage`, /settings/roles `roles.manage`, /my-settings any
 signed-in person (`requireUser()`), /my-tasks `project.manage` (PMs and Admins; CONTRACT 28).
 `/my-tasks` reads `view`, `tab`, `period`, `group`, `project`, `task` from the address
 (CONTRACT 29). /daily-reports `team.view` (PMs and Admins); it reads `date`, `group`, `mine`,
-`blocked` from the address (CONTRACT 30).
+`blocked` from the address (CONTRACT 30). /leave `attendance.self`, people who can ask for leave
+only; it reads `year`, `status`, `request`, `entry` from the address, and /requests reads `view`
+and `type` (CONTRACT 33).
 
 ## 10. Tests
 
@@ -1120,7 +1151,8 @@ home needs HR's approval**. Two settings (Settings → Check-in), both booleans:
   (`REQUEST_ALREADY_PENDING` with fields). Notifies the approvers — HR (`hrRecipients`, or the
   Admins when there is no other HR; an HR person's own request goes to the Admins; an Admin's to the
   other Admins, CONTRACT 16) — type `wfh_request.created` ("Vishal Saini asked to work from home on
-  Tue, 14 Oct", body = reason, link `/attendance#wfh`), plus a Slack DM to them with setting key
+  Tue, 14 Oct", body = reason, link `/attendance#wfh`; since CONTRACT 33
+  `/requests?type=wfh#request-wfh-<id>`), plus a Slack DM to them with setting key
   `slackRequestsNotify`. Audit `wfh_request.create`.
 - **Approve / decline** (`approveWfh({ actor, id, ip })`, `declineWfh({ actor, id, reason, ip })`,
   `attendance.correct`): not your own request (`FORBIDDEN`), only pending ones
@@ -1133,7 +1165,8 @@ home needs HR's approval**. Two settings (Settings → Check-in), both booleans:
   `fromDate` after today. Audit `wfh_request.cancel`.
 - **Reads**: `listWfhRequests({ viewer, status?, userId?, limit, offset })` (approvers: everyone's,
   Admins hidden for non-Admins; others: their own), `countPendingWfh({ viewer })` (added to the
-  Attendance nav badge, the same badge as corrections), `getWfhForDay(userId, workDate)` →
+  Attendance nav badge, the same badge as corrections; since CONTRACT 33 the requests are counted
+  in the Requests badge), `getWfhForDay(userId, workDate)` →
   `{ required, approved: request | null, pending: request[] }`. Dates in rows are 'YYYY-MM-DD';
   rows carry `{ id, user: { id, name, initials, designation, role, status }, fromDate, toDate,
 reason, status, handledBy: { id, name } | null, handledAt, declineReason, createdAt }`.
@@ -1159,7 +1192,8 @@ reason, status, handledBy: { id, name } | null, handledAt, declineReason, create
   when there are pending requests or ones handled in the last 7 days: person, dates ("Tue, 14 Oct"
   or "Tue, 14 – Thu, 16 Oct"), reason, **Approve** / **Decline** (dialog with a reason); handled ones
   show their status. The nav badge counts pending corrections + pending WFH requests + waiting
-  leave requests (CONTRACT 30).
+  leave requests (CONTRACT 30). Since CONTRACT 33 the card is gone: WFH requests wait on Requests
+  (`/requests?type=wfh`), Attendance keeps one line, and the Requests badge counts them.
 - **Settings → Check-in**: toggles "Office check-in from any network" (help "Turn on while the
   office network isn't set up. Everyone can check in as Office from anywhere.") and "Working from
   home needs HR approval" (help "People ask HR first. HR and Admins don't need approval.").
@@ -1783,12 +1817,12 @@ Two small asks from the owner, shipped first (the to-do and unfinished-task sugg
 
 ### Request 1: the Pending requests card is a link
 
-- **Counts follow the viewer.** `getOverview({ viewer, ... })` takes the viewer and counts with `reports.countPendingEditRequestsFor(viewer)` and `projects.countPendingRequestsFor(viewer)` (CONTRACT §6), plus `attendance.countPendingCorrections({ viewer })` when the viewer has `attendance.correct` (0 otherwise), instead of the company-wide `countRequests` (which also counted the Admin's own edit requests that `/requests` hides). So the card's number and the page agree.
-- `requestsKpi(counts, viewer)` (`src/modules/dashboard/requestsCard.js`, pure, with `requestsSub` and `requestsHref`; `overview.js` re-exports all three) adds `href`: `'/attendance'` when `edits + projects` is 0 and `corrections` is above 0 (fixes are handled there), otherwise `'/requests'` (also at 0, so the card behaves the same every time). The `href` is set only when `can(viewer, 'project_request.handle')` (for `/requests`) or `can(viewer, 'attendance.correct')` (for `/attendance`); otherwise the card is not a link.
-- **Sub text** counts what is waiting, leaving out zeros, joined with ", ": "2 edits, 1 new project, 1 fix", "1 edit", "3 fixes", "2 new projects". At 0: "Nothing waiting". It may wrap under the number, like "Monday to today".
+- **Counts follow the viewer.** `getOverview({ viewer, ... })` takes the viewer and counts with `reports.countPendingEditRequestsFor(viewer)` and `projects.countPendingRequestsFor(viewer)` (CONTRACT §6), plus `attendance.countPendingCorrections({ viewer })` when the viewer has `attendance.correct` (0 otherwise), instead of the company-wide `countRequests` (which also counted the Admin's own edit requests that `/requests` hides). So the card's number and the page agree. Since CONTRACT 33 the card counts all five kinds in the viewer's scope (leave, WFH, corrections, report edits, project requests: `dashboard/requestCounts.js` `waitingCounts`, the Requests badge's counts) and links `/requests`.
+- `requestsKpi(counts, viewer)` (`src/modules/dashboard/requestsCard.js`, pure, with `requestsSub` and `requestsHref`; `overview.js` re-exports all three) adds `href`: `'/attendance'` when `edits + projects` is 0 and `corrections` is above 0 (fixes are handled there), otherwise `'/requests'` (also at 0, so the card behaves the same every time). The `href` is set only when `can(viewer, 'project_request.handle')` (for `/requests`) or `can(viewer, 'attendance.correct')` (for `/attendance`); otherwise the card is not a link. Since CONTRACT 33 `requestsHref(counts, viewer)` is `'/requests'` whenever `kindsFor(viewer)` isn't empty, else undefined (no `/attendance` case: fixes are on Requests).
+- **Sub text** counts what is waiting, leaving out zeros, joined with ", ": "2 edits, 1 new project, 1 fix", "1 edit", "3 fixes", "2 new projects". At 0: "Nothing waiting". It may wrap under the number, like "Monday to today". Since CONTRACT 33 it names at most two kinds, then " and N more requests" (CONTRACT 33 Words, Overview).
 - **Kpi gets one prop** (ui-kit): `trailing` (an element shown at the top right, level with the label; the label gets right padding when it is set). CONTRACT §8's Kpi line lists `as`, `href` (passed through) and `trailing`.
 - `overview/page.js` renders a KPI with `href` as `<Kpi as={Link} href={kpi.href} className={styles.kpiLink} trailing={<ChevronRight size={18} strokeWidth={1.8} />} ...>`. `.kpiLink`: `color: inherit; transition: border-color 120ms`; the chevron is `--muted`. At rest only the chevron is new (artboard 11 otherwise unchanged). Hover: border `--line-dashed`, chevron `--ink`, no underline (`a:hover` in `globals.css` underlines, so set `text-decoration: none`). Focus: the global ring (the `<a>` is the card, so the ring follows its radius). The accessible name is the card's text ("Pending requests 4 2 edits, 1 new project, 1 fix").
-- **Requests page** (projects, `RequestsView.jsx` renders `AttendanceFixes.jsx`): when the viewer has `attendance.correct` and corrections are pending, a muted line under the pills: "1 attendance fix is waiting on Attendance." with "Open attendance" as a text link (plural "3 attendance fixes are waiting on Attendance."). No "Back" link: the Admin's sidebar has Overview. The Admin's sidebar has no Requests item, so nothing is highlighted on `/requests`; that is accepted.
+- **Requests page** (projects, `RequestsView.jsx` renders `AttendanceFixes.jsx`): when the viewer has `attendance.correct` and corrections are pending, a muted line under the pills: "1 attendance fix is waiting on Attendance." with "Open attendance" as a text link (plural "3 attendance fixes are waiting on Attendance."). No "Back" link: the Admin's sidebar has Overview. The Admin's sidebar has no Requests item, so nothing is highlighted on `/requests`; that is accepted. Since CONTRACT 33 this line is gone (`AttendanceFixes.jsx` is deleted: corrections wait on Requests) and the Admin's sidebar has Requests.
 
 ### Request 2: yellow and more colours
 
@@ -1814,7 +1848,7 @@ Two small asks from the owner, shipped first (the to-do and unfinished-task sugg
 
 ### Tests and version
 
-Unit: `projectColors` (normalise, presets, every `MORE_COLORS` passes, too light, too dark, `projectColorStyle` ignores bad values), the KPI sub ("1 new project", "Nothing waiting") and `href` (corrections only goes to `/attendance`, no permission gives no `href`). Services (`DB_NAME=daybook_test_<n>`): colours (yellow, palette hex, too light, too dark, invalid, uppercase hex is lowercased; before the migration a yellow or hex is refused with the message and nothing is written, also with a non-strict `sql_mode`); the overview count leaves out the Admin's own pending edit request. `themeFallback.test.js` covers the new tokens. E2E (`tests/e2e/colors.spec.js`): the Admin clicks Pending requests and lands on `/requests`; a PM picks Yellow, then Plum from More colours, presses Escape in the panel and the drawer stays open, saves, and sees the label on the list. `APP_VERSION` '1.08'.
+Unit: `projectColors` (normalise, presets, every `MORE_COLORS` passes, too light, too dark, `projectColorStyle` ignores bad values), the KPI sub ("1 new project", "Nothing waiting") and `href` (corrections only goes to `/attendance`, no permission gives no `href`; since CONTRACT 33 every count links `/requests`, the corrections' Needs attention line `/requests?type=corrections`). Services (`DB_NAME=daybook_test_<n>`): colours (yellow, palette hex, too light, too dark, invalid, uppercase hex is lowercased; before the migration a yellow or hex is refused with the message and nothing is written, also with a non-strict `sql_mode`); the overview count leaves out the Admin's own pending edit request. `themeFallback.test.js` covers the new tokens. E2E (`tests/e2e/colors.spec.js`): the Admin clicks Pending requests and lands on `/requests`; a PM picks Yellow, then Plum from More colours, presses Escape in the panel and the drawer stays open, saves, and sees the label on the list. `APP_VERSION` '1.08'.
 
 Also update CONTRACT §8 (`Kpi` `as`/`href`/`trailing`; colour props accept a custom hex) and §9 (the owner rows above).
 
@@ -3781,7 +3815,8 @@ part, paid, leaveType }`.
   "Neha Kapoor marked leave for you: Mon, 23 – Wed, 25 Nov" (", first half" for a half), body
   "Casual, paid."; `leave.changed` "Neha Kapoor changed your leave: Mon, 23 – Tue, 24 Nov", same
   body; `leave.removed` "Neha Kapoor removed your leave on Mon, 23 – Wed, 25 Nov". The note is never
-  in the notification. No Slack.
+  in the notification. No Slack. Since CONTRACT 33 (Q43) `leave.marked` and `leave.changed`
+  link `/leave?entry=<id>` (My leave at that leave); `leave.removed` keeps this link.
 
 #### On Attendance (`/attendance`)
 
@@ -14263,7 +14298,8 @@ The server's date wins: a page left open over midnight sends for the new day.
 Inside the request's transaction, `notifications.notify` once, to `pickWfhApprovers(pools, user)`:
 type `leave_request.created`, title `${user.name} asked for leave on ${days}` (days as
 `leaveDaysText`: "Mon, 23 – Wed, 25 Nov", "Fri, 20 Nov, first half"), body `null`, link
-`/attendance#leave-requests` (`notify` has no related fields: `notifySchema` keeps only `userIds`,
+`/attendance#leave-requests`, since CONTRACT 33 Q43 `/requests?type=leave#request-leave-<id>`
+(`notify` has no related fields: `notifySchema` keeps only `userIds`,
 `type`, `title`, `body`, `link`; the link is the only pointer). Never the type, never the reason
 (both are health data on a lock screen; desktop push sends title and body; the person's own
 approved notice names the type, as `leave.marked` does, L11). Sick today sends the same title. No
@@ -14278,8 +14314,8 @@ approved notice names the type, as `leave.marked` does, L11). Sick today sends t
 3. Read the request (no lock). Missing, an Admin's for a non-Admin, or one whose person can't ask
    now (inactive, not tracking, or a PM; Words, Leave request): `NOT_FOUND` "That request no longer
    exists." Own: `FORBIDDEN` "You can't handle your own
-   request." Not waiting: `REQUEST_ALREADY_HANDLED` (default message "Someone already handled this
-   request.").
+   request." Not waiting: `REQUEST_ALREADY_HANDLED` (default message "This request was already
+   decided or cancelled.", CONTRACT 33; 1.15 said "Someone already handled this request.").
 4. `checkLeavePerson({ actor, userId })` and `checkWorkingDays(person, days)` from leave.js (same
    messages as Mark leave).
 5. `guard018Write('calendar', () => guard022Write(() => repo.transaction(…, REPEATABLE)))`:
@@ -14378,6 +14414,9 @@ today. It never writes and never locks. The preview gains `hours` (CONTRACT 32 A
 
 - The approved body gains "{Type}, {pay}. The hours differ from your request." (CONTRACT 32
   H29), for example `Casual, paid. The hours differ from your request.`
+- The links are CONTRACT 33 Q43's: `leave_request.created` →
+  `/requests?type=leave#request-leave-<id>`; `leave_request.approved` and `.declined` →
+  `/leave?request=<id>`. Bells sent before 1.16 keep their links, which still land (Q44).
 - Never HR's leave note, never the asker's reason to anyone but HR and Admins.
 - Dedupe: each notice follows one status change of one row, guarded by `WHERE status='waiting'`,
   so it can't repeat. No dedupe key needed.
@@ -15089,6 +15128,11 @@ Only for `attendance.correct`, right under the Work from home requests card, ful
 grid. Left out when it has no waiting and no handled requests (as WFH's). A server component, the
 WFH card's CSS module plus `LeaveRequestsCard.module.css` for its own lines.
 
+Since CONTRACT 33 this card lives on Requests (`/requests?type=leave`, the 1.15 `RequestCard` with
+`LeaveRequestActions`; `LeaveRequestsCard.jsx` is deleted) and Attendance keeps one line with
+`id="leave-requests"`. Focus after Approve or Decline follows Q36 (the next card's title, else the
+previous one's, else the empty heading) instead of `#leave-requests`.
+
 - Card: `<section id="leave-requests" tabIndex={-1} aria-labelledby=…>`, title `Leave requests`,
   Badge `2 waiting` when above 0 (`countWaitingLeave`: never the viewer's own, as WFH). Only
   requests that count show as waiting (Words, Leave request: a person who became a PM, stopped
@@ -15133,7 +15177,7 @@ needed, and pick paid or unpaid.`
 - Footer: `Cancel` and `Approve` (disabled when the preview blocks). No Delete.
 - POST `/api/leave-requests/:id/approve` with `leaveBody(form)` without `userId`.
 - Success: toast `Leave approved`, body `Priya Sharma, Mon, 23 – Wed, 25 Nov` (the entry's days).
-  Close, refresh, focus to `#leave-requests`.
+  Close, refresh, focus to `#leave-requests` (CONTRACT 33: Q36 instead).
 - Stale (`REQUEST_ALREADY_HANDLED`, 404): toast the server's sentence, close, refresh. Other errors
   as Mark leave (under fields or `.formError`).
 
@@ -15147,7 +15191,7 @@ Tone danger, width 460.
 - Field: `Reply (optional)`, Textarea 3 rows, `maxLength` 300, help `Priya sees this.` (first name).
 - Footer: `Cancel` and `Decline` (danger).
 - Success: toast `Request declined`, body `Priya Sharma gets a notification.` Close, refresh, focus
-  to `#leave-requests`.
+  to `#leave-requests` (CONTRACT 33: Q36 instead).
 - Stale: as Approve.
 
 #### Attendance: Everyone table (`attendance { step: 'everyone-asked' }`; LU: `dayRows.js`, `attendanceData.js`)
@@ -15164,6 +15208,9 @@ waiting list; no extra query). PMs never get the Set.
   (O), with `leave` from `attendance.countWaitingLeave({ viewer: user })` (LS) run next to
   `repo.countNavBadges` in a `Promise.all`, never inside its single SELECT (a missing table there
   wipes every badge). `navigation.js` needs no badge change (the badge already shows `corrections`).
+- Since CONTRACT 33 (Q41) the badge is Requests': `getNavBadges` returns `{ requests, myTasks }`,
+  `requests` counting the five kinds (the guarded leave count still beside the one SELECT), and
+  the Attendance item has no badge.
 - Bell items of the three leave types use the calendar icon (group `calendar`).
 
 #### The task window: Blocked tells who was told (`task { mode: 'today', step: 'blocked-told' }`; T: `src/components/task/workStatusView.js`)
@@ -15294,7 +15341,8 @@ is still missing.". Its label is unchanged. (No prototype frame: a text change o
 The bell list and the live preview card show the six types like the others of their group:
 
 - `leave_request.created` (calendar icon): "Priya Sharma asked for leave on Mon, 23 – Wed, 25 Nov";
-  clicking opens `/attendance#leave-requests` (the card, focusable).
+  clicking opens `/attendance#leave-requests` (the card, focusable); since CONTRACT 33 Q43 it opens
+  `/requests?type=leave#request-leave-<id>`.
 - `leave_request.approved`: "Leave approved for Mon, 23 – Wed, 25 Nov" · "Casual, paid.".
 - `leave_request.declined`: "Leave declined for Mon, 23 – Wed, 25 Nov" · "We need you on the
   release day.".
@@ -16700,6 +16748,8 @@ rule of DECIDED, Who sees and does what, or Every message.
   2027."). The demo's "marked leave for you" bells (`db/demo/hrTools.js`) pass the day Neha
   marked the leave, the app's today at that moment. `tests/unit/leaveYearLines.test.js`,
   `tests/services/attendanceLeaveYearScreens.test.js` and `tests/unit/demoHrTools.test.js` pin it.
+  My leave's `{when}` (`whenLabel(at, tz, today)`: `sentLabel` with `withYear`, without "Sent ")
+  follows the same rule (CONTRACT 33).
 
 **LU (leave screens)**
 
@@ -17096,8 +17146,8 @@ rule of DECIDED, Who sees and does what, or Every message.
 - **e2e and the clock**: the strip only exists before the lock and after a working day; the spec
   moves the lock setting and skips on Mondays and after holidays. `todo.spec.js` closes Deepak's
   blocked line; the 1.15 specs use Ankit's, which no spec closes.
-- **Demo waiting requests** raise HR's and the Admin's Attendance badge; any e2e that pins that
-  number changes (F checks).
+- **Demo waiting requests** raise HR's and the Admin's Attendance badge (since CONTRACT 33 the
+  Requests badge, Q41); any e2e that pins that number changes (F checks).
 - **Hash anchor**: when Today's card has no rows (the task changed after the bell), the link lands at
   the top of Today.
 - **O's first pass is large** (migration, alerts, `notifyEach`, both job lines, the Today wiring, the
@@ -17716,7 +17766,9 @@ later, popup, mode, cover, tab }`.
 'other-admin' }` of pairs; `picture` is a file name in `public/whats-new/<version>/` or
   `{ pm, admin }` / `{ hr, admin, 'other-admin' }` of names; `alt` likewise. Slide order in the
   array is the order people see. `since` is the day O commits the version (yyyy-mm-dd, company
-  zone). A version with no slides isn't listed.
+  zone). A version with no slides isn't listed. CONTRACT 33 adds an optional `retiredIn: 'X'`: a
+  slide a later version made untrue stops showing once `APP_VERSION` is X or above
+  (`rules.js` `isRetired`), in every deck; 1.15's `leave-requests` has `retiredIn: '1.16'`.
 - **W2 Who sees which slide** (rules in `whatsNew/rules.js`, facts from the session user):
 
   | `show`               | Rule                                                                                                                                                        |
@@ -17743,6 +17795,9 @@ later, popup, mode, cover, tab }`.
   `leaveReady` is false while migration 022 isn't in (`attendance.listMyLeaveRequests({ user })`, or
   for `attendance.correct` holders `listLeaveRequests({ viewer: user, limit: 1 })`, answers `null`):
   then the leave slides drop out, as Today and Attendance hide their leave parts.
+  CONTRACT 33 adds the rules `handlesRequests` (active and `requests.kindsFor(user)` not empty)
+  and `admin` (active Admin), and the fact `handles` (`'attendance'`, `'edits'` or null) that
+  `pick` tries before the approver key (§33, What's new 1.16).
 
 - **W3 Unseen versions.** Versions `v` in `WHATS_NEW` with `seen < v <= APP_VERSION`, and `since`
   later than the day the person's account was created (`users.createdAtOf`, company zone; unknown
@@ -17952,6 +18007,8 @@ export function factsOf(user, approver) {}
 export function unseenVersions({ entries, seen, current, joinedOn }) {}
 /** W1, W2, W3: the person's slides of these versions, at most 6. @returns {Slide[]} */
 export function slidesFor({ entries, versions, facts }) {}
+// CONTRACT 33: slidesFor and leaveRulesIn also take `current` (APP_VERSION by default) and skip
+// what isRetired(slide, current) says.
 export function deckTitle(versions) {}
 /** @typedef {{ id: string, title: string, lines: [string, string],
  *   picture: { src: string, alt: string, width: 840, height: 480 } }} Slide */
@@ -20146,3 +20203,1532 @@ Filled in by LJ at the join (22 Dec 2026) from the builders' notes and a read of
   keep working, since no column moves.
 - **The team board tag** depends on the board's refresh: it shows within one live refresh of F
   and goes within one of T.
+
+## 33. My leave, one Requests page and Seen (company request, Daybook 1.16)
+
+> Owner, 23 Dec: "Give everyone a Leave menu with all their leave and every request's steps. Put
+> every request HR and the Admins decide on one Requests page, show who has seen it, and keep
+> Today as it is."
+
+DECIDED (owner, `scratch/requests-116/final.md` and the two changes of 23 Dec, which win):
+
+1. **No "My requests"** page, tab or item anywhere.
+2. **A leave item and page** (`/leave`) for everyone who can ask for leave: people who check in,
+   HR, and an Admin who checks in when there is another Admin. It holds the Ask for leave button
+   (the 1.15 `LeaveAskDialog`), three numbers (Taken this year, Coming up, Waiting) and one list of
+   all their leave: every request (Sick today and hours too) with its status and steps, plus leave
+   HR marked. Waiting first, then coming up, then earlier. Status filters with counts, 20 at a
+   time, a previous leave year, Cancel on a waiting request. Type and pay only on approved leave;
+   never HR's private note. Leave decision bells open it at that request. The item and page are
+   named **My leave** (open point 1: the owner said "Leave"; HR and Admins already have a page
+   called Leave, `attendance/leave/page.js:15`).
+3. **WFH, corrections and report edits** keep their status where it is today for the person
+   (Today lines, My log). No new page for them.
+4. **Today stays as in 1.15.** No button at its top. The only change: the "Taking leave?" line
+   links to My leave.
+5. **One Requests page** for PMs, HR and Admins, each with their kinds (final.md Part 3): PM =
+   report edits (own people) and new projects; HR = leave, WFH, corrections, never an Admin's;
+   Admin = all five. Nobody sees their own request there. HR and Admins get Waiting / Handled
+   (last 30 days); PMs keep the page as today. The same approve and decline forms.
+6. **New tag** and **"Seen by Neha"** for handlers. Seen counts when someone who may decide has the
+   request on screen for 2 s, or presses Approve or Decline on it. The person sees Seen only on My
+   leave, as "Seen by HR" (or "Seen by an Admin", "Seen by another Admin": the words of "Waiting
+   for …").
+7. **Attendance** loses its leave, WFH and correction request cards (they move to Requests) and
+   keeps one line "N requests are waiting for you. Open Requests". **One badge**, on Requests.
+   The Overview "Pending requests" card counts all five kinds and opens Requests.
+8. **Migration 024**: one table, `request_views`, for every kind, guarded as 022 and 023; Seen is
+   hidden until it runs.
+9. **"Declined"** is the one word for no, corrections too. No new notification types or sounds:
+   only links change. Nothing new to Slack or the AI.
+10. `APP_VERSION` '1.16' and What's new 1.16 slides per role.
+11. **Privacy stays exactly as now** (final.md E 13-18; §30 DECIDED e to i, `CONTRACT.md:13712-13725`):
+    PMs never see leave, WFH or corrections; HR never sees report edits, report content, screen
+    time or an Admin's requests; nobody sees their own request on Requests; the person never sees
+    HR's private leave note.
+12. **New project requests reach every Admin too** (owner, 23 Dec, after the design: "admin can
+    also aprrove the request ceo get the bell too also add in this 1.16"). The bell (and the Slack
+    DM, as Admins get today when the person has no PM) goes to the person's PM and to every active
+    Admin, the CEO included. Admins already approve on Requests (`project_request.handle`). Rule
+    Q51.
+
+Written against the 1.15 code (commit 2c20f4e). The facts maps are
+`scratch/design-1.16/requests/map-server.md` and `map-screens.md`; the clickable mock is
+`scratch/design-1.16/requests/mock.html` (15 screens, `?screen=`), its shots in `shots/`.
+
+**Builders.** O first (navigation, version, stubs), then RS (server, data, migration, demo data,
+bell links) and RC (screens) in parallel, then RJ (join, e2e, What's new 1.16), then O last
+(README, CONTRACT, prototype). Files and owners below; no file is in two rows (O's stubs become
+RS's files, the §6 stub rule).
+
+**Design.** The mock is the design: the same tokens and module CSS as the app, the demo people,
+the demo day Wed, 23 Dec 2026, shown as on or after the release day. O copies it to
+`docs/design/requests-and-leave-prototype.html` last.
+
+> **Company rule (new):** a person's leave and leave requests are theirs and their approvers'.
+> My leave shows the person their own leave only. Requests shows a handler only the kinds and
+> people they may decide. "Seen" is stored only for people who may decide that request.
+
+### Who sees and does what
+
+| Person                                   | My leave item and page                                                                                          | Requests item and page                                                                 | Attendance                                     |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- | ---------------------------------------------- |
+| Employee who checks in                   | Yes. Asks go to HR (or the Admins when there is no HR person).                                                  | No (no kinds; `/requests` is `/no-access`).                                            | No (as now).                                   |
+| Employee who doesn't check in            | No (`canAsk` false; `/leave` is `/no-access`).                                                                  | No.                                                                                    | No.                                            |
+| HR                                       | Yes. Asks go to the Admins (else another HR person, 1.15). The team line points to Requests.                    | Yes: leave, WFH, corrections; never an Admin's or their own. Waiting / Handled. Badge. | One line in place of the three request cards.  |
+| PM                                       | No (PMs don't check in).                                                                                        | As in 1.15 (report edits of their people, new projects), plus New and Seen by. Badge.  | As now (no request cards there before either). |
+| Admin who checks in, another Admin there | Yes. Asks go to the other Admins. The team line.                                                                | Yes: all five kinds, never their own. Waiting / Handled. Badge.                        | One line.                                      |
+| The only Admin who checks in             | No item. `/leave` opens (they can ask); the Ask button is replaced by "No one else can approve your leave yet." | Yes: all five kinds, never their own. Badge.                                           | One line.                                      |
+| CEO (an Admin who doesn't check in)      | No.                                                                                                             | Yes: all five kinds. Badge.                                                            | One line.                                      |
+
+### Words
+
+Exact strings. Sentence case, no dash as punctuation (the "–" of a date range is the only
+exception), no emoji. `{days}` is `leaveDaysText(days, today)` (`leaveRules.js:174-185`: "Thu, 24
+Dec, 2:00 PM to 4:00 PM", "Thu, 31 Dec, first half", "Thu, 31 Dec 2026 – Fri, 1 Jan 2027").
+`{when}` is the new `whenLabel(at, tz, today)` ("today at 10:12", "yesterday at 6:20 PM", "Mon, 21
+Dec at 9:30", "Mon, 14 Dec 2025 at 11:05"): `wfhCard.js:33-40` `sentLabel` with `withYear` and
+without "Sent " (morning times without "AM"). `{amount}` is `formatAmount` (`leaveHours.js:281`;
+a half day is its minutes, never "0.5 days", §32 H33, H34). `{approver}` is
+`askWords(approver).who` (`today/leaveAskOptions.js:15-52`): "HR", "an Admin", "another Admin".
+`{type}` is `casual`, `sick` or `other`; `{Type}` the same capitalised.
+
+**Sidebar**
+
+| Where      | Words                                   |
+| ---------- | --------------------------------------- |
+| New item   | `My leave` (icon CalendarCheck)         |
+| Requests   | `Requests` (now also for HR and Admins) |
+| Badge word | ` waiting` (visually hidden, as now)    |
+
+**My leave** (`/leave`)
+
+| Where                              | Words                                                                                                                                      |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| Title, metadata title              | `My leave`                                                                                                                                 |
+| Subtitle                           | current year `Your leave from 1 Jan 2026`; past year `Your leave in 2025`                                                                  |
+| Year switch (`DateSwitcher`)       | label `2026`; arrows `Leave in 2025`, `Leave in 2027` (aria labels)                                                                        |
+| Button                             | `Ask for leave` (opens `LeaveAskDialog` with its 1.15 words)                                                                               |
+| No approver                        | `No one else can approve your leave yet.` (in place of the button)                                                                         |
+| Team line (`attendance.correct`)   | `Leave requests from your team are on ` then link `Requests` then `.`                                                                      |
+| Number 1                           | `Taken this year`, footer `Since 1 Jan`; past year `Taken in 2025`, footer `1 Jan – 31 Dec 2025`                                           |
+| Number 2                           | `Coming up`, footer `Next: Thu, 31 Dec` or `Nothing planned`                                                                               |
+| Number 3                           | `Waiting`, footer `1 request waiting for {approver}`, `2 requests waiting for {approver}`, `Nothing waiting`                               |
+| Number value                       | `{amount}`; `0` when nothing                                                                                                               |
+| Filters (label `Status`)           | `All (9)`, `Waiting (1)`, `Approved (5)`, `Declined (1)`, `Cancelled (1)`, `Removed (1)`                                                   |
+| List card title                    | `Your leave` (All); `Waiting`, `Approved`, `Declined`, `Cancelled`, `Removed` (one filter)                                                 |
+| Group headings (All, current year) | `Waiting`, `Coming up`, `Earlier`                                                                                                          |
+| Row title                          | `{days}`: the entry's for Approved and Marked rows, the request's for the rest                                                             |
+| Row kind, with type and pay        | `Casual leave, paid · 1 day`, `Casual leave, unpaid · 4h 30m` (the entry's type, pay and amount; Approved and Marked rows)                 |
+| Row kind, asked type only          | `Casual leave · 2h`, `Sick leave · 1 day`, `Other leave · 2 days` (the request's type and amount); a "part of" row: `Casual leave`         |
+| Row reason                         | their own reason, as typed                                                                                                                 |
+| Step, sent                         | `Sent {when}` ("Sent yesterday at 6:20 PM")                                                                                                |
+| Step, seen (waiting only)          | `Seen by {approver}, {when}` ("Seen by HR, today at 10:12"); `Not seen yet`                                                                |
+| Step, waiting                      | `Waiting for {approver}`                                                                                                                   |
+| Step, approved                     | `Approved by Neha, Tue, 15 Dec at 9:40`                                                                                                    |
+| Asked line (approved)              | `You asked for {type} leave on {days}.` then ` The days differ from your request.` or ` The hours differ from your request.` when they do  |
+| Also line (shared entry, first)    | `Also answers your request for Tue, 22 Dec.`; two or more: `Also answers your requests for Tue, 22 Dec and Wed, 23 Dec.` (`A, B and C`)    |
+| Part of line (shared entry, rest)  | `Approved as part of your leave for Mon, 21 – Fri, 25 Dec.`                                                                                |
+| Step, declined                     | `Declined by Neha, yesterday at 11:35`, then `Neha Gupta said: “The app goes to the store that day …”` (the decider's full name, as Today) |
+| Step, cancelled                    | `Cancelled by you, Mon, 23 Nov at 10:30`                                                                                                   |
+| Step, marked                       | `Marked by Neha, Tue, 15 Dec at 4:10 PM`                                                                                                   |
+| Removed line                       | `Approved, then removed.`                                                                                                                  |
+| Status pill                        | `Waiting`, `Approved`, `Marked`, `Declined`, `Cancelled`, `Removed`                                                                        |
+| Cancel                             | `Cancel`, aria `Cancel your leave request for {days}` (opens `LeaveAskCancelDialog`, its 1.15 words)                                       |
+| More                               | `Show more`, beside it `Showing 20 of 34`                                                                                                  |
+| Empty, current year                | `No leave yet` / `Leave you ask for, and leave marked for you, shows here.` (no button: the header has it)                                 |
+| Empty, past year                   | `No leave in 2025` / `Nothing was asked for or marked that year.`                                                                          |
+| Empty, one filter, current year    | `Nothing waiting.`, `No approved leave yet.`, `No declined requests.`, `No cancelled requests.`, `No removed leave.`                       |
+| Empty, one filter, past year       | `No approved leave in 2025.`, `No declined requests in 2025.`, `No cancelled requests in 2025.`, `No removed leave in 2025.`               |
+| Toasts                             | Ask and Cancel: their 1.15 toasts (`Request sent to HR`, `Request cancelled`); out of date: the server sentence (States)                   |
+
+Names in steps are first names (the first word of `users.name`), as final.md B; the reply line
+uses the full name (as Today's lines and the 1.15 bell). The person never sees a Seen name.
+
+**Requests** (`/requests`)
+
+| Where                          | Words                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Title, subtitle                | `Requests`; `{N} waiting for you` or `Nothing waiting for you` (as now; the same N in both views)                                                                                                                                                                                                                                                                                                                                                    |
+| View switch (HR, Admin)        | `Waiting`, `Handled` (`Segmented`, links, aria `Show`)                                                                                                                                                                                                                                                                                                                                                                                               |
+| Filters (label `Request type`) | `All (6)`, `Leave (3)`, `Work from home (1)`, `Corrections (2)`, `Report edits (2)`, `New projects (1)`: the viewer's kinds, in this order, `(0)` too                                                                                                                                                                                                                                                                                                |
+| Kind tags                      | `Leave`, `Work from home`, `Correction`, `Report edit`, `Project request` (was `New project` on the 1.15 card; the filter keeps `New projects`)                                                                                                                                                                                                                                                                                                      |
+| New                            | `New` (a solid tag with a dot)                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| Day tags                       | leave `Today`, `Past` (`leaveRequestsCard.js` `tagOf`); work from home `Today`                                                                                                                                                                                                                                                                                                                                                                       |
+| Card title, leave              | `Asked for {type} leave on {days}` ("Asked for casual leave on Thu, 24 Dec, 2:00 PM to 4:00 PM")                                                                                                                                                                                                                                                                                                                                                     |
+| Card title, WFH                | `Asked to work from home on Tue, 29 – Wed, 30 Dec` (`formatDayRange` with today)                                                                                                                                                                                                                                                                                                                                                                     |
+| Card title, correction         | `Asked to fix the check-in for Wed, 23 Dec`, `Asked to fix the check-out for Tue, 22 Dec`, `Asked to add a missed day for Mon, 21 Dec`                                                                                                                                                                                                                                                                                                               |
+| Card detail, correction        | the 1.15 card's sentence (`describeCorrection`, `attendance/wording.js`): `Says they left at 6:40 PM on Tue, 22 Dec.`                                                                                                                                                                                                                                                                                                                                |
+| Card titles, edit and project  | as now: `Wants to edit the report for Fri, 18 Dec`, `Asked to add a project: acme-blog`                                                                                                                                                                                                                                                                                                                                                              |
+| Card reason                    | the request's reason (leave, WFH, correction, edit) or note (project), as now                                                                                                                                                                                                                                                                                                                                                                        |
+| Foot                           | `Sent today at 9:48` (`wfhCard.js` `sentLabel`, `withYear`), then ` · Seen by Neha`, ` · Seen by Neha and Anjali`, ` · Seen by Neha, Anjali and 2 more`                                                                                                                                                                                                                                                                                              |
+| Buttons                        | leave, WFH, correction `Decline`, `Approve`; edit `Decline`, `Approve edit`; project `Decline`, `Create project` (1.15 components)                                                                                                                                                                                                                                                                                                                   |
+| Side, Waiting (HR, Admin)      | `Recently handled`: the 5 newest handled, rows `Harsh Vardhan, leave for Fri, 1 Jan 2027` with the Handled pill                                                                                                                                                                                                                                                                                                                                      |
+| Side card (HR)                 | `How requests work`; lines `Approving leave marks it, as Mark leave does.` / `On approved days they can check in as work from home.` / `Your reason is saved with every correction you approve.`                                                                                                                                                                                                                                                     |
+| Side card (Admin)              | the HR lines, then the 1.15 lock sentence (`RequestsView.jsx` `lockSentence`)                                                                                                                                                                                                                                                                                                                                                                        |
+| Side (PM)                      | as now: `Recently handled` (10), `How edits work`                                                                                                                                                                                                                                                                                                                                                                                                    |
+| Handled card                   | title `Handled in the last 30 days`, action `12 requests` (`1 request`)                                                                                                                                                                                                                                                                                                                                                                              |
+| Handled row, line 1            | `Harsh Vardhan, leave for Thu, 31 Dec, first half` (approved: the entry's days), `Simran Kaur, work from home for Mon, 21 Dec`, `Deepak Joshi, check-out for Tue, 22 Dec` (`check-in for`, `missed day for`), `Ankit Rana, report for 15 Dec`, `Rohit Verma, project acme-app`                                                                                                                                                                       |
+| Handled row, line 2            | `Approved by Neha, Tue, 15 Dec at 9:40`, `Approved by you, Fri, 11 Dec at 6:02 PM`, `Declined by Neha, yesterday at 11:35`, `Cancelled by Meena, Fri, 11 Dec at 10:30`, `Created by Meera, {when}`, `Not decided in time`                                                                                                                                                                                                                            |
+| Handled pills                  | `Approved`, `Declined`, `Cancelled`, `Created`, `Expired`                                                                                                                                                                                                                                                                                                                                                                                            |
+| Handled more                   | `Show more`, beside it `Showing 20 of 34`                                                                                                                                                                                                                                                                                                                                                                                                            |
+| Waiting empty (HR, Admin)      | All `You are all caught up` / `Requests from your team show up here.`; Leave `No leave requests waiting` / `Leave requests from your team show up here.`; Work from home `No work from home requests waiting` / `Work from home requests from your team show up here.`; Corrections `No corrections waiting` / `Attendance corrections from your team show up here.`; Report edits and New projects: the 1.15 words (`RequestsView.jsx` `emptyCopy`) |
+| Handled empty                  | All `Nothing handled in the last 30 days.`; per type `No leave requests handled in the last 30 days.`, `No work from home requests handled in the last 30 days.`, `No corrections handled in the last 30 days.`, `No report edits handled in the last 30 days.`, `No project requests handled in the last 30 days.`                                                                                                                                  |
+| PM page                        | every 1.15 word stays (`RequestsView.jsx` `emptyCopy` and "Open projects"), except the card tag `Project request`                                                                                                                                                                                                                                                                                                                                    |
+
+**States** (both pages)
+
+| State                                                                   | What shows                                                                                                                                                                                                                            |
+| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Approve or Decline on a request someone decided or the person cancelled | the 1.15 error toast of that component (`Couldn't approve it`, `Couldn't decline it`, …) with the server sentence `This request was already decided or cancelled.` (`errors.js:34`, new words), the dialog closes, the list refreshes |
+| Cancel on My leave after HR decided                                     | toast `This request was already decided or cancelled.`, the dialog closes, the page refreshes (1.15 `LeaveAskCancelDialog.jsx:43-49`)                                                                                                 |
+| A card leaves Requests in the minute's refresh while its dialog is open | the dialog closes with its card (1.15 behaviour on Attendance); no toast                                                                                                                                                              |
+| Loading `/leave`                                                        | `loading.js`: the TopBar block, three number blocks, a pills row, one card with three row blocks (`Skeleton`)                                                                                                                         |
+| Loading `/requests`                                                     | the 1.15 `RequestsSkeleton` unchanged (the switch appears with the page)                                                                                                                                                              |
+| A leave.removed bell                                                    | opens `/today` as in 1.15 (Q43); removed marked leave is gone from My leave                                                                                                                                                           |
+
+**Attendance** (one line, for `attendance.correct`)
+
+| N   | Words                                                                                 |
+| --- | ------------------------------------------------------------------------------------- |
+| 1   | `1 request is waiting for you.` then link `Open Requests`                             |
+| > 1 | `6 requests are waiting for you.` then link `Open Requests`                           |
+| 0   | `Leave, work from home and correction requests are on Requests.` then `Open Requests` |
+
+**Today** (`LeaveLinks.jsx`): `Taking leave? Ask HR or see all your leave` (`Ask HR` stays the
+1.15 button with its approver words; `or` plain; `see all your leave` a link to `/leave`).
+
+**Corrections** (one word for no): `Reject` becomes `Decline` (`CorrectionActions.jsx:67` and its
+dialog button), `Reject correction` becomes `Decline correction` (`:75`), `Correction rejected`
+becomes `Correction declined` (`:45`), the bell title `Your attendance correction was rejected`
+becomes `Your attendance correction was declined` and its Slack line `… was rejected.` becomes
+`… was declined.` (`decisions.js:108-126`, open point 2). The type
+`attendance_correction.rejected`, the status `rejected` and the route
+`attendance-corrections/[id]/reject` stay.
+
+**Overview** (`requestsCard.js`, `overview.js`):
+
+- Sub: at most two kinds, the biggest first (ties in this order), then ` and N more requests`
+  (` and 1 more request`): `3 leave requests, 2 fixes and 3 more requests`, `1 work from home
+request`, `2 edits, 1 new project`, `Nothing waiting`. Kinds and words: leave `leave request` /
+  `leave requests`; wfh `work from home request` / `work from home requests`; corrections `fix` /
+  `fixes`; edits `edit` / `edits`; projects `new project` / `new projects`.
+- Needs attention gains `3 leave requests` (`/requests?type=leave`) and `1 work from home request`
+  (`/requests?type=wfh`); `1 attendance correction request` now links `/requests?type=corrections`.
+  Edits and projects keep `/requests`.
+
+### Flows
+
+1. **Employee looks at their leave.** Sidebar → My leave. The numbers, then the list: "Waiting"
+   with Harsh's 2 hour request for tomorrow ("Seen by HR, today at 10:12"), "Coming up", then
+   "Earlier". He presses Cancel on the waiting one: the 1.15 cancel dialog; after it the row moves
+   to Earlier as Cancelled and the numbers update.
+2. **Employee asks from My leave.** Ask for leave → the 1.15 dialog → Send request → toast
+   "Request sent to HR" → the page refreshes with the new row under Waiting. From the release day
+   on it says "Not seen yet".
+3. **HR decides.** The bell "Harsh Vardhan asked for leave on …" opens
+   `/requests?type=leave#request-leave-41`. The card is on screen for 2 s: Seen is stored, the New
+   tag goes at the next refresh. Approve → the 1.15 Approve leave dialog → the card leaves Waiting
+   and focus moves to the next card's title. Harsh's bell "Leave approved for …" opens
+   `/leave?request=41`: that row is shown and focused.
+4. **A second HR person** opens Requests: the card says "Seen by Neha" and has a New tag for
+   Anjali until she looks.
+5. **HR on Attendance** sees "6 requests are waiting for you. Open Requests" under the numbers.
+   An old 1.15 bell link `/attendance#leave-requests` lands on that line.
+6. **Admin** opens Requests: five kinds, soonest day first; Handled shows the last 30 days.
+7. **PM** opens Requests: as in 1.15, with New and Seen by.
+8. **Previous year.** My leave → ‹ → `/leave?year=2025`: "Taken in 2025" and that year's list.
+
+### Rules
+
+**My leave item and page**
+
+- Q1. The My leave item shows when `features.leave` is true: `attendance.hasLeavePage(user)` =
+  `canAsk(user)` (`leaveAskRules.js:107-110`) and, for an Admin only, `leaveApproverOf(user) !==
+null` (`leaveAskReads.js:151`). Employees and HR always have an approver (`recipients.js:47-53`),
+  so only Admins pay the pools read. AppFrame reads it through `safely(…, false)`.
+- Q2. `/leave` is `requirePage('attendance.self')` (`session.js:117-121`), then `/no-access` when
+  `getLeavePage` answers null (`canAsk(user)` false). The Ask button shows when there is an
+  approver (current year only); else the No approver words. It opens the 1.15 `LeaveAskDialog`
+  with `today`, `approver` and the page's `ask.nextDay` and `ask.split` (Modules), and refreshes
+  the page on send.
+- Q3. The page shows one person's own leave only: their `leave_requests` rows (every status) and
+  their `leave_entries` rows. Never another person's, never `note`.
+- Q4. **Rows** (`mergeLeave`). A request whose `leave_entry_id` points at an entry and the entry
+  make one row. An entry no request points at is a **Marked** row. An approved request whose
+  entry is gone (`leave_entry_id` NULL, 022 ON DELETE SET NULL) is a **Removed** row. When several
+  requests point at one entry (Mark leave closes every waiting request it covers,
+  `leaveAskClose.js:43-77`), the earliest sent is the entry's row (with the Also line) and each
+  other is an Approved "part of" row: its own days as title, asked type only, no amount, the Part
+  of line.
+- Q5. **Row status**: request waiting → Waiting; approved with entry → Approved; approved without
+  entry → Removed; declined → Declined; cancelled → Cancelled; entry alone → Marked (filters and
+  counts as Approved; pill `Marked`).
+- Q6. **Type and pay** show only on an entry's row (Approved and Marked), from the entry
+  (`leaveKindText` words). Waiting, Declined, Cancelled, Removed and "part of" rows show the asked
+  type only.
+- Q7. **Approved rows** take the entry's days as their title. The Asked line shows when
+  `differenceOf(request, entry)` (`leaveAskRules.js:137`, exported in 1.16) is not 'same' or the
+  type differs; its second sentence follows `differenceOf` ('days', 'hours', none when 'same').
+  Later HR changes to the entry (leave.changed) show the same way: the row is the entry as it is
+  now.
+- Q8. **Which days place a row**: an Approved row (with its entry) by the entry's days; a Waiting
+  row always in the current year; every other row by its own days.
+- Q9. **Year window**: the current year Y shows the rows placed on or after 1 Jan Y (later years
+  too) and every Waiting row. A past year Y shows the rows placed in 1 Jan to 31 Dec Y, never a
+  Waiting row.
+- Q10. **Groups and order** (All, current year): Waiting (soonest first day, then oldest sent);
+  Coming up (Approved and Marked rows whose last day is after today, soonest first day); Earlier
+  (the rest, newest first day first, then newest sent). A group without rows has no heading. A
+  past year and one filter show no headings, in the same order. "Part of" rows follow their
+  entry's row.
+- Q11. **Filters**: `?status=` `all` (default), `waiting`, `approved`, `declined`, `cancelled`,
+  `removed`; anything else is `all`; `waiting` in a past year is `all`. All always shows; another
+  pill shows when its count in the window is above 0 or it is the chosen one (`(0)` then). Counts
+  are rows of the window; Marked counts under Approved.
+- Q12. **Paging**: 20 rows, then Show more adds 20 (client side). All rows of the window come in
+  one read (one person: small). `Showing 20 of 34` counts the rows of the chosen filter.
+- Q13. **Years**: `?year=` runs from `firstYear` to the current year (`todayFor(settings)`); any
+  other value is the current year. `firstYear` = the earlier of the account's creation year
+  (`users.createdAtOf`, `users/service.js:32`) and the year of the person's earliest leave row
+  (`firstLeaveYear`). ‹ is disabled on `firstYear`, › on the current year.
+- Q14. **Numbers**, current year, each `formatAmount` ("0" when nothing), summed over distinct
+  entries or requests, never rows:
+  - Taken this year = the Approved and Marked entries' leave from 1 Jan to today
+    (`leaveDaysIn({ entry, person: dayPersonOf(user, tz), settings, holidays, from, to })`,
+    `leaveRules.js:144-161`), minus each full day the person checked in on (H33, the HR rule of
+    `leaveList.js:99-113`, `writeRepo.listCheckInDays`).
+  - Coming up = the same entries from tomorrow to their last day (no year end). Footer: the first
+    day of the soonest such entry.
+  - Waiting = each waiting request's own days, whole.
+  - A past year shows one number, Taken in Y (1 Jan to 31 Dec Y, minus checked-in full days).
+  - One `calendarRepo.listHolidays(min, max)` over every row's days (`leaveList.js:46-55`
+    `holidaysFor`) and one `listCheckInDays` for the window; no `loadCalendar`, so no 400-day cap.
+- Q15. **Row amount**: entry rows the entry's whole amount; Waiting, Declined, Cancelled and
+  Removed rows the request's whole amount (`leaveDaysIn` of the request); "part of" rows none.
+- Q16. **Cancel** shows on Waiting rows only and calls `POST /api/leave-requests/:id/cancel`
+  through `LeaveAskCancelDialog` (1.15, unchanged). A cancel that moves the row out of the chosen
+  filter leaves the pill at `(0)` with the one-filter empty words and focus on the list title.
+- Q17. **Deep links**: `?request=<id>` or `?entry=<id>` (the person's own; any other id is
+  ignored) shows the All view of that row's year (when `year` is absent; a Waiting row: the
+  current year), reveals pages until the row shows, scrolls it to the middle, moves focus to its
+  title (`tabIndex={-1}`) and tints it `--primary-soft` for 2 s. `?entry=` picks the entry's row
+  (the earliest request of a shared entry).
+- Q18. **Sick today** requests (`leaveAsks.js:143`) are ordinary sick requests here (`Sick leave`).
+- Q19. **Team line**: people with `attendance.correct` see the Team line under the numbers.
+- Q20. **Refresh**: `AutoRefresh` (`today/AutoRefresh.jsx:122`) with `seconds={30}` while a row
+  waits, else 60 (final.md: a decision shows within about 30 seconds).
+
+**Seen**
+
+- Q21. **Client.** A Waiting card on Requests counts as seen when at least half of it is in view
+  for 2 s in a row while `document.visibilityState === 'visible'`, or at once when Approve or
+  Decline (also Approve edit, Create project) is pressed on it. The key joins a queue that is sent
+  250 ms after the last key joined, at most 20 per POST, with `keepalive: true` when the page is
+  hidden. A key is sent once per page load. Errors are dropped silently.
+- Q22. **Server.** A view is stored only when the request is in `waitingOf(kind, viewer)` now: it
+  waits, it is the viewer's kind, it isn't their own, it is in their scope. Anything else is dropped
+  without an error.
+- Q23. **One row** per (kind, request, person): the first view's time stays.
+- Q24. **New** shows on a Waiting card when Seen is ready and the viewer has no row. **Seen by**
+  lists the first names of the other people with a row who may still decide it now: active, the
+  kind is in `kindsFor` of their role, not the requester; an Admin's leave, WFH or correction only
+  Admins; a report edit only Admins or the requester's current manager (`reportsToId`). Earliest
+  first: `Neha`, `Neha and Anjali`, `Neha, Anjali and 2 more`.
+- Q25. **The person** sees a Seen step on Waiting rows only: `Seen by {approver}, {when}` from the
+  earliest row whose viewer is one of their approvers now (`pickWfhApprovers(pools, person)`,
+  active people only); without such a row, `Not seen yet` when the request was sent on or after
+  `seenSince`; else no Seen step. Never a name.
+- Q26. **`seenSince`** is `seenSinceOf()` (`requests/kinds.js`): the `since` of the 1.16 entry of
+  `WHATS_NEW`, or null (then `Not seen yet` never shows). A request counts as sent on or after it
+  when `workDate(tz, createdAt) >= seenSince` (company zone).
+- Q27. **Before 024** every Seen read answers "off" (`ready: false`): no New, no Seen by, no Seen
+  step, no Not seen yet; the POST stores nothing and still answers 200.
+- Q28. A view writes no audit row. Rows stay after a decision; Handled shows no Seen.
+
+**Requests**
+
+- Q29. `kindsFor(viewer)`: `leave`, `wfh`, `correction` with `attendance.correct`; `edit` with
+  `report.approve_edit`; `project` with `project_request.handle`. PM → edit, project; HR → leave,
+  wfh, correction; Admin → all five; employee → none; inactive → none.
+- Q30. `/requests` is `requirePage(null)`, then `/no-access` when `kindsFor(user)` is empty. The
+  nav item has `anyPermission: ['project_request.handle', 'attendance.correct']`.
+- Q31. **Scopes**: leave `attendance.listLeaveForRequests` (new, Modules: `canAskNow`, never an
+  Admin's for non-Admins); WFH `listWfhRequests` (`wfh.js:210`); corrections `listCorrections`
+  (`corrections.js:157-198`); edits `listPendingEditRequestsFor` and `pageEditRequestsFor`
+  (`editRequests.js:332-364`); projects `listPendingRequestsFor` and `listHandledRequestsFor`
+  (`projects/requests.js:162-178`). HR never gets an Admin's (`hidesAdmins`). The requests module
+  drops the viewer's own of every kind (project requests had no own filter before).
+- Q32. **Waiting**: every waiting request in scope, at most 100 per kind (the §7 list limit). WFH
+  whose last day is before today stays out (`countPendingWfh`, `wfh.js:244`); leave only of people
+  who can ask now. Order (HR, Admin): `dayOf(item)` soonest first (leave and WFH their first day,
+  a correction its work date, an edit its report day, a project the company day it was sent), ties
+  oldest sent first. The PM keeps 1.15's newest sent first (`RequestsView.jsx` sort).
+- Q33. **Handled** (HR, Admin): decided or cancelled since `since` = 00:00 company time on today
+  minus 30 (`HANDLED_DAYS`), newest decided first; WFH requests nobody decided whose last day is
+  before today and on or after that day are Expired, their time the start of the day after their
+  last day. At most 100 per kind; 20 shown, Show more adds 20 (client side). The side card's
+  Recently handled is the 5 newest of the same reads.
+- Q34. `?type=` is `leave`, `wfh`, `corrections`, `edits`, `projects` or absent (All); a type the
+  viewer lacks is All. `?view=handled` is Handled; PMs ignore it. Filter counts are of the view.
+- Q35. **Cards** use the 1.15 action components (`LeaveRequestActions`, `WfhRequestActions`,
+  `CorrectionActions`, `ReportEditActions`, `ProjectRequestActions`), each given `cardKey`. Each
+  card is `<article id="request-<kind>-<id>" data-request-key="<kind>-<id>">`, its title
+  `id="request-<kind>-<id>-title"` with `tabIndex={-1}`.
+- Q36. **Focus after a decision** (`focusAfter.js`): once the decided card leaves the list, focus
+  goes to the next card's title, else the previous card's, else the empty state's heading
+  (`id="requests-empty"`). The 1.15 toast (polite) says what happened.
+- Q37. **PM page**: exactly 1.15 (filters, sort, Recently handled, How edits work, empty words),
+  plus New, Seen by, the own project request filter and the `Project request` tag. No view switch.
+- Q38. **Refresh**: `/requests` mounts `AutoRefresh` (60 s). A refresh keeps the sent keys (one
+  set per page load).
+
+**Attendance, badge, Overview, bells**
+
+- Q39. Attendance removes `WfhRequestsCard`, `LeaveRequestsCard` and `CorrectionsCard`
+  (`attendance/page.js:104-116`) and shows the line under the KPIs for `attendance.correct`
+  holders, `id="leave-requests"` and `tabIndex={-1}` on the line and `<span id="wfh">` inside it,
+  so 1.15 bell hashes land there. N is `getNavBadges(user).requests`.
+- Q40. The Everyone card's "Asked for leave" (`attendanceData.js:143`, `askedOn` of
+  `leaveRequestsCard.js`) keeps its 1.15 read (`listLeaveRequests`, unchanged).
+- Q41. **One badge**: the Requests item has `badgeRoles: ['pm', 'hr', 'admin']`; the Attendance
+  item has no badge. `getNavBadges` returns `{ requests, myTasks }`; `requests` = one SELECT
+  (edits, projects not the viewer's own, corrections, WFH from today) plus the guarded waiting
+  leave count beside it (`dashboard/service.js:46-53`, never inside the SELECT: before 022 it is
+  0 and the rest stays). It equals the Requests subtitle and the Attendance line's N.
+- Q42. **Overview**: Pending requests counts all five kinds in the same scope (Q41's counts),
+  links `/requests` whenever `kindsFor(viewer)` isn't empty, and its bar adds leave and WFH
+  handled this month (leave through `countHandledLeave`, guarded).
+- Q43. **Bell links** (new bells only):
+  - `leave_request.created` → `/requests?type=leave#request-leave-<id>` (`leaveAsks.js:99`);
+  - `wfh_request.created` → `/requests?type=wfh#request-wfh-<id>` (`wfh.js:126`);
+  - `attendance_correction.requested` → `/requests?type=corrections#request-correction-<id>`
+    (`corrections.js:66`);
+  - `leave_request.approved` and `.declined` → `/leave?request=<id>` (`leaveAskDecisions.js:115,
+:211`);
+  - `leave.marked` and `leave.changed` → `/leave?entry=<entryId>` (`leave.js:120, :244`, through
+    `leaveBells.js`; open point 3);
+  - `leave.removed` keeps 1.15's link (`/today` or `/log?month=`; the leave is gone).
+  - Other links stay (WFH decisions `/today`, correction decisions `/log?month=`, edits and
+    projects `/requests`). Slack links stay.
+- Q44. **Old bells** keep working: `/attendance#leave-requests`, `/attendance#wfh` and
+  `/attendance` reach the line; `/today` and `/log?month=` are unchanged pages.
+- Q45. **No new** notification type, sound, Slack message, AI input or audit entry.
+
+**Privacy**
+
+- Q46. The POST checks Q22 before any write, so a PM never stores a leave, WFH or correction view
+  and HR never an edit, project or Admin's view. Seen by names come only from rows of people who
+  may decide that request now (Q24).
+- Q47. My leave reads only the signed-in person's rows; `note` is never selected.
+- Q48. The person sees roles, never names, in Seen; deciders' names show in decisions, as 1.15.
+
+**Today and corrections**
+
+- Q49. Today changes only the "Taking leave?" line (Words). Its waiting lines, Sick today and the
+  check-in card stay.
+- Q50. Every word a person reads for a correction's no is "Declined" (Words).
+
+**Project requests (DECIDED 12)**
+
+- Q51. `approversFor(requester, trx)` (`src/modules/projects/requests.js:33-42`) answers the
+  requester's `reportsTo` when that is an active PM (as 1.15) **plus every active Admin**, never
+  the requester, each person once (an Admin who is also the `reportsTo` is told once), PM first.
+  With no PM it is every active Admin, as 1.15. `sendRequestCreated` (`projects/messages.js:76-103`)
+  is unchanged: one `project_request.created` bell per approver (same title, body and link
+  `/requests`) and one Slack DM per approver who has a Slack id, under `slackRequestsNotify`, as
+  today. Q45 still holds: no new type, words or Slack message, only more people get the same one.
+  The decision bell to the requester, who may decide (any PM or Admin, `projects/requests.js:146`),
+  the badge counts and the project's PM picked at approval are unchanged. The doc comment above
+  `approversFor` says the new rule. `projects/requests.js` is over 300 lines already: the change
+  must not grow it by more than a few lines (move `approversFor` to a new
+  `src/modules/projects/requestApprovers.js` if it would).
+
+### Modules
+
+New module `src/modules/requests/` (RS). CONTRACT 4: it calls the attendance, reports, projects
+and users **services** and its own repo. Every file under 300 lines, every function under 50.
+
+```js
+// src/modules/requests/kinds.js (RS; pure, client-safe: imports only @/lib/permissions and
+// @/config/whatsNew)
+/** The five kinds, in filter order. */
+export const REQUEST_KINDS = Object.freeze(['leave', 'wfh', 'correction', 'edit', 'project']);
+/** The kinds of attendance.correct (an Admin's are only for Admins). */
+export const ATTENDANCE_KINDS = Object.freeze(['leave', 'wfh', 'correction']);
+/** `?type=` keys, their kind and pill label (Words). */
+export const TYPE_FILTERS = Object.freeze({
+  leave: { kind: 'leave', label: 'Leave' },
+  wfh: { kind: 'wfh', label: 'Work from home' },
+  corrections: { kind: 'correction', label: 'Corrections' },
+  edits: { kind: 'edit', label: 'Report edits' },
+  projects: { kind: 'project', label: 'New projects' },
+});
+/** Days Handled reaches back (Q33), and the most of one kind in a view (Q32, Q33). */
+export const HANDLED_DAYS = 30;
+export const KIND_LIMIT = 100;
+/**
+ * Q29: the kinds a person may decide, in REQUEST_KINDS order.
+ * @param {{ role: string, status?: string } | null} viewer
+ * @returns {Array<'leave' | 'wfh' | 'correction' | 'edit' | 'project'>} [] for nobody
+ */
+export function kindsFor(viewer) {}
+/**
+ * Q34: a `?type=` value to its kind when the viewer has it.
+ * @param {string | undefined} type @param {string[]} kinds kindsFor(viewer)
+ * @returns {string | null} null = All
+ */
+export function kindOfType(type, kinds) {}
+/**
+ * Q26: the day "Not seen yet" starts: the 1.16 entry's `since`.
+ * @param {ReadonlyArray<{ version: string, since: string }>} [entries] WHATS_NEW
+ * @returns {string | null} 'YYYY-MM-DD', null without a 1.16 entry
+ */
+export function seenSinceOf(entries = WHATS_NEW) {}
+```
+
+```js
+// src/modules/requests/migration024.js (RS; the migration022.js pattern)
+/** True for errno 1146 whose sqlMessage names `request_views`. @returns {boolean} */
+export function isMissing024(error) {}
+/**
+ * Runs a Seen read; before 024 answers the fallback (one warning per process: "The 1.16
+ * database update is missing (run the migrate line); Seen is off"). Never inside a 018 guard.
+ * @template T @param {() => Promise<T>} read @param {T} fallback @returns {Promise<T>}
+ */
+export async function guard024Read(read, fallback) {}
+/**
+ * A Seen write; before 024 resolves false (nothing stored, no error), else true.
+ * @param {() => Promise<unknown>} write @returns {Promise<boolean>}
+ */
+export async function guard024Write(write) {}
+/** Clears the one-warning flag. */
+export function resetMigration024WarningForTests() {}
+```
+
+```js
+// src/modules/requests/viewsRepo.js (RS, the only file with request_views queries)
+/**
+ * Inserts views, keeping an existing row's seen_at: knex
+ * `.insert(rows).onConflict(['requestType', 'requestId', 'viewerId']).merge({ seenAt:
+ * db.raw('??', ['seen_at']) })`, which sends `ON DUPLICATE KEY UPDATE seen_at = seen_at`.
+ * @param {Array<{ requestType: string, requestId: number, viewerId: number, seenAt: Date }>} rows
+ * @param {import('knex').Knex | import('knex').Knex.Transaction} [trx]
+ * @returns {Promise<void>} nothing for []
+ */
+export async function insertViews(rows, trx = db) {}
+/**
+ * Every view of these requests with the viewer, earliest first (seen_at, then id). One query per
+ * kind (the unique key), never joined into the requests' own reads.
+ * @param {{ requestType: string, requestIds: number[] }} input [] answers [] without a query
+ * @returns {Promise<Array<{ requestId: number, viewerId: number, name: string, role: string,
+ *   status: string, seenAt: Date }>>}
+ */
+export async function listViews({ requestType, requestIds }, trx = db) {}
+```
+
+```js
+// src/modules/requests/views.js (RS)
+/**
+ * Q21 to Q23: stores the views the viewer may store (Q22: the ids in waitingOf(kind, viewer),
+ * one read per kind named); drops the rest silently.
+ * @param {{ viewer: object, items: Array<{ kind: string, id: number }> }} input viewsBody
+ * @returns {Promise<{ stored: number }>} 0 before 024; never throws for an id out of scope
+ */
+export async function recordViews({ viewer, items }) {}
+/**
+ * Handlers' New and Seen by for one kind's cards (Q24).
+ * @param {{ viewer: object, kind: string, items: RequestItem[] }} input
+ * @returns {Promise<{ ready: boolean, byId: Record<number, { mine: boolean,
+ *   others: string[] }> }>} others = first names (Q24 filter), earliest first; ready false before 024
+ */
+export async function seenForHandler({ viewer, kind, items }) {}
+/**
+ * The person's Seen for their waiting leave requests (Q25).
+ * @param {{ approverIds: number[], ids: number[] }} input getLeavePage's approverIds and the
+ *   Waiting rows' request ids
+ * @returns {Promise<{ ready: boolean, byId: Record<number, { seenAt: Date }> }>} the earliest
+ *   view by an approver per request
+ */
+export async function seenForPerson({ approverIds, ids }) {}
+```
+
+```js
+// src/modules/requests/waiting.js (RS)
+/**
+ * One kind's waiting requests for the viewer (Q31, Q32), the viewer's own left out.
+ * @param {string} kind @param {object} viewer
+ * @param {{ today: string, tz: string }} ctx the company's day and zone
+ * @returns {Promise<RequestItem[]>} [] when the kind isn't the viewer's; at most KIND_LIMIT
+ */
+export async function waitingOf(kind, viewer, ctx) {}
+/** Q32: the day a request is about, 'YYYY-MM-DD'. @param {RequestItem} item @param {string} tz */
+export function dayOf(item, tz) {}
+/**
+ * Q32: HR and Admin order (soonest day, then oldest sent); the PM's 1.15 newest sent first.
+ * @param {RequestItem[]} items @param {{ role: string, tz: string }} viewer
+ * @returns {RequestItem[]} a new array
+ */
+export function orderWaiting(items, { role, tz }) {}
+```
+
+```js
+// src/modules/requests/handled.js (RS)
+/**
+ * One kind's handled requests since `since` (Q33), newest decided first. Lists without a since
+ * option (corrections: 'approved' and 'rejected' reads; edits; projects, `limit: 100`) are
+ * filtered in code, so the over-300 files `reports/editRequests.js` and `projects/requests.js`
+ * don't change. WFH: `listWfhRequests({ handledSince })`, pending ones past their last day as
+ * 'expired'.
+ * @param {string} kind @param {object} viewer
+ * @param {{ since: Date, sinceDay: string, today: string, tz: string, limit?: number }} ctx
+ * @returns {Promise<RequestItem[]>} at most `limit` (default KIND_LIMIT)
+ */
+export async function handledOf(kind, viewer, ctx) {}
+```
+
+```js
+// src/modules/requests/service.js (RS) — index.js: export const requests = { kindsFor,
+// kindOfType, seenSinceOf, listFor, recordViews, seenForHandler, seenForPerson }
+/**
+ * Requests (Q29 to Q38): the viewer's waiting (or handled) requests of one type or all.
+ * @param {object} viewer the session user
+ * @param {{ view?: 'waiting' | 'handled', type?: string }} [options] from the address
+ * @returns {Promise<{ kinds: string[], kind: string | null, view: 'waiting' | 'handled',
+ *   counts: Record<string, number>, waitingTotal: number, items: RequestItem[],
+ *   recent: RequestItem[], seen: { ready: boolean, byKey: Record<string, { mine: boolean,
+ *   others: string[] }> }, today: string, tz: string }>} counts by kind for the view;
+ *   waitingTotal = the subtitle's N (both views): the sum of the waiting lists' lengths (each
+ *   at most 100; no dashboard call, so the two modules never import each other's services),
+ *   equal to getNavBadges(user).requests; items of `kind` (all when null), ordered (Q32, Q33); recent = the 5 newest handled (Waiting, HR and Admin; [] for PMs, who keep 1.15's
+ *   RecentlyHandled reads); PMs get view 'waiting' always
+ * @typedef {{ kind: string, id: number, key: string, person: { id: number, name: string,
+ *   initials: string, designation: string, avatarUrl: string | null, role: string,
+ *   status: string, reportsToId: number | null }, createdAt: Date, day: string,
+ *   status: 'waiting' | 'approved' | 'declined' | 'cancelled' | 'created' | 'expired',
+ *   decidedAt: Date | null, decidedBy: { id: number, name: string } | null,
+ *   detail: object }} RequestItem detail = the kind's 1.15 item as its read gives it
+ *   (toLeaveRequest with user, toRequest, a listCorrections item, editRequestView, a project
+ *   request); reportsToId only for edits (one users.findByIds read), else null
+ */
+export async function listFor(viewer, options) {}
+```
+
+```js
+// src/modules/requests/schemas.js (RS)
+export const viewsBody = z.strictObject({
+  items: z
+    .array(z.strictObject({ kind: z.enum(REQUEST_KINDS), id: z.coerce.number().int().positive() }))
+    .min(1, { error: 'Send at least one request.' })
+    .max(20, { error: 'Send at most 20 requests.' }),
+});
+```
+
+Attendance additions (RS). The file names keep the rule of `tests/unit/leaveAskPrivacy.test.js:39-45`:
+only `leaveAsk*.js` files name `leave_requests` or `leaveRequests`.
+
+```js
+// src/modules/attendance/leaveAskPage.js (new; exported through leaveAskExports.js)
+/**
+ * Requests' leave (Q31 to Q33): waiting requests of people who can ask now, or those decided or
+ * cancelled since `since`; never the viewer's own; an Admin's only for an Admin. Separate queries
+ * per view; the 1.15 listLeaveRequests (30, both together) stays for askedOn.
+ * @param {{ viewer: object, view: 'waiting' | 'handled', since?: Date, limit?: number }} input
+ *   limit 1 to 100 (default 100); since required for 'handled'
+ * @returns {Promise<object[]>} toLeaveRequest(row, { withUser: true }) items; waiting soonest
+ *   first day then oldest sent, handled newest decided first; [] without attendance.correct or
+ *   before 022
+ */
+export async function listLeaveForRequests({ viewer, view, since, limit = 100 }) {}
+/**
+ * Leave requests decided or cancelled since `since` in Requests' scope (the Overview bar, Q42).
+ * @param {{ viewer: object, since: Date }} input @returns {Promise<number>} 0 before 022
+ */
+export async function countHandledLeave({ viewer, since }) {}
+```
+
+```js
+// src/modules/attendance/leaveAskPageRepo.js (new) — uses leaveAskRepo.js's requestRows,
+// canAskNow, readRows and requestRowOf (1.16 adds `export` to the four, no new lines there)
+/** @param {{ exceptUserId: number, hideAdmins: boolean, limit: number }} input @returns {Promise<object[]>} */
+export function listWaitingForRequests({ exceptUserId, hideAdmins, limit }) {}
+/** @param {{ exceptUserId: number, hideAdmins: boolean, since: Date, limit: number }} input @returns {Promise<object[]>} */
+export function listHandledForRequests({ exceptUserId, hideAdmins, since, limit }) {}
+/** @param {{ exceptUserId: number, hideAdmins: boolean, since: Date }} input @returns {Promise<number>} */
+export async function countHandledSince({ exceptUserId, hideAdmins, since }) {}
+```
+
+```js
+// src/modules/attendance/leaveAskPersonRepo.js (new; My leave's queries, one person)
+/**
+ * The person's requests placed in a window (Q8, Q9): own days overlapping from..to (to null = no
+ * end), or linked to one of `entryIds`, or (withWaiting) waiting. requestRows plus the linked
+ * entry's `leaveType as entryLeaveType`, `paid as entryPaid`; never `note`. guard022Read: [].
+ * @param {{ userId: number, from: string, to: string | null, entryIds: number[],
+ *   withWaiting: boolean }} input
+ * @returns {Promise<object[]>} requestRowOf rows (hours as part 'hours')
+ */
+export async function listRequestsOf({ userId, from, to, entryIds, withWaiting }) {}
+/**
+ * The person's leave entries overlapping from..to: id, days, part, times (023), leaveType, paid,
+ * createdAt, createdBy and the creator's name; never `note`.
+ * @param {{ userId: number, from: string, to: string | null }} input
+ * @returns {Promise<object[]>}
+ */
+export async function listEntriesOf({ userId, from, to }) {}
+/**
+ * Q13: the year of the person's earliest entry or request (two MIN reads; the request one
+ * guarded by guard022Read). @param {number} userId @returns {Promise<number | null>}
+ */
+export async function firstLeaveYear(userId) {}
+```
+
+```js
+// src/modules/attendance/leavePage.js (new; exported from attendance/index.js; never names the table)
+/**
+ * My leave (Q3 to Q20). One read each: settings, the approver pools, the entries, the requests,
+ * firstLeaveYear, createdAtOf, one listHolidays (the rows' first day to the later of their last
+ * day and today + 14) and one listCheckInDays.
+ * @param {{ user: object, year?: string, status?: string, request?: string,
+ *   entry?: string }} input the session user and the address
+ * @returns {Promise<LeavePage | null>} null when canAsk(user) is false (the page redirects)
+ * @typedef {{ year: number, firstYear: number, currentYear: number, today: string, tz: string,
+ *   approver: 'hr' | 'admin' | 'other-admin' | null, approverIds: number[],
+ *   numbers: { taken: Amount, comingUp: Amount | null, waiting: Amount | null,
+ *   next: string | null, waitingCount: number }, counts: { all: number, waiting: number,
+ *   approved: number, declined: number, cancelled: number, removed: number },
+ *   status: 'all' | 'waiting' | 'approved' | 'declined' | 'cancelled' | 'removed',
+ *   rows: LeaveRow[], target: string | null, ask: { nextDay: string, split: string } | null }}
+ *   LeavePage comingUp and waiting null in a past year; next = the soonest Coming up day;
+ *   target = the deep-linked row's key; ask null without an approver or in a past year, else
+ *   nextDay = the first working day after today that isn't a holiday (looking 14 days ahead,
+ *   else today + 1, as `today/todayLeave.js:14, :32-45`) and split = `formatClockShort(halfDayAt({ person,
+ *   settings }))` (`calendar.js:89`, "2:00", the LeaveAsk `split`)
+ * @typedef {{ days: number, minutes: number }} Amount
+ */
+export async function getLeavePage(input) {}
+/** Q1: the My leave item. @param {object} user @returns {Promise<boolean>} */
+export async function hasLeavePage(user) {}
+```
+
+```js
+// src/modules/attendance/leavePageRows.js (new, pure; never names the table)
+/**
+ * Q4 to Q7: requests and entries to rows, one per request plus one per unlinked entry.
+ * @param {{ requests: object[], entries: object[] }} input listRequestsOf, listEntriesOf
+ * @returns {LeaveRow[]} unordered, without amounts
+ * @typedef {{ key: string, status: 'waiting' | 'approved' | 'marked' | 'removed' | 'declined'
+ *   | 'cancelled', requestId: number | null, entryId: number | null, days: object,
+ *   asked: { days: object, leaveType: string } | null, entry: { days: object,
+ *   leaveType: string, paid: boolean } | null, difference: 'same' | 'hours' | 'days' | null,
+ *   typeChanged: boolean, alsoFor: object[], partOf: object | null, amount: Amount | null,
+ *   reason: string | null, createdAt: Date | null, decidedAt: Date | null,
+ *   decidedBy: { first: string, name: string } | null, reply: string | null,
+ *   marked: { first: string, at: Date } | null, group: 'waiting' | 'coming' | 'earlier',
+ *   canCancel: boolean }} LeaveRow key 'r<requestId>' or 'e<entryId>'; days = the title's days
+ *   (Q7); entry only on the entry's row; alsoFor = the other requests' asked days (first row);
+ *   partOf = the entry's days ("part of" rows)
+ */
+export function mergeLeave({ requests, entries }) {}
+/** Q8, Q9: the rows of a window, with `group` set. @returns {LeaveRow[]} */
+export function placeRows(rows, { year, currentYear, today }) {}
+/** Q10: the order (groups first in the All view). @returns {LeaveRow[]} a new array */
+export function orderRows(rows, today) {}
+/** Q11: counts per filter key; Marked counts under approved. */
+export function countRows(rows) {}
+/** Q9: a year's window. @returns {{ from: string, to: string | null }} to null = no end */
+export function yearWindow(year, currentYear) {}
+```
+
+```js
+// src/modules/attendance/leaveNumbers.js (new, pure)
+/**
+ * Q14, Q15: the three numbers (one in a past year) and each row's amount.
+ * @param {{ rows: LeaveRow[], entries: object[], requests: object[], person: object,
+ *   settings: object, holidays: Map<string, object>, checkedIn: Set<string>, today: string,
+ *   year: number, currentYear: number }} input person = dayPersonOf(user, tz); checkedIn =
+ *   the person's check-in days ('YYYY-MM-DD') in the window
+ * @returns {{ numbers: LeavePage['numbers'], amounts: Map<string, Amount | null> }} amounts by
+ *   row key
+ */
+export function leaveNumbers(input) {}
+```
+
+```js
+// src/modules/attendance/leaveBells.js (new; replaces leave.js's private tellPerson, so leave.js
+// stays under 300 lines)
+/**
+ * The person's bell about leave HR marked, changed or removed (CONTRACT 25 types, unchanged).
+ * @param {{ person: { id: number }, type: 'leave.marked' | 'leave.changed' | 'leave.removed',
+ *   title: string, body: string | null, entryId: number | null, entry: { fromDate: string,
+ *   toDate: string }, today: string }} input
+ * @returns {Promise<void>} link `/leave?entry=<entryId>` for marked and changed; removed keeps
+ *   1.15's `/today` or `/log?month=`
+ */
+export async function tellPersonOfLeave(input) {}
+```
+
+Changed (RS):
+
+- `leaveAskRules.js`: `export function differenceOf` (was private, `:137`); `approvedLink`
+  (`:187`) is replaced by `leaveRequestLink(id)` → `/leave?request=<id>` (used by approved and
+  declined, `leaveAskDecisions.js:115, :211`).
+- `leaveAskRepo.js`: `export` on `requestRowOf`, `readRows`, `requestRows`, `canAskNow` (no new
+  lines; it stays at 299).
+- `leaveAskExports.js`: adds `listLeaveForRequests`, `countHandledLeave` from `./leaveAskPage`.
+- `attendance/index.js`: adds `getLeavePage`, `hasLeavePage` (replacing O's stub lines).
+- `leaveAsks.js:99`, `wfh.js:126`, `corrections.js:66`: the Q43 links.
+- `leave.js`: `tellPerson` (`:80-83`) goes; its three callers call `tellPersonOfLeave` with the
+  entry id (`:120` the new id, `:244` `id`, `:293` `null`).
+- `decisions.js:108-126`: the verdict word for the title and Slack text is `declined`; the type
+  stays `attendance_correction.${approved ? 'approved' : 'rejected'}`.
+- `src/lib/errors.js:34`: `REQUEST_ALREADY_HANDLED` message `This request was already decided or
+cancelled.` (this section is the orchestrator's OK for the §5 file).
+- `dashboard/requestCountsRepo.js` (new): `countNavBadges` (`repo.js:10-85`) and
+  `countHandledRequests` (`repo.js:403-449`) move here from `repo.js` (686 lines, about 110 fewer
+  after), renamed; the existing `scope` keys keep their meaning:
+
+```js
+/**
+ * Waiting counts in one SELECT (as countNavBadges): the `corrections` flag counts corrections
+ * and WFH, each in its own number (as now). New: `selfId` also drops the viewer's own project
+ * requests.
+ * @param {{ edits: false | 'all' | number, projects: boolean, corrections: boolean,
+ *   selfId?: number, withAdmins?: boolean, wfhFrom?: string }} scope
+ * @returns {Promise<{ edits: number, projects: number, corrections: number, wfh: number }>}
+ */
+export async function countWaiting(scope) {}
+/**
+ * Handled since `since` (as countHandledRequests), plus WFH: requests created since `since` whose
+ * status isn't pending, in the same scope (`withAdmins: false` leaves out Admins').
+ * @returns {Promise<{ editsHandled: number, projectsHandled: number, correctionsHandled: number,
+ *   wfhHandled: number }>}
+ */
+export async function countHandled(since, scope) {}
+```
+
+- `dashboard/requestCounts.js` (new):
+
+```js
+/**
+ * The viewer's waiting requests per kind (Q41): one SELECT (requestCountsRepo.countWaiting)
+ * plus the guarded waiting leave count beside it (moved from service.js waitingLeave).
+ * @param {object} viewer
+ * @returns {Promise<{ leave: number, wfh: number, corrections: number, edits: number,
+ *   projects: number }>} zeros for kinds the viewer lacks
+ */
+export async function waitingCounts(viewer) {}
+/**
+ * Handled since `since` per kind in the same scope (Q42's bar; leave through countHandledLeave).
+ * @returns {Promise<{ leave: number, wfh: number, corrections: number, edits: number,
+ *   projects: number }>}
+ */
+export async function handledCounts(viewer, since) {}
+```
+
+- `dashboard/service.js`: `getNavBadges(user)` → `{ requests, myTasks }`, `requests` the sum of
+  `waitingCounts(user)`; `approvalCounts` and `waitingLeave` go.
+- `dashboard/overview.js`: `requestCounts` (`:85-108`) becomes `waitingCounts` and
+  `handledCounts`; `needsAttention` gains the leave and WFH items and the corrections link (Words).
+- `dashboard/requestsCard.js`: `WAITING` lists the five kinds (Words); `requestsSub(counts)` names
+  at most two; `requestsHref(counts, viewer)` → `'/requests'` when `kindsFor(viewer)` isn't empty,
+  else undefined; `requestsKpi` sums the five and their handled.
+
+Screens (RC), pure helpers with unit tests:
+
+```js
+// src/app/(app)/leave/leaveRowView.js (client-safe: @/lib/time, @/modules/attendance/leaveHours,
+// @/modules/attendance/leaveRules' text helpers through today/leaveAskOptions)
+/** Words `{when}`: "today at 10:12". @param {Date | string} at @param {string} tz @param {string} today */
+export function whenLabel(at, tz, today) {}
+/**
+ * Row words (Words, My leave).
+ * @param {LeaveRow & { amount: Amount | null }} row
+ * @param {{ tz: string, today: string, approver: string | null, seen: { seenAt: Date } | null,
+ *   seenReady: boolean, seenSince: string | null }} ctx
+ * @returns {{ titleId: string, title: string, kind: string, reason: string | null,
+ *   steps: Array<{ key: string, text: string }>, decision: { text: string,
+ *   tone: 'marigold' | 'green' | 'neutral' }, lines: string[], reply: string | null,
+ *   pill: { status: string, label: string, id: string }, cancelLabel: string | null }} lines =
+ *   the Asked, Also, Part of or Removed line
+ */
+export function leaveRowView(row, ctx) {}
+```
+
+```js
+// src/app/(app)/leave/leaveListView.js (client-safe)
+/** Q10: rows to `[{ group, heading, rows }]`; one untitled group under a filter or a past year. */
+export function groupRows(rows, { status, isCurrent }) {}
+/** Q11: the pills. @returns {Array<{ value, label, href }>} */
+export function filterItems(counts, { status, year, isCurrent }) {}
+/** Words: the list title and the one-filter empty sentence. */
+export function listWords({ status, year, isCurrent }) {}
+```
+
+```js
+// src/app/(app)/requests/requestCards.js (client-safe)
+/**
+ * A RequestItem to card words (Words, Requests).
+ * @returns {{ id: string, titleId: string, key: string, tag: { label, tone },
+ *   dayTag: { label, tone } | null, title: string, detail: string | null,
+ *   reason: string | null, sent: string, seenBy: string | null, isNew: boolean }}
+ */
+export function requestCardView(item, { tz, today, seen }) {}
+/**
+ * The day tag: leave "Today" blue (it covers today) or "Past" neutral (its last day is over), WFH
+ * "Today" blue; else null. Its own four lines, as `leaveRequestsCard.js:22-26` `tagOf`: a file
+ * under requests/ may not import `leaveRequestsCard` (the word rule below).
+ */
+export function dayTagOf(item, today) {}
+/** A handled RequestItem to `{ text, line, pill: { status, label } }`. */
+export function handledRowView(item, { tz, today, viewerId }) {}
+/** Q32: the empty words of a view and type. @returns {{ title, body }} */
+export function emptyWords({ view, kind, role }) {}
+```
+
+```js
+// src/app/(app)/requests/focusAfter.js (client)
+/**
+ * Q36: the id to focus once `key`'s card leaves: the next card's title, else the previous one's,
+ * else 'requests-empty'. Reads the DOM order of [data-request-key].
+ * @param {string} key @param {Document} [doc] @returns {string}
+ */
+export function focusTargetAfter(key, doc = document) {}
+/**
+ * Moves focus there once the card is gone (MutationObserver on the list, at most 5 s), unless
+ * the person moved focus elsewhere meanwhile (the 1.15 check, `LeaveRequestActions.jsx:27-28`).
+ * @param {string} key @param {Document} [doc] @returns {() => void} stop
+ */
+export function focusAfterDecision(key, doc = document) {}
+```
+
+`src/app/(app)/requests/SeenTracker.jsx` (client) wraps the Waiting list: one
+`IntersectionObserver` (threshold 0.5) on `[data-request-key]`; a 2000 ms timer per card while
+it is in view and the tab is visible; the queue of Q21 with `api.post('/api/request-views', {
+items })`; `markSeen(key)` from `useSeen()` (context) for the action buttons. It adds no focus
+stop, live region or sound. Props `{ enabled: boolean, children }` (enabled = `seen.ready` and
+the Waiting view); the sent keys live in a ref, so a refresh keeps them (Q38).
+
+Components (RC), each a server component unless marked client:
+
+| File                                 | Props                                                                             | Notes                                                                                                                                                                              |
+| ------------------------------------ | --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `leave/page.js`                      | `{ searchParams }` (async)                                                        | Q2; `attendance.getLeavePage`, then `requests.seenForPerson({ approverIds, ids })` for the Waiting rows and `requests.seenSinceOf()`; `AutoRefresh seconds={refreshSeconds(rows)}` |
+| `leave/LeaveNumbers.jsx`             | `{ numbers, year, isCurrent, approver }`                                          | three `Kpi` (one in a past year), the footers of Words                                                                                                                             |
+| `leave/LeaveList.jsx` (client)       | `{ rows, status, year, isCurrent, target, tz, today, approver, seen, seenSince }` | `FilterPills`, the card, groups, 20 then Show more, deep link focus (Q17), focus after Cancel (Q16)                                                                                |
+| `leave/LeaveRow.jsx` (client)        | `{ view, headingLevel, onCancel }`                                                | `view` = `leaveRowView()`; Cancel opens `LeaveAskCancelDialog` (`line` = `{ id, days }`, `LeaveAskCancelDialog.jsx:56`)                                                            |
+| `leave/AskLeaveButton.jsx` (client)  | `{ today, approver, nextDay, split }`                                             | the header button, `LeaveAskDialog`, `router.refresh()` on sent                                                                                                                    |
+| `requests/ViewSwitch.jsx`            | `{ view, type }`                                                                  | `Segmented` links `?view=handled&type=`                                                                                                                                            |
+| `requests/RequestsList.jsx` (client) | `{ items, seen, tz, today, viewer }`                                              | the Waiting cards in `SeenTracker`, each card's 1.15 action component with `cardKey`                                                                                               |
+| `requests/HandledList.jsx` (client)  | `{ items, total, tz, today, viewerId }`                                           | the Handled card, 20 then Show more                                                                                                                                                |
+| `attendance/RequestsLine.jsx`        | `{ count }`                                                                       | Words, Attendance; `id="leave-requests"`, `<span id="wfh">`                                                                                                                        |
+
+`leaveListView.js` also exports `refreshSeconds(rows)`: 30 when a row waits, else 60 (Q20).
+
+### API
+
+| Method, path              | Permission  | Body (zod)            | Answer                         | Errors                                                                                                                                                                                        |
+| ------------------------- | ----------- | --------------------- | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| POST `/api/request-views` | `signed_in` | `viewsBody` (schemas) | `{ data: { ok: true } }` (200) | 400 VALIDATION_FAILED (field `items`); 413 PAYLOAD_TOO_LARGE "That request is too large." (over 1 KB, before parsing); 429 RATE_LIMITED past 30 a minute for one person (key `request-views`) |
+
+- The route copies `api/whats-new/seen/route.js` (`checkRateLimit` first, then its
+  `readSmallBody`, `MAX_BODY_LENGTH = 1024`). It answers the same for stored, dropped (Q22) and
+  before 024 (Q27), so it never tells whether a request exists. 20 items of `{"kind":"correction",
+"id":123456789}` are under 1 KB.
+- **No other new route.** `/leave` and `/requests` are server pages; ask, cancel and decide use
+  the 1.15 routes unchanged (`leave-requests/**`, `attendance-corrections/**`,
+  `report-edit-requests/**`, `project-requests/**`, the WFH routes).
+- **Pages**: `/leave` `requirePage('attendance.self')` + Q2; `/requests` `requirePage(null)` + Q30.
+
+### Data
+
+**`db/migrations/024_request_views.js`** (new, RS). One raw CREATE, as 022 (`022_leave_requests.js`):
+`export const config = { transaction: false }`, `ALREADY_THERE = new Set([1050])`, 022's
+`runUnlessThere(ddl, isThere, sql)` (checked again after the error) and `onPinnedConnection(knex,
+run)` (`SET SESSION lock_wait_timeout = 30`, then `DEFAULT`), copied.
+
+```sql
+CREATE TABLE `request_views` (
+  `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `request_type` VARCHAR(20) NOT NULL,
+  `request_id` BIGINT UNSIGNED NOT NULL,
+  `viewer_id` BIGINT UNSIGNED NOT NULL,
+  `seen_at` DATETIME NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `request_views_request_type_request_id_viewer_id_unique` (`request_type`, `request_id`, `viewer_id`),
+  CONSTRAINT `request_views_viewer_id_foreign` FOREIGN KEY (`viewer_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+```
+
+- `up`: `onPinnedConnection(knex, (ddl) => runUnlessThere(ddl, () =>
+ddl.schema.hasTable('request_views'), CREATE_VIEWS))`. An Aborted run runs again and skips the
+  table (1050 checked again).
+- `down`: ``onPinnedConnection(knex, (ddl) => ddl.raw('DROP TABLE IF EXISTS `request_views`'))``.
+  Nothing points at the table, so 024 rolls down on its own; tests that go past it use
+  `rollBackTo` (`tests/helpers/migrations.js:13-23`).
+- `request_type` is one of `REQUEST_KINDS`, checked by the app (no ENUM: a later kind needs no
+  migration); `request_id` has no foreign key (five tables, the `audit_logs` entity pattern,
+  `005_system.js:51-58`). The unique key serves every read (`request_type = ? AND request_id IN
+(…)`). InnoDB adds the `viewer_id` key for the foreign key. `users.id` is BIGINT UNSIGNED
+  (`001_people.js:26`). No JSON, no generated column, no CHECK. `seen_at` is UTC from `nowDate()`.
+  Names under 64 characters (the unique key 54).
+- Safe while 1.15 runs: 1.15 never names the table. Safe on both engines: a plain CREATE.
+- Rows stay after a decision. A deleted person takes their rows (CASCADE); Daybook never deletes
+  users.
+- **Demo data** (`db/demo/requestViews.js`, new, RS; `seedDemo.js` calls it after the leave
+  requests and corrections): Neha (HR) saw Harsh's waiting hours request today at 10:12 and
+  Pooja's and Rahul's waiting leave requests and both waiting corrections (`db/demo/requests.js:70-95`)
+  at 9:20; Meera (Admin) saw Rahul's at 9:40 and the newer waiting report edit at 10:20;
+  Anjali (HR) saw the three leave requests and both corrections at 11:00. Nobody saw the older
+  report edit or the project request (so New shows). The demo has no waiting WFH request; the
+  mock's Harsh WFH card is drawn only, and the e2e sends one. Before 024 the insert fails with
+  1146 naming `request_views` and the seed goes on (the `db/demo/leaveRequests.js:153-166`
+  pattern). No bell or audit rows. `tests/unit/demoLeaveRequests.test.js` stays as it is.
+
+### Between versions
+
+| Code and database                                  | What happens                                                                                                                            |
+| -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| 1.16 code, 024 not run yet (deploy before migrate) | Everything but Seen (Q27): no New, Seen by, Seen step or Not seen yet. The POST stores nothing and answers 200. One warning in the log. |
+| 1.15 code, 024 run (the minute before Restart)     | The table is there and unused. 1.15 pages as before.                                                                                    |
+| 1.16 code, 024 run                                 | Everything in this section.                                                                                                             |
+| 1.15 bells, 1.16 code                              | Their links still open (Q44).                                                                                                           |
+| 1.16 bells, back to 1.15                           | `/leave` and `/requests?type=leave` are 404 or no-access in 1.15: README asks to go back only with nothing waiting (Deploy notes).      |
+| 024 rolled down                                    | Seen history is gone; Q27.                                                                                                              |
+
+### Look
+
+Measured against the 1.15 screens in `now/`; no new token, no new colour. Mock: `mock.html`.
+
+- **Sidebar**: My leave is a normal `Sidebar` item; NavIcon `CalendarCheck` (O): the
+  `CalendarDays` rect, header line and rings of `NavIcon.jsx` plus `m9.4 15.6 2.5 2.5 4.9-4.9`,
+  stroke 1.9. The badge is the existing `.badge` (marigold).
+- **My leave** (main 1136 px at 1440): `TopBar` (title, subtitle; actions `DateSwitcher`, `Button
+variant="primary"` with lucide `Plus` 18, the bell). KPI row: grid `repeat(3, minmax(0, 1fr))`,
+  gap 18 px, `Kpi` without a bar, the second line in `footer`, values `AmountValue` (§32). Team
+  line: 14 px / 20 px `--muted`, link `Button variant="text"` 14 px. `FilterPills`
+  (`label="Status"`, links). List: one `Card padding="none"`, header `.headerDivider` (title
+  18 px). Group heading: `h3`, 13 px / 18 px, 600, `--muted`, padding 14 px 24px 0, the rows
+  under it; the first group has no top border. Rows: padding 18 px 24 px, `border-top: 1px solid
+var(--track)` between rows, grid `minmax(0, 1fr) auto`, gap 20 px. Title 15 px / 600 / 22 px
+  `--ink` (`h4` under a group heading, `h3` otherwise); kind 13 px / 18 px `--muted`; reason 14 px
+  / 20 px `--ink-2` on `--surface-muted`, `--radius-control`, padding 10 px 12 px, margin-top
+  10 px, max-width 720 px. Steps: an `ol`, margin-top 12 px, 13 px / 18 px `--muted`, each step
+  padding-left 18 px with an 8 px dot at 5 px from its top (`--line-strong`; the decision step's
+  dot takes the pill's colour), a 1 px `--line` line joins the dots; the decision step is `--ink`
+  / 600. Lines under it 13 px `--ink-2` 400; reply 14 px / 20 px `--ink-2`, margin-top 4 px.
+  Right column: `StatusCell size="pill"` (29 px: Waiting `status="pending"` marigold, Approved
+  and Marked `approved` green, Declined, Cancelled and Removed neutral, with `label`), and under it
+  `Button variant="secondary" size="small"` Cancel, right aligned, gap 10 px. Show more: `Button
+variant="secondary"` centred, 16 px under the card, `Showing 20 of 34` 13 px muted beside it.
+  One-filter empty: a 14 px `--muted` paragraph, padding 24 px.
+- **Below 1024 px**: TopBar wraps (actions on their own row). At 640 px and below: the three
+  numbers stay in one row of three (gap 8 px, card padding 12 px 12px 11px, label and footer 12 px
+  / 16 px and allowed to wrap, value 20 px / 24 px); rows one column with the pill and Cancel on
+  one row above the title (pill left, Cancel right). At 360 x 640 the first row starts on the first
+  screen.
+- **Empty**: `EmptyState` with lucide `CalendarCheck` (size 20, strokeWidth 1.8), no action, in
+  the card.
+- **Requests, HR and Admin**: TopBar actions `Segmented` (Waiting, Handled; links) then the bell.
+  `FilterPills` as now. Layout as now (`page.module.css` `.layout`, 1fr + 430 px). Cards: the 1.15
+  `RequestCard` for every kind; kind tags `Tag size="md"`: Leave `pink`, Work from home `violet`,
+  Correction `orange`, Report edit `primary`, Project request `teal`; day tag `Today` `blue` /
+  `Past` `neutral` after the kind tag, gap 8 px. New: `Tag size="sm" tone="primary" solid dot`
+  (white on `--primary`) before the kind tag. Correction detail: 14 px / 20 px `--ink-2` under the
+  title (margin-top 6 px). Foot: `.sent` with ` · Seen by …` in the same style.
+- **Handled card**: `Card padding="none"`, header `.headerDivider` (title, action 13 px muted),
+  rows padding 12 px 24px with `Avatar` 30, line 1 14 px `--ink`, line 2 13 px / 18 px `--muted`;
+  pills `StatusCell size="pill"` (Approved and Created green; Declined, Cancelled and Expired
+  neutral).
+- **Attendance line**: `Card padding="compact"`, flex, gap 12 px, lucide `Inbox` 18 `--muted`,
+  text 15 px `--ink`, link `Button variant="text"` 600, `--primary`. It sits where the WFH card
+  was (after `DayNotice`).
+- **Dark**: the same tokens through `light-dark()`.
+
+### Accessibility
+
+- My leave rows are `article` with `aria-labelledby="<title id> <pill id>"`, so a row reads
+  "Thu, 24 Dec, 2:00 PM to 4:00 PM, Waiting"; the steps an `ol` with `aria-label="Steps"`; the pill
+  text says the status (never colour alone).
+- Cancel has its aria label (Words). After a cancel, focus goes to the row's title, or to the list
+  title when the row left the filter (Q16).
+- The deep-linked row's title gets `tabIndex={-1}` and focus (Q17); the tint is decoration. With
+  reduced motion the tint shows without its fade.
+- FilterPills and the Segmented are links with `aria-current="page"` on the chosen one.
+- New is a word, not only a dot. Seen by is plain text. The Seen tracker adds no focus stop, live
+  region or sound. After a decision focus moves as Q36 says.
+- The year switch's disabled arrow is `aria-disabled` (`DateSwitcher` as now).
+- The Attendance line is a paragraph with one link; its ids keep old bell hashes.
+- Everything works at 390 and 360 px with no sideways scroll (`no-sideways-scroll.spec.js` adds
+  `/leave` as Harsh and `/requests` as Neha).
+
+### Files and owners
+
+O first, then RS and RC in parallel, then RJ, then O last. A file listed for one builder is edited
+only by that builder; O's stubs are RS's from the moment RS starts (the §6 stub rule).
+
+| Owner                       | Builder | Files                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| --------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| orchestrator (O first)      | O       | `src/config/navigation.js` (the `leave` item, Requests `anyPermission` and `badgeRoles`, no Attendance badge, the orders below), `src/components/NavIcon.jsx` (CalendarCheck), `src/components/AppFrame.jsx` (`features.leave` from `safely(attendance.hasLeavePage(user), false, …)`), `src/config/version.js` ('1.16'), `tests/unit/navigation.test.js`, `tests/unit/appFrameLive.test.js` (mock `@/modules/attendance` with `hasLeavePage`); stubs: `src/modules/requests/{index,kinds}.js` (every Modules export, empty answers), `src/modules/attendance/leavePage.js` (`hasLeavePage` → false, `getLeavePage` → an empty current year) and its export line in `src/modules/attendance/index.js`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| attendance, requests (RS)   | RS      | new: `db/migrations/024_request_views.js`, `src/modules/requests/{index,kinds,service,waiting,handled,views,viewsRepo,schemas,migration024}.js` (replacing O's stubs), `src/app/api/request-views/route.js`, `src/modules/attendance/{leavePage,leavePageRows,leaveNumbers,leaveBells,leaveAskPage,leaveAskPageRepo,leaveAskPersonRepo}.js`, `src/modules/dashboard/{requestCounts,requestCountsRepo}.js`, `db/demo/requestViews.js`; edits: `src/lib/errors.js` (one message), `src/modules/attendance/{index,leaveAskExports,leaveAskRepo,leaveAskRules,leaveAsks,leaveAskDecisions,leave,wfh,corrections,decisions}.js`, `src/modules/dashboard/{service,repo,overview,requestsCard}.js`, `db/demo/seedDemo.js`, `src/modules/projects/requests.js` (`approversFor`, Q51; or a new `projects/requestApprovers.js`); tests: the new unit and service tests below (RS) and the existing tests under "Changed tests, RS"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| attendance, requests (RC)   | RC      | new: `src/app/(app)/leave/**` (`page.js`, `loading.js`, `page.module.css`, `LeaveSkeleton.jsx`, `LeaveNumbers.jsx`, `LeaveList.jsx`, `LeaveRow.jsx`, `LeaveRow.module.css`, `leaveRowView.js`, `leaveListView.js`, `AskLeaveButton.jsx`), `src/app/(app)/requests/{HandledList.jsx,HandledList.module.css,requestCards.js,focusAfter.js,SeenTracker.jsx,useSeen.js,ViewSwitch.jsx,RequestsList.jsx}`, `src/app/(app)/attendance/{RequestsLine.jsx,RequestsLine.module.css}`; edits: `src/app/(app)/requests/{page.js,RequestsView.jsx,RequestCard.jsx,RequestCard.module.css,RecentlyHandled.jsx,page.module.css,ReportEditActions.jsx,ProjectRequestActions.jsx}`, `src/app/(app)/attendance/{page.js,attendanceData.js,AttendanceCards.jsx,CorrectionActions.jsx,LeaveRequestActions.jsx,WfhRequestActions.jsx}` (`attendanceData.js` keeps `leaveRequestsCard()` for `askedOn` only and drops the WFH and correction card reads; `leaveRequestsCard.js`, `wfhCard.js` and their tests stay as they are), `src/app/(app)/today/{LeaveLinks.jsx,LeaveLinks.module.css}`; deletes `requests/AttendanceFixes.jsx`, `attendance/{WfhRequestsCard,LeaveRequestsCard}.jsx` and `CorrectionsCard` in `AttendanceCards.jsx` (both `.module.css` files stay: the action components and Mark leave import them, `LeaveDialog.jsx:21`, `LeaveDeclineDialog.jsx:15-16`, `LeaveRequestActions.jsx:11`, `WfhReason.jsx:7`, `WfhRequestActions.jsx:15`); tests: the new unit tests below (RC), `tests/unit/leaveCodeSize.test.js` (drops `LeaveRequestsCard.jsx`, adds the `leave/**` files) and the unit tests of the files it edits |
+| orchestrator (RJ, the join) | RJ      | new: `tests/e2e/requests-and-leave.spec.js`, `public/whats-new/1.16/{leave-page,leave-steps,leave-steps-plain,requests-hr,requests-admin,decide-same,seen-by-edits,seen-by-attendance}.webp` (8; `decide-same.webp` is a copy of `public/whats-new/1.15/approve-leave.webp`); edits: `src/config/whatsNew.js` (the 1.16 entry, its real `since`), `src/modules/whatsNew/rules.js` (rules `handlesRequests`, `admin`; fact `handles`; `pick` order), `tests/unit/{whatsNewConfig,whatsNewRules,whatsNewShapes}.test.js`, `tests/services/{whatsNew,whatsNewRoute}.test.js`, `tests/e2e/{smoke,colors,leave-requests,leave-hours,wfh,hr-correction,live-notifications,no-sideways-scroll,whats-new,update-popup}.spec.js`, `tests/e2e/support/{update,fixtures,demoData}.js`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| orchestrator (O last)       | O       | `.github/workflows/migration-check.yml`, `README.md`, `tests/unit/hostScripts.test.js`, `docs/CONTRACT.md` (this section and Other section edits), `docs/design/requests-and-leave-prototype.html`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+
+**The privacy word rule** (`tests/unit/leaveAskPrivacy.test.js:24-26, :170-175`, unchanged): no new
+file outside `TABLE_FILES` may contain `leave_requests` or `leaveRequests` (so requests/ files
+import `LeaveRequestActions`, never `leaveRequestsCard`), and the Slack and AI importers
+(`wfh.js`, `corrections.js`, `decisions.js` and the rest of `TEN`) may not contain
+`leave request`-style words or `leaveAsk`. RS and RC run that test before handing over.
+
+Navigation (O): `leave: { label: 'My leave', href: '/leave', icon: 'CalendarCheck', permission:
+'attendance.self', feature: 'leave' }`; `requests` drops `permission` for `anyPermission:
+['project_request.handle', 'attendance.correct']` and has `badgeRoles: ['pm', 'hr', 'admin']`;
+`attendance` loses `badge` and `badgeRoles`. Orders: employee `today, log, leave, projects,
+mySettings`; hr `today, log, leave, attendance, requests, ask, summaries, people, mySettings`;
+admin `overview, myTasks, today, log, leave, team, dailyReports, screenTime, projects,
+attendance, requests, ask, summaries, people, roles, settings, mySettings`; pm unchanged.
+`activeNavHref` keeps `/attendance/leave` on Attendance (longest prefix). `navigationFor(user,
+badges, { ask, summaries, leave })`.
+
+### Tests
+
+Every Q has a test; the Q numbers are in brackets.
+
+**Unit** (vitest)
+
+- O `navigation.test.js`: the four orders; My leave only with `features.leave` [Q1]; Requests for
+  pm, hr, admin, never employee [Q30]; the badge on Requests for the three roles, none on
+  Attendance [Q41]; `/attendance/leave` lights Attendance, `/leave` lights My leave.
+- O `appFrameLive.test.js`: `features.leave` false when `hasLeavePage` throws [Q1].
+- RS `requestKinds.test.js`: `kindsFor` per role and for an inactive person [Q29]; `kindOfType`
+  falls back [Q34]; `seenSinceOf` gives the 1.16 `since`, null without the entry [Q26].
+- RS `leavePageRows.test.js`: an approved request and its entry make one row [Q4]; entry alone →
+  marked; approved without entry → removed [Q5]; two requests on one entry → the earliest with
+  `alsoFor`, the other a "part of" row, `?entry=` picks the first [Q4, Q17]; an approved request
+  whose entry moved from 31 Dec 2026 to 4 Jan 2027 is in 2027's window only [Q8]; a waiting
+  request for 31 Dec 2026 is in 2027's current view and never in 2026's past view [Q9]; the
+  groups and order on the mock set [Q10]; counts with marked under approved [Q11]; `yearWindow`.
+- RS `leaveNumbers.test.js`: the mock's Harsh set gives Taken "4 days, 2h", Coming up "2 days,
+  4h 30m", Waiting "2h", next "Thu, 31 Dec" (9:30 to 6:30, half = 4h 30m) [Q14]; a full leave
+  day with a check-in doesn't count [Q14]; a request of 400 days ahead works [Q14]; a shared
+  entry counts once [Q14]; amounts per row, none on "part of" rows [Q15]; 2025's "11 days, 3h".
+- RS `requestsCard.test.js` (was `pendingRequestsCard.test.js`): `requestsSub` with one, two,
+  three and five kinds, "and 1 more request" [Q42]; `requestsHref` `/requests` with kinds,
+  undefined without [Q42].
+- RS `leaveAskRules.test.js:307`: `leaveRequestLink(41)` is `/leave?request=41`; `differenceOf`
+  exported [Q7, Q43].
+- RS `requestsOrder.test.js`: `dayOf` per kind; `orderWaiting` gives Anjali's and Meera's mock
+  order; the PM's newest sent first [Q32].
+- RC `leaveRowView.test.js`: every Words row line (sent; seen with each approver word; Not seen
+  yet only from `seenSince`, never with null [Q25, Q26]; waiting per approver; approved; asked
+  line for days, hours and type only [Q7]; also and part of lines [Q4]; declined with the full
+  name reply; cancelled; marked; removed "Approved, then removed."); type and pay only on entry
+  rows [Q6]; never a name in Seen [Q48]; `whenLabel` today, yesterday, this year, another year.
+- RC `leaveListView.test.js`: groups only in the current year's All view, none empty [Q10]; the
+  chosen pill at (0), `waiting` in a past year falls back [Q11]; titles and empty words.
+- RC `requestCards.test.js`: titles per kind, tags and tones (`Project request`), day tags, New
+  only with `seen.ready` and no own row, Seen by one, two, four names [Q24]; ids
+  `request-<kind>-<id>` [Q35]; handled lines and pills (`Expired`, `Created`) [Q33]; empty words
+  per view and type, the PM's 1.15 words [Q37].
+- RC `focusAfter.test.js` (jsdom): next card, previous card, the empty heading; nothing when the
+  person moved focus [Q36].
+- RC `seenTracker.test.js` (jsdom, fake timers): 1.9 s in view sends nothing, 2 s sends once
+  250 ms later, a hidden tab pauses, a key is sent once, `markSeen` sends at once, 21 keys go in
+  two POSTs [Q21].
+- RJ `whatsNewConfig.test.js` (:13, :87, :89): the 1.16 entry newest; limits (title 40, line
+  90, alt 120); `public/whats-new/1.16` has exactly the 8 pictures; decks per role: employee 2,
+  HR 5, PM 1, Admin who checks in 4, CEO 2.
+- RJ `whatsNewRules.test.js`: `handlesRequests`, `admin`; `handles` per role; HR gets
+  `seen-by-attendance.webp` and `leave-steps.webp`, an Admin who checks in
+  `leave-steps-plain.webp`, the PM `seen-by-edits.webp` (pick checks `handles` before the
+  approver).
+
+**Service** (vitest, `daybook_test`, RS)
+
+- `migration024.test.js`: up creates the table with its unique key and foreign key; a second up
+  skips; down drops; down twice is fine; a 1050 mid-run is taken as done; `isMissing024` only for
+  `request_views`; `rollBackTo(db, '024_request_views.js')`.
+- `requestViews.test.js`: HR stores a view of an employee's leave, not of an Admin's or their own
+  [Q22]; a PM stores an edit view of their person, never a leave view [Q46]; a decided request
+  stores nothing; a second view keeps the first time [Q23]; Seen by drops a viewer who became an
+  employee, an HR colleague on an Admin's request, and a PM who no longer manages the person
+  [Q24]; the person's Seen counts only current approvers (an HR colleague's view of an HR
+  person's request doesn't count) [Q25]; before 024 (rolled down) nothing throws and `ready` is
+  false [Q27]; the POST route: 413 over 1 KB, 429 past 30, 400 for 21 items, 200 otherwise, the
+  same answer for an id out of scope.
+- `requestsPage.test.js`: HR gets leave, WFH and corrections, never an Admin's or own; Admin gets
+  five kinds, never own (project requests included); PM gets edits of their people and projects
+  [Q29, Q31]; 101 waiting leave requests give 100 [Q32]; Handled reaches 30 days and not 31, an
+  expired WFH is in it [Q33]; `waitingTotal` equals `getNavBadges(user).requests` [Q41].
+- `leaveAskPage.test.js`: waiting and handled are separate (31 handled don't push a waiting one
+  out); `countHandledLeave`; both 0 or [] before 022 [Q31].
+- `leavePage.test.js`: a fixture of the mock's Harsh 2026 set (`setNowForTests` on Wed, 23 Dec 2026) gives its rows, groups and numbers [Q4 to Q15]; `note` never in the answer [Q47];
+  another person's `?request=` is ignored [Q17]; `firstYear` from a marked entry before the
+  account [Q13]; `approverIds` per role [Q25].
+- `navBadges116.test.js`: `getNavBadges` is `{ requests, myTasks }` for each role [Q41]; before
+  022 HR's `requests` is the WFH and correction count [Q41]; the Overview counts five kinds and
+  links `/requests` [Q42].
+- Bell links: `attendanceLeaveAsks.test.js:146`, `attendance.wfh.test.js:72, :77`,
+  `attendanceLeaveAskDecide.test.js:155, :268`, `attendanceLeave.test.js:199` take the Q43
+  links; `attendance.wfhDecisions.test.js:57, :97`, `projectRequests.test.js:151`,
+  `reportsEditRequests.test.js:110, :236, :325` stay and prove the unchanged links [Q43].
+  `tests/unit/notificationAlerts.test.js` scans `type:` literals: `leave.js` keeps its three
+  literal types in the `tellPersonOfLeave({ type: 'leave.marked', … })` calls, so the scan and
+  the test stay as they are.
+- Correction words: the decline bell title and Slack text say "declined" [Q50].
+
+**The rest of the rules**: Q3 and Q47 `leavePage.test.js` (another person's rows and `note`
+never in the answer); Q16 and Q19 the e2e (Cancel as Harsh; the team line as Neha); Q18
+`leavePageRows.test.js` (a Sick today request is a sick row); Q20 `leaveListView.test.js`
+(`refreshSeconds`); Q28 `requestViews.test.js` (no `audit_logs` row after a view); Q38
+`seenTracker.test.js` (a re-render sends nothing again); Q39 and Q44 the e2e (Attendance shows
+the line; `/attendance#leave-requests` focuses it); Q40 `tests/unit/leaveRequestsCard.test.js`
+(unchanged, `askedOn`); Q45 `tests/unit/notificationAlerts.test.js` (unchanged: still 52 types);
+Q49 `leave-requests.spec.js:135` (unchanged) and the e2e (the new link opens `/leave`); Q50
+`hr-correction.spec.js` (Decline).
+
+**Changed tests, RS** (each fails once 1.16 lands; RS changes them):
+
+- Q51 `tests/services/projectRequests.test.js`: a request by someone who reports to an active PM
+  now tells that PM and every active Admin (bells and `slackOutbox` rows, PM first), never the
+  requester; an Admin who is the requester's `reportsTo` is told once; the "goes to Admins when
+  the person does not report to a PM" case stays as it is. The e2e (RJ, `requests-and-leave.spec.js`):
+  an employee with a PM asks for a project from the report; the CEO's bell lists "<name> asked
+  for a project: <project>" and its link opens Requests with the card.
+
+- `getNavBadges` objects become `{ requests, myTasks }`, HR and Admin numbers move to `requests`:
+  `tests/services/dashboard.test.js:572-630` and the Overview counts `:469-511`,
+  `tests/services/dashboardNavBadges.test.js:56-111` and `:232-251` ("with migration 022 rolled
+  down": HR's `requests` is the WFH plus correction count), `tests/services/attendance.wfhCheckIn.test.js:251-267`,
+  `tests/services/attendanceLeaveAskGuard.test.js:146`, `tests/unit/dashboardLeaveBadge.test.js:49-101`.
+- Migrations that pin "023 is last": `tests/services/migration022.test.js:97` and `:251`
+  (`pendingNames()` starts with the list: `.slice(0, n)`), `tests/services/migration023.test.js:113`
+  (`completedNames()` contains 023) and `:195-199` (`rollBackTo` ends with 023, 022).
+- The message: `tests/services/attendanceLeaveAskDecide.test.js:228`,
+  `tests/services/attendanceLeaveAsks.test.js:333`.
+- `tests/services/attendance.corrections.test.js:87` (link `/requests?type=corrections#…`) and
+  `:312` (title "declined").
+- `tests/unit/pendingRequestsCard.test.js` (renamed `requestsCard.test.js`).
+
+**E2e** (Playwright, RJ; one new spec, then the changed ones)
+
+- `requests-and-leave.spec.js`: as Harsh (employee), the sidebar has My leave after My log; My
+  leave shows the three numbers and, under Waiting, the hours request with "Seen by HR, today at
+  10:12"; Cancel it; it moves to Earlier as Cancelled; `?year=2025` shows "Taken in 2025". Sahil
+  sends a WFH request through a new `askWfh(email, body)` fixture (RJ, `support/fixtures.js`,
+  `postAs` to `POST /api/wfh-requests` as `askLeave` does at `:238-240`). As Neha
+  (HR), Requests shows leave, WFH and correction cards, soonest day first, and a New tag on
+  Sahil's WFH card; wait for the POST `/api/request-views` response, reload: the tag is gone;
+  Approve Pooja's leave: focus is on the next card's title; as Pooja, the bell opens
+  `/leave?request=` and focuses the row. As Anjali, Harsh's leave card says "Seen by Neha" and
+  has no New tag. Attendance shows the line and no request cards. As Meera, five pills and
+  Handled with its own counts. As the PM, the page as in 1.15 plus New, "Seen by Meera" and
+  `Project request`. As the CEO, Overview's Pending requests opens Requests. It never asserts
+  "Not seen yet" (the demo day isn't the release day).
+- Changed: `smoke.spec.js:17, :30-39, :49, :54-62` (nav lists, the Attendance badge gone,
+  Requests for HR); `colors.spec.js:83-126` (the card's value is the Requests subtitle's N; the
+  pills of the five kinds; the fixes line is gone); `leave-requests.spec.js:86, :128, :171-182,
+:235, :445` (decide on Requests, the bell links); `leave-hours.spec.js:182-183` (the leave card
+  on Requests); `wfh.spec.js:65-66` (the WFH card on Requests); `hr-correction.spec.js:14-57`
+  (Decline on Requests); `live-notifications.spec.js:187-190` (links); `no-sideways-scroll.spec.js`
+  (adds `/leave` as Harsh and `/requests` as Neha, at 390 and 360); `whats-new.spec.js:86-150`
+  (the 1.16 deck, seen '1.16'); `update-popup.spec.js` with `support/update.js:10-11` (`NEXT`
+  version '1.17').
+
+### CI
+
+O adds to `.github/workflows/migration-check.yml`, after "Migrate up again after the second 023
+down" (`:175-178`), four steps, each `node --disable-wasm-trap-handler
+node_modules/knex/bin/cli.js …`:
+
+1. "Migrate down for 024": `migrate:down 024_request_views.js`.
+2. "Migrate up again after 024": `migrate:latest`.
+3. "Migrate down for 024 again": `migrate:down 024_request_views.js`.
+4. "Migrate up again after the second 024 down": `migrate:latest`, then `migrate:list`.
+
+The named downs of 023, 022 and 018 stay as they are (024 has no foreign key to their tables). And
+after "The 1.15 service tests on MySQL 8.4" (`:228-241`), a step "The 1.16 service tests on MySQL
+8.4" running, one file at a time as the 1.13 step, `tests/services/migration024.test.js`,
+`requestViews.test.js`, `requestsPage.test.js`, `leaveAskPage.test.js`, `leavePage.test.js` and
+`navBadges116.test.js`.
+
+### Deploy notes
+
+- **README "Updating", For 1.16 (O last)**, step by step:
+  1. phpMyAdmin → your Daybook database → Export → Go: keep the file as a backup.
+  2. Wait for the green "Build for cPanel" and "Migration check" runs. Then in Terminal, after
+     the `source` command: `git pull origin deploy`, then the migrate line. It runs one database
+     update: 024 (who has seen a request). It takes a second and ends with "Batch … run". If it
+     stops with `Aborted`, run the unlock line once, then the migrate line again (as 1.15). If it
+     says `Lock wait timeout exceeded`, wait a minute and run the migrate line again.
+  3. Press Restart in Setup Node.js App.
+  4. Check with the doctor line: "✓ Database is up to date" (no "024_request_views.js" left).
+  5. Test: as an employee, open My leave in the sidebar: your leave and its numbers show. As HR,
+     open Requests: leave, work from home and correction requests show; Attendance shows "… are
+     waiting for you. Open Requests". As the PM, Requests looks as before.
+- **Going back to 1.15**: first decide every waiting request on Requests (1.15 shows them on
+  Attendance again, but bells sent by 1.16 link to pages 1.15 doesn't have). Revert the commit;
+  keep `db/migrations/024_request_views.js` in the folder (the doctor needs it); the table can
+  stay.
+- `tests/unit/hostScripts.test.js` (O) checks the 1.16 steps' lines.
+- "Deployment notes" gains the 1.16 line: "My leave for everyone who checks in, one Requests page
+  for HR and Admins with Seen, one badge; one database update (024)." "Changes from the build
+  guide" gains "My leave and one Requests page (CONTRACT 33)."
+
+### What's new 1.16
+
+`WHATS_NEW` gains `{ version: '1.16', since: '<the release day>', slides: SLIDES_116 }` (RJ, who
+sets the real day at the join; `seenSinceOf` reads it, so it lives in one place). New rules (RJ,
+`rules.js` `RULE_NAMES`): `handlesRequests` (active and `kindsFor(user)` not empty) and `admin`
+(active Admin). New fact `handles`: `'attendance'` with `attendance.correct`, else `'edits'` with
+`report.approve_edit` or `project_request.handle`, else null. `pick(value, facts)` tries
+`facts.handles` first (keys `attendance`, `edits`), then the approver key, then `pm` or `admin`
+(`rules.js:87-92`). Pictures 840 x 480 WebP under 60 KB in `public/whats-new/1.16/`, cut from
+`mock.html?screen=pictures&bare=1` (each 560 x 320 at 1.5x) as 1.15 did
+(`scratch/design-1.15/update-popup/tools/capture-pictures.mjs`, `pictures_to_webp.py`);
+`decide-same.webp` is the 1.15 `approve-leave.webp` (the form is unchanged).
+
+| id             | show              | Title (≤ 40)                   | Lines (≤ 90 each)                                                                                                                                                                                       | Picture                                                                                                | Alt (≤ 120)                                                                                                                                                                           |
+| -------------- | ----------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| leave-page     | `asksLeave`       | `New page: My leave`           | `All your leave in one place: every request you sent, and leave marked for you.` / by approver: `See when HR has seen a request. Ask for leave there too, or from Today.` (`an Admin`, `another Admin`) | `leave-page.webp`                                                                                      | `My leave: leave taken this year, coming up and waiting, then your leave with each step.`                                                                                             |
+| leave-steps    | `asksLeave`       | `Every request, step by step`  | `Sent, seen, then approved or declined, with their reply and the days they approved.` / `Bells about your leave now open it on this page.`                                                              | `{ hr: 'leave-steps.webp', admin: 'leave-steps-plain.webp', 'other-admin': 'leave-steps-plain.webp' }` | hr `A leave request with its steps: sent, seen by HR, then waiting, with a Cancel button.`; admin, other-admin `A leave request with its steps: sent, then declined, with the reply.` |
+| requests-hr    | `hr`              | `Requests have their own page` | `Leave, work from home and corrections now wait on Requests, in the sidebar.` / `Attendance keeps one line that takes you there. The badge moved too.`                                                  | `requests-hr.webp`                                                                                     | `The Requests page: leave, work from home and correction requests, each with Decline and Approve.`                                                                                    |
+| requests-admin | `admin`           | `Every request on one page`    | `Leave, work from home, corrections, report edits and new projects, on Requests.` / `One badge on Requests, and Overview's Pending requests counts all five.`                                           | `requests-admin.webp`                                                                                  | `The Requests page for an Admin, with all five kinds of request.`                                                                                                                     |
+| decide-same    | `hr`              | `Decide as before`             | `The same forms: change the days, hours or type when you approve leave.` / `Corrections now say Declined, like every other request.`                                                                    | `decide-same.webp`                                                                                     | `The Approve leave window: their reason, the person, and the first and last day.`                                                                                                     |
+| seen-by        | `handlesRequests` | `New and Seen by`              | `A New tag marks a request you haven't looked at yet.` / `A card says who else has seen it, so two people don't pick up the same one.`                                                                  | `{ edits: 'seen-by-edits.webp', attendance: 'seen-by-attendance.webp' }`                               | edits `A report edit card with a New tag and the words Seen by Meera.`; attendance `A leave request card with a New tag and the words Seen by Neha.`                                  |
+
+Decks: employee 2 (leave-page, leave-steps); HR 5 (leave-page, leave-steps, requests-hr,
+decide-same, seen-by); PM 1 (seen-by); Admin who checks in, another Admin there, 4 (leave-page,
+leave-steps, requests-admin, seen-by); the CEO and the only Admin 2 (requests-admin, seen-by); an
+employee who doesn't check in none (no 1.16 deck). All within `MAX_SLIDES` 6. The 1.15 ask-leave
+slide ("from the bottom of Today", `whatsNew.js:86-108`) stays true. The 1.15 `leave-requests`
+slide ("Approve or decline each request on Attendance") does not: it has `retiredIn: '1.16'` and
+no deck shows it from 1.16 on (§31 W1), so a deck with 1.15 (seen '' or below 1.15) never sends
+HR or an Admin to Attendance. `rules.js` imports
+`kindsFor` from `@/modules/requests/kinds` (client-safe, as `today/leaveAskOptions.js:8` imports
+`leaveHours`); `kinds.js` imports `@/config/whatsNew`, which imports nothing, so there is no
+cycle. The new rules don't wait for 024 (README runs it before the restart): `handlesRequests`
+and `admin` are not in `LEAVE_RULES`; `asksLeave` and `hr` keep their 022 check.
+
+### Other section edits
+
+- **§1, design references** (append under the table): "My leave and one Requests page (CONTRACT
+  33): `docs/design/requests-and-leave-prototype.html`."
+- **§5**: `errors.js` `REQUEST_ALREADY_HANDLED` reads "This request was already decided or
+  cancelled." (CONTRACT 33); §30's line `CONTRACT.md:14317` quotes the new words.
+- **§6, modules**: a `requests` entry (`kindsFor`, `kindOfType`, `seenSinceOf`, `listFor`,
+  `recordViews`, `seenForHandler`, `seenForPerson`; reads attendance, reports, projects, users;
+  writes only `request_views`). Attendance gains `getLeavePage`, `hasLeavePage`,
+  `listLeaveForRequests`, `countHandledLeave`. Dashboard's `getNavBadges` returns `{ requests,
+myTasks }`.
+- **§7, "Later sections add"** (`CONTRACT.md:424-438`): "requests → `request-views` (signed in;
+  over 1 KB 413 "That request is too large.") (33)".
+- **§9, page permissions** (`CONTRACT.md:671-686`): "/requests `project_request.handle`" becomes
+  "/requests any of `project_request.handle`, `attendance.correct`, `report.approve_edit`
+  (CONTRACT 33)"; add "/leave `attendance.self`, people who can ask for leave only (CONTRACT
+  33)". Add the five rows of Files and owners.
+- **§17, WFH** (`CONTRACT.md:1154`, `:1167-1168`, `:1194-1196`): the approvers' bell link is
+  `/requests?type=wfh#request-wfh-<id>`; the requests are counted in the Requests badge.
+- **§23, Pending requests card** (`CONTRACT.md:1820-1825`): counts all five kinds, links
+  `/requests` (CONTRACT 33); the Requests page's fixes line is gone.
+- **§30**: the Attendance card (`CONTRACT.md:15125-15195`) lives on Requests and its focus rule is
+  Q36; the Sidebar badge (`:15204-15214`) is Requests' (Q41); the bell links (`:14301`, `:14411`)
+  are Q43's.
+- **§30 As built, the year rule**: also used by My leave's `{when}` (CONTRACT 33).
+- **§5** `navigationFor(user, badges, features)` with `leave`; **§23 Tests** every count links
+  `/requests`; **§25** the marked and changed leave bells' link; **§30 Risks** the demo raises
+  the Requests badge; **§31 W2** the new rules and fact (O at the join).
+
+### As built
+
+Filled in by RJ at the join, then O: what differs from this section, with file:line.
+
+- **Card buttons** (RC): Decline and Approve are `size="compact"` (40 px) on every kind; the
+  1.15 correction card had `medium` (38 px), so it now matches the others
+  (`attendance/CorrectionActions.jsx:24`, `:31`).
+- **Props beyond the table** (RC): `RequestsList` also takes `moveTargets` (a project request's
+  Move hours choices, as 1.15's page passed them) and `empty` (the empty card); `viewer` is passed
+  and not read (`requests/RequestsList.jsx:122`, `RequestsView.jsx:177-185`). `HandledList` also takes `emptyText` (`HandledList.jsx:43`),
+  `SeenTracker` `className`, the cards' layout (`SeenTracker.jsx:31`), `LeaveList` `counts`
+  (`leave/LeaveList.jsx:168`) and `LeaveRow` `highlight`, the deep-linked row's tint
+  (`LeaveRow.jsx:33`).
+- **`refreshSeconds(rows, counts)`** (`leave/leaveListView.js:204`): also 30 while
+  `counts.waiting` is above 0, so a waiting request outside the chosen filter still shows a
+  decision within about 30 s (`leave/page.js:120`).
+- **Handled's Show more** sits under the card with `Showing 20 of 34` beside it, as on My leave
+  (`requests/HandledList.jsx:80-86`).
+- **Handled items** (RS, `src/modules/requests/items.js:72-85`): a cancelled WFH request's
+  `decidedBy` is the person (the stored `handled_by`); an expired one has `decidedAt` = 00:00
+  company time on the day after its last day and `decidedBy` null.
+- **Seen on Handled** (`requests/service.js:19`, `:94`): the Handled view answers
+  `seen: { ready: false, byKey: {} }` without a read (Q28).
+- **`seenForPerson` with no ids** answers `{ ready: true, byId: {} }` without a query
+  (`requests/views.js:145-146`); with ids and `approverIds: []` it still reads, so `ready` tells
+  whether 024 ran.
+- **Demo views** (`db/demo/requestViews.js:18-26`): a view whose time would come before its
+  request was sent moves to five minutes after sending, so Neha sees Rohit's correction (sent
+  10:15) at 10:20, not 9:20. `db/demo/seedDemo.js` is 306 lines (296 in 1.15; the 1.16 wiring
+  adds 10).
+- **Q51** (`src/modules/projects/requests.js:33-41`) is edited in place: the file is 198 lines in
+  1.15 (197 now), not over 300, so there is no `requestApprovers.js`.
+- **Release day** (RJ, `src/config/whatsNew.js`): `since` is `'2026-12-24'`, so on the demo day
+  (23 Dec) no row shows "Not seen yet" (Choice 8); README says to move it if 1.16 goes live
+  later.
+- **HR's leave-steps picture** (RJ, `src/config/whatsNew.js:179`, `src/modules/whatsNew/rules.js:121`):
+  HR's approver fact is `admin` (an HR person's own leave goes to the Admins), so HR gets
+  `leave-steps-plain.webp` and the Admin alt, not the HR picture; `whatsNewRules.test.js:228`.
+- **Taller slide text** (RJ, an app fix): the My leave slide has four lines, one more than any
+  1.15 slide, so on Today (where the pause line shows) at 1366 by 657 the pop-up's Next sat 16 px
+  below the body and needed a scroll. Every measured sum grows by 20 px: the pop-up
+  `--wn-chrome` 495px and sheet 558px, the window 403px and 430px, both top lines
+  `100dvh - 741px` (`src/components/update/UpdateDialog.module.css:9-16`,
+  `src/components/whatsNew/WhatsNewWindow.module.css:7-14`). Measured after, for Simran, Neha, the
+  CEO and a PM: no scroll at 1366 by 657, 1440 by 900, 360 by 740 and 390 by 844; at 1440 by 600
+  and 360 by 660 the picture is at its 120 px floor and the body scrolls 15 to 18 px, as in 1.15.
+- **Phone buttons** (RJ, an app fix): Decline and Approve on a card are 44 px tall under 640 px,
+  as on 1.15's leave card (`requests/RequestCard.module.css:123-127`); the leave-requests phone
+  test measured 40.
+- **e2e** (RJ): `requests-and-leave.spec.js` (499 lines) runs Harsh's My leave, then Anjali's
+  Seen by Neha (before Harsh cancels the hours request it looks at), then Harsh's bell and
+  Cancel, Neha, Meera and Q51. Q51 uses Sahil Khan (reports to the PM). It adds Sahil's work from
+  home on the working day after Pooja's leave and the project request `harbourline-kiosk`; its
+  `afterAll` cancels and declines them and deletes the leave marked for Harsh, so later specs see
+  the demo state. It waits for each decision's POST (`posted`, up to 60 s: next dev compiles a
+  route on its first call). Helpers: `sendAs`, `askWfh`, `decideWfh` (`support/fixtures.js`),
+  `wfhRequestsFor`, `projectRequestsFor` (`support/demoData.js`); `support/update.js` has
+  `NEXT` 1.17 and `SLIDES` 6. The 360 px check is its own test
+  (`no-sideways-scroll.spec.js:215`). `whats-new.spec.js` checks both windows: seen '' (6 slides,
+  "What's new in your last 2 updates") and seen 1.15 (2 slides, "What's new in Daybook 1.16").
+  `live-notifications.spec.js` is unchanged: its links (`report_edit.approved` to `/log`, an
+  inserted `leave.marked` bell that is dismissed, not opened) are not ones Q43 changed.
+- **Left after the cards moved** (O): the correction card classes of `attendance/page.module.css`
+  (`.corrections` to `.correctionButtons`, `.sideMore`) are removed. `attendance/WfhReason.jsx`
+  has no importer now (a Requests card shows the whole reason) and stays, as Files and owners
+  says, for a later clean-up.
+- **Prototype** (O): `docs/design/requests-and-leave-prototype.html` is `mock.html` with its three
+  screenshot backgrounds as WebP in `docs/design/requests-and-leave/` (the Attendance one keeps
+  only the pieces shown) and the 1.15 picture at `../../public/whats-new/1.15/approve-leave.webp`;
+  `?screen=` opens each of the 15 screens over `file://`.
+- **Tests** (O): `tests/services/leaveAskPage.test.js` and `tests/services/navBadges116.test.js`
+  were written at the join; the 022 roll-down runs last in `navBadges116.test.js` (it drops the
+  file's leave requests).
+- **1.15's Attendance slide retired** (a fix after the join): in a deck with 1.15 (people whose
+  seen is '' or below 1.15), 1.15's `leave-requests` slide said "Approve or decline each request
+  on Attendance." right after 1.16's "now wait on Requests". It now has `retiredIn: '1.16'`
+  (`src/config/whatsNew.js:66`); `isRetired(slide, current)` (`src/modules/whatsNew/rules.js:48`)
+  drops it in `slidesFor` and `leaveRulesIn`, which take `current` (APP_VERSION by default;
+  `service.js` passes it). Decks with 1.15: HR leave-page, leave-steps, requests-hr, decide-same,
+  seen-by, approve-leave; an Admin who checks in leave-page, leave-steps, requests-admin, seen-by,
+  daily-reports, manager-bells; the CEO requests-admin, seen-by, daily-reports, not-in-yet,
+  manager-bells (5, and no attendance read: the retired slide was the CEO's only leave rule).
+  HR's deck shows the approve-leave picture twice (decide-same is a copy of it); both slides are
+  true. Tests: `whatsNewRules.test.js`, `whatsNewConfig.test.js`, `tests/services/whatsNew.test.js`.
+  §31 W1 and the rules API note the field.
+- **My leave after review** (fixes after the join):
+  - The Status pills sit outside the list's key: `LeaveList` renders `FilterPills`, then
+    `ListBody` keyed by `listKey({ year, status, target })` (`leave/leaveListView.js`), and
+    `page.js` gives `LeaveList` no key. A pressed pill survives its navigation and keeps the
+    keyboard focus, as on Requests; a new year, filter or deep link still starts the list at 20
+    rows with its own deep link and Cancel (it dropped the focus to the body before).
+  - An Admin's waiting words with no other active Admin (the only Admin, or the other one
+    deactivated after the ask): `getLeavePage` still answers `approver: null` (the header says "No
+    one else can approve your leave yet." and has no Ask), but the waiting step, the Waiting
+    number and the Cancel dialog take `wordsApprover(page.approver, user)`, 'other-admin' for an
+    Admin ("Waiting for another Admin", "1 request waiting for another Admin"), never askWords'
+    HR default; HR never sees an Admin's request (DECIDED 11).
+  - The HR team line's Requests link (20 px) has a 44 px tap area on a phone and on touch through
+    `.teamLink::after` (`inset: -12px 0`, `leave/page.module.css`), as the rows' Cancel; the line
+    stays 20 px high, as the mock. Cancel itself was already 44 px to tap.
+  - Tests: `tests/unit/myLeavePage.test.js`, `tests/unit/leaveBells.test.js` (marked, changed and
+    removed links, Q43), the changed and removed links in `tests/services/attendanceLeave.test.js`,
+    and the pill step in `requests-and-leave.spec.js`.
+- **Requests after review** (fixes after the join, review r33):
+  - First names: `firstNameOf` (`src/lib/text.js`) keeps a placeholder such as "[PM name]" or
+    "[CEO name]" whole, as Today's `firstName` and `initials()` already did. Seen by
+    (`requests/views.js`), the Handled rows (`requests/requestCards.js`) and My leave's steps
+    (`attendance/leavePageRows.js`) use it, so the demo reads "Seen by Meera and [PM name]", never
+    "[PM".
+  - A bell's card link opened on another page (Q43): Next.js tries the hash while Requests' loading
+    skeleton is up, finds no card and drops it, so the page stayed at the top with the card a
+    screen or more below and its 2 s Seen dwell never started. `RequestsList` calls
+    `useCardTarget()` (`requests/useCardTarget.js`): on mount and on hashchange, once per hash,
+    the card `#request-<kind>-<id>` is scrolled to the middle and its title focused with
+    `preventScroll`, as My leave's deep link (Q17). A hash that names no card on the page does
+    nothing, and a refresh after a decision never scrolls back.
+  - Attendance's Open Requests is 44 px to tap on a phone and on touch (`.link`,
+    `attendance/RequestsLine.module.css`, Today's `.hit` pattern); it stays 22 px at 1440, as the
+    mock.
+  - Seen writes at the same moment: `insertViews` sends its rows in the unique key's order
+    (request_type, request_id, viewer_id), so two writers (one person's two tabs, two handlers)
+    never deadlock on each other (errno 1213). Should an insert still lose one, `recordViews` runs
+    it again, up to 3 times, then stores nothing with one warning: the POST answers 200, never a
+    500, so the route's answers stay 200, 400, 413 and 429.
+  - Function sizes (CONTRACT 3): `createSeenTracker` is split into `createDwell` and
+    `createWatch` (`requests/useSeen.js`), `RequestsList`'s Actions into one small component per
+    kind, Approve edit into `useApprove`, the two Decline dialogs' state into `useDeclining`
+    (`requests/useDeclining.js`), and the correction's buttons into
+    `attendance/useCorrectionDecision.js` and `attendance/CorrectionDeclineDialog.jsx`. The
+    markup, words and focus moves are unchanged.
+  - Tests: `tests/unit/{seenNames,cardTarget,requestsLineLook,requestViewsWrite,requestsCodeSize}.test.js`,
+    `tests/services/requestViewsTogether.test.js` (writers at the same moment, through a barrier),
+    the Slack decline text in `tests/services/attendance.corrections.test.js` (Q50) and
+    `tests/e2e/request-bell.spec.js` (the leave bell from Today on a phone, and the 44 px link).
+- **e2e waits** (fixes after the final verify; tests only): `hr-correction.spec.js` waits for
+  each correction POST it causes (the ask, the first Decline, Approve) with `posted`, up to 60 s
+  as `requests-and-leave.spec.js` does, because next dev took 15 s to compile the approve route
+  on a busy PC and the toast check gave up first. `cellUnder` (`support/fixtures.js`) waits, with
+  the expect timeout, for a header that starts with its name before it picks the column, because
+  `open` returns once the shell has hydrated while a streamed page such as
+  `/attendance?date=` can still show its skeleton. `update-popup.spec.js` keeps CONTRACT 31's
+  limits (under 6 s, under 4 s with reduce motion): it misses them only on a busy PC, as in 1.15.
+
+### Choices made (for the owner)
+
+1. My leave at `/leave`, item after My log; icon a calendar with a tick.
+2. Marked leave counts under Approved, with its own pill "Marked".
+3. Leave HR removed after approving shows as Removed, with its own filter only when there is one.
+4. "Coming up" counts all approved leave from tomorrow on, also next year's.
+5. Today gets one link: "Taking leave? Ask HR or see all your leave".
+6. PMs keep their page as it is (no Waiting / Handled switch), as final.md Part 3, 2.
+7. Leave tag pink, work from home violet, correction orange.
+8. "Not seen yet" starts on the 1.16 release day; older requests show Seen only if someone
+   looked after 1.16.
+9. Sick today shows as Sick leave (it is stored as a normal sick request).
+10. Requests lists the soonest day first for HR and Admins, as 1.15's leave card did.
+11. My leave refreshes every 30 s while a request waits.
+12. Admins also get the Slack DM for a new project request (as they already do when the person has
+    no PM), not only the bell (Q51).
+
+### Open points (for the owner)
+
+1. **"My leave"**, not "Leave", for the item and page: HR and Admins already have a page called
+   Leave (company leave, `attendance/leave/page.js:15`). Say "Leave" and O renames it (three
+   words).
+2. The correction **Slack** text says "declined" (a word change in an existing message).
+3. **Marked and changed leave** bells open My leave too (`/leave?entry=`). The owner named only
+   decision bells.
+4. **Release day**: RJ sets the 1.16 `since` to the day it goes live; "Not seen yet" starts then.
+5. The **Admin sidebar** has 15 items (17 with Ask Daybook and Summaries): at 900 px tall the
+   person chip scrolls with the list (risk 7).
+6. The 1.15 **green status pill** is 4.37:1 (white on `--green`), under 4.5:1. It is the same on
+   every page and in the design PNGs, so 1.16 keeps it; a fix belongs to its own change.
+7. The **"already handled" message** (`errors.js:34`) becomes "This request was already decided
+   or cancelled." for every kind (it also covers a request the person cancelled).
+
+### Risks
+
+1. **Seen counts a glance**: 2 s in view is a look, not a read (final.md risk 2).
+2. **Release day vs `since`**: if 1.16 goes live later than the day set, requests sent in between
+   show "Not seen yet" though HR may have opened them in 1.15. RJ sets it at the join; README
+   says to set it to the real day if it slips.
+3. **Badge number moves**: HR's Attendance badge disappears; the Requests one appears. The
+   What's new slide and the Attendance line say where.
+4. **Bells sent by 1.16 after going back to 1.15** point at missing pages (Deploy notes).
+5. **100 per kind**: a company with more than 100 waiting of one kind, or deciding more than 100
+   of one kind in 30 days, sees the soonest or newest 100.
+6. **recordViews reads each named kind's waiting list** (at most 100 rows) on every POST: at most
+   30 POSTs a minute per person, fine for one company.
+7. **The Admin sidebar has 15 items** (17 with Ask Daybook and Summaries). At 900 px tall the list
+   fills the column and the person chip scrolls with it (the column already scrolls, 1.15). Shot
+   12 shows it at 960 px.

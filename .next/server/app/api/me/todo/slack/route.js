@@ -1,5 +1,5 @@
 var R=require("../../../../../chunks/[turbopack]_runtime.js")("server/app/api/me/todo/slack/route.js")
-R.c("server/chunks/src_modules_1zjxr4m._.js")
+R.c("server/chunks/src_modules_0jvb9j2._.js")
 R.c("server/chunks/src_modules_ai_index_16-mn02.js")
 R.c("server/chunks/[root-of-the-server]__0n4vrod._.js")
 R.c("server/chunks/src_modules_settings_index_0mnhtem.js")

@@ -2,10 +2,12 @@
 // listed. `since` is the day the version went out (company zone): people whose account is from
 // that day or later never see its slides (W3). `show` names a rule of src/modules/whatsNew/rules.js
 // (W2); slides are seen in the order they are listed here. Words with an approver
-// (`{ hr, admin, 'other-admin' }`) follow attendance.leaveApproverOf; `{ pm, admin }` pictures
-// follow the role. Pictures live in public/whats-new/<version>/ (840 by 480 WebP, W8), fixed
-// pictures of the 1.15 prototype's demo people, never a real person's data. Client-safe: no
-// imports.
+// (`{ hr, admin, 'other-admin' }`) follow attendance.leaveApproverOf; `{ edits, attendance }`
+// pictures follow what the person handles (CONTRACT 33, the `handles` fact); `{ pm, admin }`
+// pictures follow the role. A slide with `retiredIn` stops showing from that version on, once a
+// later version made it untrue (it still shows in an older version's own deck). Pictures live in
+// public/whats-new/<version>/ (840 by 480 WebP, W8), fixed pictures of the 1.15 prototype's and
+// the 1.16 mock's demo people, never a real person's data. Client-safe: no imports.
 
 const approverLines = (first, second) =>
   Object.freeze({
@@ -60,6 +62,8 @@ const SLIDES_115 = [
     ],
     picture: 'leave-requests.webp',
     alt: 'A leave request on Attendance: Vishal Saini, sick leave today, with Decline and Approve.',
+    // CONTRACT 33: leave requests wait on Requests from 1.16, so a deck with 1.15 leaves it out.
+    retiredIn: '1.16',
   },
   {
     id: 'approve-leave',
@@ -142,6 +146,94 @@ const SLIDES_115 = [
   },
 ];
 
+const STEPS_ALT_PLAIN = 'A leave request with its steps: sent, then declined, with the reply.';
+
+// CONTRACT 33, What's new 1.16: My leave, one Requests page, New and Seen by.
+const SLIDES_116 = [
+  {
+    id: 'leave-page',
+    show: 'asksLeave',
+    title: 'New page: My leave',
+    lines: approverLines(
+      'All your leave in one place: every request you sent, and leave marked for you.',
+      {
+        hr: 'See when HR has seen a request. Ask for leave there too, or from Today.',
+        admin: 'See when an Admin has seen a request. Ask for leave there too, or from Today.',
+        'other-admin':
+          'See when another Admin has seen a request. Ask for leave there too, or from Today.',
+      },
+    ),
+    picture: 'leave-page.webp',
+    alt: 'My leave: leave taken this year, coming up and waiting, then your leave with each step.',
+  },
+  {
+    id: 'leave-steps',
+    show: 'asksLeave',
+    title: 'Every request, step by step',
+    lines: [
+      'Sent, seen, then approved or declined, with their reply and the days they approved.',
+      'Bells about your leave now open it on this page.',
+    ],
+    picture: {
+      hr: 'leave-steps.webp',
+      admin: 'leave-steps-plain.webp',
+      'other-admin': 'leave-steps-plain.webp',
+    },
+    alt: {
+      hr: 'A leave request with its steps: sent, seen by HR, then waiting, with a Cancel button.',
+      admin: STEPS_ALT_PLAIN,
+      'other-admin': STEPS_ALT_PLAIN,
+    },
+  },
+  {
+    id: 'requests-hr',
+    show: 'hr',
+    title: 'Requests have their own page',
+    lines: [
+      'Leave, work from home and corrections now wait on Requests, in the sidebar.',
+      'Attendance keeps one line that takes you there. The badge moved too.',
+    ],
+    picture: 'requests-hr.webp',
+    alt: 'The Requests page: leave, work from home and correction requests, each with Decline and Approve.',
+  },
+  {
+    id: 'requests-admin',
+    show: 'admin',
+    title: 'Every request on one page',
+    lines: [
+      'Leave, work from home, corrections, report edits and new projects, on Requests.',
+      "One badge on Requests, and Overview's Pending requests counts all five.",
+    ],
+    picture: 'requests-admin.webp',
+    alt: 'The Requests page for an Admin, with all five kinds of request.',
+  },
+  {
+    id: 'decide-same',
+    show: 'hr',
+    title: 'Decide as before',
+    lines: [
+      'The same forms: change the days, hours or type when you approve leave.',
+      'Corrections now say Declined, like every other request.',
+    ],
+    picture: 'decide-same.webp',
+    alt: 'The Approve leave window: their reason, the person, and the first and last day.',
+  },
+  {
+    id: 'seen-by',
+    show: 'handlesRequests',
+    title: 'New and Seen by',
+    lines: [
+      "A New tag marks a request you haven't looked at yet.",
+      "A card says who else has seen it, so two people don't pick up the same one.",
+    ],
+    picture: { edits: 'seen-by-edits.webp', attendance: 'seen-by-attendance.webp' },
+    alt: {
+      edits: 'A report edit card with a New tag and the words Seen by Meera.',
+      attendance: 'A leave request card with a New tag and the words Seen by Neha.',
+    },
+  },
+];
+
 /** Freezes a slide and every object and array inside it. */
 function freezeDeep(value) {
   if (value && typeof value === 'object' && !Object.isFrozen(value)) {
@@ -156,6 +248,10 @@ function freezeDeep(value) {
  * @type {ReadonlyArray<{ version: string, since: string, slides: ReadonlyArray<{ id: string,
  *   show: string, title: string, lines: readonly string[] | Readonly<Record<string, readonly
  *   string[]>>, picture: string | Readonly<Record<string, string>>,
- *   alt: string | Readonly<Record<string, string>> }> }>}
+ *   alt: string | Readonly<Record<string, string>>, retiredIn?: string }> }>}
  */
-export const WHATS_NEW = freezeDeep([{ version: '1.15', since: '2026-12-22', slides: SLIDES_115 }]);
+export const WHATS_NEW = freezeDeep([
+  { version: '1.15', since: '2026-12-22', slides: SLIDES_115 },
+  // `since` is the 1.16 release day: requests sent from then on can read "Not seen yet" (Q26).
+  { version: '1.16', since: '2026-12-24', slides: SLIDES_116 },
+]);

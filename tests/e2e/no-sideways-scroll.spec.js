@@ -6,8 +6,10 @@
 // me (the PM) and the CEO's /my-tasks; on a phone their status tabs scroll inside themselves, never
 // the page. CONTRACT 30 (1.15) adds the Daily reports page (the PM and the CEO, By person and By
 // project with Blocked only), Today with the leave lines and the new Priority order (Simran, and
-// HR's own Today) and HR's Attendance with the Leave requests card. On the board every column
-// header is inside the board's box or
+// HR's own Today) and HR's Attendance with the Leave requests card. CONTRACT 33 (1.16) adds My
+// leave (Harsh, an employee) and Requests with the leave cards (Neha, HR), also at 360 px, and
+// HR's Attendance now has the Requests line. On the board every column header is inside the
+// board's box or
 // reachable by the board's own scroll, and with `data-fill` the board's bottom is inside the window
 // once the board is scrolled to; during and after a drag at 1280 and 1440 px too.
 //
@@ -92,9 +94,11 @@ const PAGES = {
   pm2: () => [['the board (another PM)', `/projects/${ids.store}?view=board`]],
   simran: () => [['/today (the Priority order, the leave lines)', '/today']],
   neha: () => [
-    ['/attendance (HR, the Leave requests card)', '/attendance'],
+    ['/attendance (HR, the Requests line)', '/attendance'],
     ['/today (HR, the leave box)', '/today'],
+    ['/requests (HR, the leave cards)', '/requests?type=leave'],
   ],
+  harsh: () => [['/leave (My leave)', '/leave']],
 };
 
 /**
@@ -207,6 +211,24 @@ for (const width of WIDTHS) {
     }
   });
 }
+
+test('My leave and Requests at 360 px never scroll sideways (CONTRACT 33)', async ({
+  signInAs,
+}) => {
+  for (const [key, where, path] of [
+    ['harsh', '/leave (My leave)', '/leave'],
+    ['neha', '/requests (HR, the leave cards)', '/requests?type=leave'],
+  ]) {
+    const page = await signInAs(PEOPLE[key]);
+    await stubAi(page);
+    await page.setViewportSize({ width: 360, height: 780 });
+    await test.step(`${key}: ${where}`, async () => {
+      await open(page, path);
+      await checkBoth(page, `${where} at 360 px`);
+    });
+    expect(problemsOf(page), 'console and page errors').toEqual([]);
+  }
+});
 
 for (const width of [1280, 1440]) {
   test(`a drag at ${width} px never widens the page`, async ({ signInAs }) => {

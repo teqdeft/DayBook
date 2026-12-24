@@ -19,6 +19,7 @@ import * as decisions from './decisions';
 import * as hr from './hr';
 import * as leaveAskExports from './leaveAskExports';
 import * as leaveHours from './leaveHours';
+import * as leavePage from './leavePage';
 import * as leaveReads from './leaveReads';
 import * as marks from './marks';
 import * as monthExports from './monthExports';
@@ -116,4 +117,7 @@ export const attendance = {
   ...calendarExports,
   // 1.15 leave requests (CONTRACT 30, item 1)
   ...leaveAskExports,
+  // My leave (CONTRACT 33, Q1 to Q20): the person's own leave page and its sidebar item
+  getLeavePage: leavePage.getLeavePage,
+  hasLeavePage: leavePage.hasLeavePage,
 };

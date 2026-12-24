@@ -2,7 +2,7 @@ self.__SERVER_FILES_MANIFEST={
   "version": 1,
   "config": {
     "env": {
-      "DAYBOOK_BUILD": "2c20f4ebb9f3.51243128418.1"
+      "DAYBOOK_BUILD": "bd4d48ea5915.51507747809.1"
     },
     "webpack": null,
     "typescript": {

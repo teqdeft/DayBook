@@ -1,65 +1,65 @@
 'use client';
-// Decline / Approve on a waiting leave request (CONTRACT 30, item 1). Approve opens Mark leave
-// prefilled from the request (LeaveDialog, approve mode: HR may change the days or the type and
-// picks paid or unpaid); Decline asks for an optional reply the person sees. A decided tile goes
-// away with the refresh, so the focus moves to the card first instead of dropping to the page.
-import { useEffect, useRef, useState } from 'react';
+// Decline / Approve on a waiting leave request (CONTRACT 30, item 1; on Requests since 1.16,
+// CONTRACT 33 Q35). Approve opens Mark leave prefilled from the request (LeaveDialog, approve
+// mode: HR may change the days or the type and picks paid or unpaid); Decline asks for an
+// optional reply the person sees. Pressing either counts as seeing the card (Seen, Q21). A decided
+// card goes away with the refresh, so the focus moves on to the next card's title (Q36).
+import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Button from '@/components/Button';
+import { focusAfterDecision } from '../requests/focusAfter';
+import actions from '../requests/RequestActions.module.css';
+import { useSeen } from '../requests/useSeen';
 import LeaveDeclineDialog from './LeaveDeclineDialog';
 import LeaveDialog from './LeaveDialog';
-import wfh from './WfhRequestsCard.module.css';
 
 /**
- * Which dialog is open ('decline', 'approve' or null) and `decided`: close, refresh, and once the
- * dialog has given the focus back to its button, move it over to the card (the tile goes away with
- * the refresh), unless the person has moved on meanwhile.
+ * Which dialog is open ('decline', 'approve' or null); `press` opens one and marks the card seen;
+ * `decided` (done, or decided by someone else meanwhile) closes it, hands the focus on once the
+ * card has gone and refreshes.
  */
-function useDecision() {
+function useDecision(cardKey) {
   const router = useRouter();
+  const { markSeen } = useSeen();
   const [open, setOpen] = useState(null);
-  const toCard = useRef(false);
-  const buttonsRef = useRef(null);
 
-  useEffect(() => {
-    if (!toCard.current || open) return;
-    toCard.current = false;
-    const focused = document.activeElement;
-    if (focused && focused !== document.body && !buttonsRef.current?.contains(focused)) return;
-    document.getElementById('leave-requests')?.focus({ preventScroll: true });
-  }, [open]);
+  function press(which) {
+    markSeen(cardKey);
+    setOpen(which);
+  }
 
   function decided() {
-    toCard.current = true;
+    focusAfterDecision(cardKey);
     setOpen(null);
     router.refresh();
   }
-  return { open, setOpen, decided, buttonsRef };
+  return { open, setOpen, press, decided };
 }
 
 /**
  * @param {{ request: { id: number, user: { id: number, name: string }, fromDate: string,
  *   toDate: string, part: string, leaveType: string, reason: string | null }, days: string,
- *   today: string }} props days: "Mon, 23 – Wed, 25 Nov" or "Fri, 20 Nov, first half"; today =
- *   the company's date (the Approve dialog's words)
+ *   today: string, cardKey?: string }} props days: "Mon, 23 – Wed, 25 Nov" or "Fri, 20 Nov,
+ *   first half"; today = the company's date (the Approve dialog's words); cardKey = the card's
+ *   `data-request-key` ('leave-41')
  */
-export default function LeaveRequestActions({ request, days, today }) {
-  const { open, setOpen, decided, buttonsRef } = useDecision();
+export default function LeaveRequestActions({ request, days, today, cardKey }) {
+  const { open, setOpen, press, decided } = useDecision(cardKey);
   const name = request.user.name;
   return (
-    <div className={wfh.buttons} ref={buttonsRef}>
+    <div className={actions.actions}>
       <Button
         variant="secondary"
-        size="medium"
+        size="compact"
         aria-label={`Decline leave for ${name}, ${days}`}
-        onClick={() => setOpen('decline')}
+        onClick={() => press('decline')}
       >
         Decline
       </Button>
       <Button
-        size="medium"
+        size="compact"
         aria-label={`Approve leave for ${name}, ${days}`}
-        onClick={() => setOpen('approve')}
+        onClick={() => press('approve')}
       >
         Approve
       </Button>

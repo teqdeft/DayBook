@@ -451,7 +451,7 @@ describe('getOverview', () => {
       ['Reports submitted', '3', 'of 5, due 6:30'],
       ['Hours this week', '27h 30m', 'Monday to today'],
       ['Active projects', '2', '1 marked urgent'],
-      ['Pending requests', '6', '3 edits, 1 new project, 2 fixes'],
+      ['Pending requests', '6', '3 edits, 2 fixes and 1 more request'],
     ]);
     // Only "Pending requests" is a link.
     expect(kpis.filter((k) => k.href).map((k) => [k.key, k.href])).toEqual([
@@ -470,7 +470,7 @@ describe('getOverview', () => {
       };
       expect(listed).toEqual({ edits: 3, projects: 1, corrections: 2 });
       expect(pending).toMatchObject(listed);
-      expect(kpis.at(-1)).toMatchObject({ value: '6', sub: '3 edits, 1 new project, 2 fixes' });
+      expect(kpis.at(-1)).toMatchObject({ value: '6', sub: '3 edits, 2 fixes and 1 more request' });
     } finally {
       await db('reportEditRequests').where({ id: own }).del();
     }
@@ -484,11 +484,11 @@ describe('getOverview', () => {
       sub: '1 edit, 1 new project',
       href: '/requests',
     });
-    // HR handles attendance fixes only, on Attendance.
+    // HR handles attendance fixes, leave and work from home, on Requests too (CONTRACT 33, Q42).
     expect(await card(people.hr)).toMatchObject({
       value: '2',
       sub: '2 fixes',
-      href: '/attendance',
+      href: '/requests',
     });
     expect(await card(people.e1)).toMatchObject({ value: '0', sub: 'Nothing waiting' });
     expect(await card(people.e1)).not.toHaveProperty('href');
@@ -521,7 +521,7 @@ describe('getOverview', () => {
       ['missing', '2 reports not submitted yet', '/team?filter=missing'],
       ['pending', '3 report edit requests', '/requests'],
       ['pending', '1 new project request', '/requests'],
-      ['pending', '2 attendance correction requests', '/attendance'],
+      ['pending', '2 attendance correction requests', '/requests?type=corrections'],
       ['missing', '1 missing check-out from yesterday', '/attendance'],
     ]);
   });
@@ -573,24 +573,24 @@ describe('getNavBadges', () => {
   const badges = (user) => dashboard.getNavBadges(user);
 
   it('gives a PM the edit requests of their people plus pending project requests', async () => {
-    expect(await badges(people.pm)).toEqual({ requests: 2, corrections: 0, myTasks: 0 });
-    expect(await badges(people.pm2)).toEqual({ requests: 2, corrections: 0, myTasks: 0 });
+    expect(await badges(people.pm)).toEqual({ requests: 2, myTasks: 0 });
+    expect(await badges(people.pm2)).toEqual({ requests: 2, myTasks: 0 });
   });
 
   it('gives HR the pending attendance corrections only', async () => {
-    expect(await badges(people.hr)).toEqual({ requests: 0, corrections: 2, myTasks: 0 });
+    expect(await badges(people.hr)).toEqual({ requests: 2, myTasks: 0 });
   });
 
   it('gives an Admin every pending edit and project request, and the corrections', async () => {
-    expect(await badges(people.admin)).toEqual({ requests: 4, corrections: 2, myTasks: 0 });
+    expect(await badges(people.admin)).toEqual({ requests: 6, myTasks: 0 });
   });
 
   it("never counts a person's own edit request (nobody approves their own)", async () => {
     const other = await createUser({ name: 'Meera', role: 'admin', tracksAttendance: true });
     const id = await createEditRequest(people.admin, '2026-09-24');
     try {
-      expect(await badges(people.admin)).toEqual({ requests: 4, corrections: 2, myTasks: 0 });
-      expect(await badges(other)).toEqual({ requests: 5, corrections: 2, myTasks: 0 });
+      expect(await badges(people.admin)).toEqual({ requests: 6, myTasks: 0 });
+      expect(await badges(other)).toEqual({ requests: 7, myTasks: 0 });
     } finally {
       await db('reportEditRequests').where({ id }).del();
       await db('users').where({ id: other.id }).del();
@@ -600,8 +600,8 @@ describe('getNavBadges', () => {
   it("never counts HR's own correction request (another HR person or an Admin decides)", async () => {
     const id = await createCorrection(people.hr, '2026-09-29');
     try {
-      expect(await badges(people.hr)).toEqual({ requests: 0, corrections: 2, myTasks: 0 });
-      expect(await badges(people.admin)).toEqual({ requests: 4, corrections: 3, myTasks: 0 });
+      expect(await badges(people.hr)).toEqual({ requests: 2, myTasks: 0 });
+      expect(await badges(people.admin)).toEqual({ requests: 7, myTasks: 0 });
     } finally {
       await db('attendanceCorrections').where({ id }).del();
     }
@@ -611,9 +611,9 @@ describe('getNavBadges', () => {
     const meera = await createUser({ name: 'Meera', role: 'admin', tracksAttendance: true });
     const id = await createCorrection(meera, '2026-09-29');
     try {
-      expect(await badges(people.hr)).toEqual({ requests: 0, corrections: 2, myTasks: 0 });
-      expect(await badges(people.admin)).toEqual({ requests: 4, corrections: 3, myTasks: 0 });
-      expect(await badges(meera)).toEqual({ requests: 4, corrections: 2, myTasks: 0 }); // never their own
+      expect(await badges(people.hr)).toEqual({ requests: 2, myTasks: 0 });
+      expect(await badges(people.admin)).toEqual({ requests: 7, myTasks: 0 });
+      expect(await badges(meera)).toEqual({ requests: 6, myTasks: 0 }); // never their own
     } finally {
       await db('attendanceCorrections').where({ id }).del();
       await db('users').where({ id: meera.id }).del();
@@ -621,13 +621,12 @@ describe('getNavBadges', () => {
   });
 
   it('gives employees, deactivated people and nobody zero', async () => {
-    expect(await badges(people.e1)).toEqual({ requests: 0, corrections: 0, myTasks: 0 });
+    expect(await badges(people.e1)).toEqual({ requests: 0, myTasks: 0 });
     expect(await badges({ ...people.pm, status: 'deactivated' })).toEqual({
       requests: 0,
-      corrections: 0,
       myTasks: 0,
     });
-    expect(await badges(null)).toEqual({ requests: 0, corrections: 0, myTasks: 0 });
+    expect(await badges(null)).toEqual({ requests: 0, myTasks: 0 });
   });
 
   it('counts with one query, plus one for My tasks and one for leave (CONTRACT 28, 30)', async () => {

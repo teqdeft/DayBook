@@ -1,19 +1,9 @@
-/* The pills and, for people who handle attendance, the fixes line under them (CONTRACT 23). */
+/* The pills (Request type). */
 .filters {
   display: flex;
   flex-direction: column;
   gap: 12px;
   min-width: 0;
-}
-
-.fixes {
-  font-size: 14px;
-  line-height: 20px;
-  color: var(--muted);
-}
-
-.fixesLink {
-  font-weight: 600;
 }
 
 .layout {
@@ -28,6 +18,24 @@
   flex-direction: column;
   gap: 16px;
   min-width: 0;
+}
+
+/* The Waiting list's box (SeenTracker), the layout's first column. */
+.main {
+  min-width: 0;
+}
+
+/* Handled's Show more and "Showing 20 of 34" under the card. */
+.more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+}
+
+.showing {
+  font-size: var(--text-small);
+  color: var(--muted);
 }
 
 .side {

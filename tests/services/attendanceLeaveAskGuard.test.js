@@ -142,8 +142,8 @@ describe('with migration 022 rolled down', () => {
     expect(await attendance.listWaitingLeave({ date: TODAY })).toEqual([]);
     expect([...(await attendance.waitingAskUserIds(TODAY))]).toEqual([Number(karan.id)]);
     expect(await attendance.leaveApproverOf(simran)).toBe('hr');
-    // The Attendance badge keeps the WFH request.
-    expect(await dashboard.getNavBadges(neha)).toMatchObject({ corrections: 1 });
+    // The Requests badge (CONTRACT 33) keeps the WFH request.
+    expect(await dashboard.getNavBadges(neha)).toMatchObject({ requests: 1 });
     // The reminder: Simran is told, Karan (pending WFH) is not.
     expect(await attendance.sendCheckinReminders(TODAY)).toEqual({ reminded: 1 });
     const reminded = await db('attendanceReminders').select('userId');

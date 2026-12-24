@@ -12,12 +12,12 @@
 import { AppError, validationError } from '@/lib/errors';
 import { addDays, nowDate } from '@/lib/time';
 import { audit } from '@/modules/audit';
-import { notifications } from '@/modules/notifications';
 import { settings } from '@/modules/settings';
 import { afterCalendarWrite, distinctScopes, withDayRules } from './calendarEffects';
 import { loadCalendar } from './calendarReads';
 import * as writeRepo from './calendarWriteRepo';
 import { closeCoveredWaiting } from './leaveAskClose';
+import { tellPersonOfLeave } from './leaveBells';
 import * as hours from './leaveHoursWrite';
 import { getLeaveEntry } from './leaveList';
 import {
@@ -76,12 +76,6 @@ export async function checkNoOverlap({ person, fromDate, toDate, excludeId, toda
   throw new AppError('CONFLICT', { message, fields: { fromDate: message } });
 }
 
-/** The bell to the person (leave.marked, leave.changed, leave.removed): never the note. */
-async function tellPerson({ person, type, title, entry, body, today }, trx) {
-  const link = entry.toDate >= today ? '/today' : `/log?month=${entry.fromDate.slice(0, 7)}`;
-  await notifications.notify({ userIds: [person.id], type, title, body, link }, trx);
-}
-
 /**
  * The insert of one leave inside the caller's transaction (L8; Mark leave and the approval of a
  * leave request): the overlap check (locking), the insert with the day rules, audit leave.create
@@ -117,7 +111,8 @@ export async function insertLeaveIn(trx, input) {
   if (tell) {
     const title = `${actor.name} marked leave for you: ${leaveDaysText(days, today)}`;
     const body = leaveKindText(extra);
-    await tellPerson({ person, type: 'leave.marked', title, entry: record, body, today }, trx);
+    const marked = { person, type: 'leave.marked', title, body, entryId: result, entry: record };
+    await tellPersonOfLeave({ ...marked, today }, trx);
   }
   return result;
 }
@@ -241,7 +236,8 @@ export async function updateLeave({ actor, id, reason, ip, ...changes }) {
       );
       const title = `${actor.name} changed your leave: ${leaveDaysText(next, today)}`;
       const body = leaveKindText(next);
-      await tellPerson({ person, type: 'leave.changed', title, entry: next, body, today }, trx);
+      const changed = { person, type: 'leave.changed', title, body, entryId: id, entry: next };
+      await tellPersonOfLeave({ ...changed, today }, trx);
       return ranges;
     }, REPEATABLE),
   );
@@ -289,8 +285,8 @@ export async function deleteLeave({ actor, id, reason, ip }) {
         trx,
       );
       const title = `${actor.name} removed your leave on ${leaveDaysText(locked, today)}`;
-      const removed = { person, type: 'leave.removed', title, entry: locked, body: null, today };
-      await tellPerson(removed, trx);
+      const removed = { person, type: 'leave.removed', title, body: null, entryId: null };
+      await tellPersonOfLeave({ ...removed, entry: locked, today }, trx);
       return ranges;
     }),
   );

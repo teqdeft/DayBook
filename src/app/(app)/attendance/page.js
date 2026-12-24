@@ -3,8 +3,9 @@
 // decide on work-from-home requests (CONTRACT 17), above the day table. CONTRACT 25 puts the
 // 1.10 pieces together here: the Day / Month switch (HR, Admin), the "Missing check-out" card as
 // a link to the full list, the holiday notice, the new cells and the side column split in two
-// (.sideAct before the table, .sideInfo after it below 1440 px). CONTRACT 30: the Leave requests
-// card under the WFH card, for HR and Admins only.
+// (.sideAct before the table, .sideInfo after it below 1440 px). CONTRACT 33 (Q39): the leave,
+// work from home and correction cards moved to Requests; HR and Admins get one line under the
+// numbers instead, which the 1.15 bells' #leave-requests and #wfh still reach (Q44).
 import Link from 'next/link';
 import { ChevronRight } from 'lucide-react';
 import Button from '@/components/Button';
@@ -15,15 +16,14 @@ import TopBar from '@/components/TopBar';
 import { requirePage } from '@/lib/session';
 import { addDays, formatDay, formatDayShort, formatTimeAmPm, now } from '@/lib/time';
 import AutoRefresh from '../today/AutoRefresh';
-import { CorrectionsCard, EveryoneCard } from './AttendanceCards';
+import { EveryoneCard } from './AttendanceCards';
 import { loadAttendance } from './attendanceData';
 import DayNotice from './DayNotice';
 import { hrefFor } from './dayRows';
 import LeaveCard from './LeaveCard';
-import LeaveRequestsCard from './LeaveRequestsCard';
 import MissingCard from './MissingCard';
 import NeedsLookCard from './NeedsLookCard';
-import WfhRequestsCard from './WfhRequestsCard';
+import RequestsLine from './RequestsLine';
 import styles from './page.module.css';
 
 export const metadata = { title: 'Attendance' };
@@ -101,10 +101,7 @@ export default async function AttendancePage({ searchParams }) {
 
       {data.day.isWorkingDay ? null : <DayNotice day={data.day} />}
 
-      {data.wfh ? <WfhRequestsCard wfh={data.wfh} /> : null}
-      {data.canCorrect && data.leaveRequests ? (
-        <LeaveRequestsCard card={data.leaveRequests} />
-      ) : null}
+      {data.canCorrect ? <RequestsLine count={data.requestsWaiting ?? 0} /> : null}
 
       <div className={styles.main}>
         <EveryoneCard
@@ -113,7 +110,6 @@ export default async function AttendancePage({ searchParams }) {
         />
         <div className={styles.side}>
           <div className={styles.sideAct}>
-            {data.corrections ? <CorrectionsCard corrections={data.corrections} /> : null}
             <MissingCard missing={data.missing} />
           </div>
           <div className={styles.sideInfo}>

@@ -13,6 +13,7 @@ const { default: Sidebar } = await import('@/components/Sidebar.jsx');
 const employee = { role: 'employee', status: 'active', tracksAttendance: true };
 const pm = { role: 'pm', status: 'active', tracksAttendance: false };
 const ceo = { role: 'admin', status: 'active', tracksAttendance: false };
+const hr = { role: 'hr', status: 'active', tracksAttendance: true };
 
 describe('navigation', () => {
   it('highlights Today on the Daily report (artboard 02)', () => {
@@ -48,7 +49,6 @@ describe('navigation', () => {
   });
 
   it('gives PMs and Admins Daily reports after Team, never HR or employees (CONTRACT 30)', () => {
-    const hr = { role: 'hr', status: 'active', tracksAttendance: true };
     const keys = (user) =>
       navigationFor(user, {}, { ask: true, summaries: true }).map((i) => i.key);
     expect(keys(pm).slice(0, 4)).toEqual(['projects', 'team', 'dailyReports', 'myTasks']);
@@ -72,21 +72,26 @@ describe('navigation', () => {
     expect(activeNavHref(navigationFor(employee), '/reports')).toBeNull();
   });
 
-  it('shows the Attendance count to HR and Admins (both decide), never to PMs', () => {
-    const hr = { role: 'hr', status: 'active', tracksAttendance: true };
-    const badge = (user) =>
-      navigationFor(user, { corrections: 3, requests: 2 }).find((item) => item.key === 'attendance')
-        ?.badge;
-    expect(badge(hr)).toBe(3);
-    expect(badge(ceo)).toBe(3);
-    expect(badge(pm)).toBe(0);
-    expect(navigationFor(pm, { requests: 2 }).find((item) => item.key === 'requests').badge).toBe(
-      2,
-    );
+  it('puts the one badge on Requests for PMs, HR and Admins, none on Attendance (Q41)', () => {
+    const badge = (user, key, badges) =>
+      navigationFor(user, badges).find((item) => item.key === key)?.badge;
+    for (const user of [pm, hr, ceo, { ...ceo, tracksAttendance: true }]) {
+      expect(badge(user, 'requests', { requests: 5, myTasks: 0 })).toBe(5);
+      expect(badge(user, 'attendance', { requests: 5, myTasks: 0 })).toBe(0);
+      // The 1.15 object still works: its corrections count is ignored.
+      expect(badge(user, 'requests', { requests: 2, corrections: 3 })).toBe(2);
+      expect(badge(user, 'attendance', { requests: 2, corrections: 3 })).toBe(0);
+      expect(badge(user, 'requests')).toBe(0);
+    }
+    expect(NAV_ITEMS.attendance).toEqual({
+      label: 'Attendance',
+      href: '/attendance',
+      icon: 'CalendarDays',
+      permission: 'attendance.view_all',
+    });
   });
 
   it('shows Summaries to PM, HR and Admin once they have one, with a drawn icon', () => {
-    const hr = { role: 'hr', status: 'active', tracksAttendance: true };
     const keys = (user, features) => navigationFor(user, {}, features).map((item) => item.key);
     expect(keys(pm, { summaries: true })).toEqual([
       'projects',
@@ -103,6 +108,7 @@ describe('navigation', () => {
       'today',
       'log',
       'attendance',
+      'requests',
       'ask',
       'summaries',
       'people',
@@ -131,7 +137,6 @@ describe('navigation', () => {
   });
 
   it('ends every role with My settings, open to anyone signed in (CONTRACT 21)', () => {
-    const hr = { role: 'hr', status: 'active', tracksAttendance: true };
     for (const user of [employee, pm, hr, ceo, { ...ceo, tracksAttendance: true }]) {
       const items = navigationFor(user, {}, { ask: true, summaries: true });
       expect(items.at(-1)).toEqual({
@@ -162,7 +167,6 @@ describe('navigation', () => {
   });
 
   it('lists My tasks for PMs after Team and for Admins after Overview (CONTRACT 28)', () => {
-    const hr = { role: 'hr', status: 'active', tracksAttendance: true };
     const keys = (user) => navigationFor(user).map((item) => item.key);
     expect(keys(ceo)).toEqual([
       'overview',
@@ -172,6 +176,7 @@ describe('navigation', () => {
       'screenTime',
       'projects',
       'attendance',
+      'requests',
       'people',
       'roles',
       'settings',
@@ -204,7 +209,8 @@ describe('navigation', () => {
     expect(itemOf(pm, 'myTasks')).toMatchObject({ badge: 4, badgeLabel: 'due now' });
     expect(itemOf(ceo, 'myTasks')).toMatchObject({ badge: 4, badgeLabel: 'due now' });
     expect(itemOf(pm, 'requests')).toMatchObject({ badge: 2, badgeLabel: 'waiting' });
-    expect(itemOf(ceo, 'attendance')).toMatchObject({ badge: 3, badgeLabel: 'waiting' });
+    expect(itemOf(ceo, 'requests')).toMatchObject({ badge: 2, badgeLabel: 'waiting' });
+    expect(itemOf(hr, 'requests')).toMatchObject({ badge: 2, badgeLabel: 'waiting' });
     expect(navigationFor(pm).find((item) => item.key === 'myTasks').badge).toBe(0);
   });
 
@@ -230,5 +236,128 @@ describe('navigation', () => {
     expect(navigationFor({ ...ceo, tracksAttendance: true }).map((item) => item.key)).toContain(
       'today',
     );
+  });
+
+  describe('1.16: My leave and one Requests page (CONTRACT 33)', () => {
+    const all = { ask: true, summaries: true, leave: true };
+    const keys = (user, features = all) => navigationFor(user, {}, features).map((i) => i.key);
+    const admin = { ...ceo, tracksAttendance: true };
+
+    it('lists the four orders', () => {
+      expect(keys(employee)).toEqual(['today', 'log', 'leave', 'projects', 'mySettings']);
+      expect(keys(hr)).toEqual([
+        'today',
+        'log',
+        'leave',
+        'attendance',
+        'requests',
+        'ask',
+        'summaries',
+        'people',
+        'mySettings',
+      ]);
+      expect(keys(admin)).toEqual([
+        'overview',
+        'myTasks',
+        'today',
+        'log',
+        'leave',
+        'team',
+        'dailyReports',
+        'screenTime',
+        'projects',
+        'attendance',
+        'requests',
+        'ask',
+        'summaries',
+        'people',
+        'roles',
+        'settings',
+        'mySettings',
+      ]);
+      // PMs keep their 1.15 list (no attendance.self, so never My leave).
+      expect(keys(pm)).toEqual([
+        'projects',
+        'team',
+        'dailyReports',
+        'myTasks',
+        'screenTime',
+        'attendance',
+        'requests',
+        'ask',
+        'summaries',
+        'mySettings',
+      ]);
+    });
+
+    it('shows My leave only with features.leave (Q1)', () => {
+      expect(NAV_ITEMS.leave).toEqual({
+        label: 'My leave',
+        href: '/leave',
+        icon: 'CalendarCheck',
+        permission: 'attendance.self',
+        feature: 'leave',
+      });
+      for (const user of [employee, hr, admin]) {
+        expect(keys(user)).toContain('leave');
+        expect(keys(user, { ask: true, summaries: true })).not.toContain('leave');
+        expect(keys(user, { ...all, leave: false })).not.toContain('leave');
+        expect(navigationFor(user).map((i) => i.key)).not.toContain('leave');
+      }
+      // The only Admin who checks in, and the CEO: hasLeavePage is false, so no item.
+      expect(keys(admin, { ...all, leave: false })).not.toContain('leave');
+      expect(keys(ceo, { ...all, leave: false })).not.toContain('leave');
+      expect(keys({ ...employee, status: 'deactivated' })).toEqual([]);
+      const item = navigationFor(employee, {}, all).find((i) => i.key === 'leave');
+      expect(item).toEqual({
+        key: 'leave',
+        label: 'My leave',
+        href: '/leave',
+        icon: 'CalendarCheck',
+        matches: [],
+        badge: 0,
+        badgeLabel: 'waiting',
+      });
+    });
+
+    it('gives Requests to PMs, HR and Admins, never employees (Q30)', () => {
+      expect(NAV_ITEMS.requests).toEqual({
+        label: 'Requests',
+        href: '/requests',
+        icon: 'Inbox',
+        anyPermission: ['project_request.handle', 'attendance.correct'],
+        badge: 'requests',
+        badgeRoles: ['pm', 'hr', 'admin'],
+      });
+      for (const user of [pm, hr, ceo, admin]) expect(keys(user)).toContain('requests');
+      expect(keys(employee)).not.toContain('requests');
+      expect(keys({ ...hr, status: 'deactivated' })).toEqual([]);
+    });
+
+    it('lights Attendance on /attendance/leave and My leave on /leave', () => {
+      for (const user of [hr, admin]) {
+        const items = navigationFor(user, {}, all);
+        expect(activeNavHref(items, '/attendance/leave')).toBe('/attendance');
+        expect(activeNavHref(items, '/attendance')).toBe('/attendance');
+        expect(activeNavHref(items, '/leave')).toBe('/leave');
+        expect(activeNavHref(items, '/requests')).toBe('/requests');
+      }
+      expect(activeNavHref(navigationFor(employee, {}, all), '/leave')).toBe('/leave');
+      expect(activeNavHref(navigationFor(employee), '/leave')).toBeNull();
+    });
+
+    it('writes " waiting" on the Requests badge for HR', () => {
+      const html = renderToStaticMarkup(
+        createElement(Sidebar, {
+          items: navigationFor(hr, { requests: 4, myTasks: 0 }, all),
+          user: { name: 'Neha Sharma' },
+        }),
+      );
+      expect(html).toMatch(
+        /Requests<\/span><span class="[^"]*">4<span class="visually-hidden"> waiting<\/span>/,
+      );
+      expect(html).toContain('My leave');
+      expect(html.match(/visually-hidden"> waiting/g)).toHaveLength(1);
+    });
   });
 });

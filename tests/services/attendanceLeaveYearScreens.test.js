@@ -1,15 +1,18 @@
 // The year on the lines beside the leave days, through the page loaders (CONTRACT 30 Copy, the
-// CONTRACT 29 rule; a review fix after O last). On Monday 4 January 2027 HR's Leave requests card
-// writes a tile sent in December as "Sent Tue, 15 Dec 2026 at 10:12" and a request declined then
-// as "Declined by you on Wed, 30 Dec 2026"; on Monday 21 December 2026 Today's "Next holiday" for
-// New Year reads "Fri, 1 Jan 2027", as the "Leave coming up" line under it does, and the Leave
-// and holidays card gets the date and today it writes the same words from.
+// CONTRACT 29 rule; a review fix after O last). On Monday 4 January 2027 HR's leave cards on
+// Requests (CONTRACT 33, where the Attendance card moved) write a request sent in December as
+// "Sent Tue, 15 Dec 2026 at 10:12" and a request declined then as "Declined by you, Wed, 30 Dec
+// 2026 at 11:30"; on Monday 21 December 2026 Today's "Next holiday" for New Year reads "Fri, 1 Jan
+// 2027", as the "Leave coming up" line under it does, and the Leave and holidays card gets the
+// date and today it writes the same words from.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { db } from '@/lib/db';
 import { setNowForTests } from '@/lib/time';
 import { attendance } from '@/modules/attendance';
 import { loadAttendance } from '@/app/(app)/attendance/attendanceData';
 import { loadToday } from '@/app/(app)/today/todayData';
+import { handledRowView, requestCardView } from '@/app/(app)/requests/requestCards';
+import { requests } from '@/modules/requests';
 import { createUser, resetDatabase, setSettings } from '../helpers/db.js';
 
 const DECEMBER = '2026-12-21T04:30:00Z'; // Monday 21 December 2026, 10:00 AM in India
@@ -60,7 +63,7 @@ beforeEach(async () => {
 
 afterAll(() => setNowForTests(null));
 
-describe("HR's Leave requests card in the new year", () => {
+describe("HR's leave cards on Requests in the new year", () => {
   it("gives the Sent and decided days of last year their year; this year's stay as they were", async () => {
     pinNow(JANUARY);
     await addRequest(simran, { createdAt: new Date('2026-12-15T04:42:00Z') });
@@ -78,13 +81,26 @@ describe("HR's Leave requests card in the new year", () => {
       decidedAt: new Date('2026-12-30T06:00:00Z'),
       reply: null,
     });
-    const card = (await loadAttendance({ user: neha })).leaveRequests;
-    expect(card.pending.map((tile) => [tile.user.name, tile.days, tile.sent])).toEqual([
-      ['Simran Kaur', 'Mon, 11 Jan', 'Sent Tue, 15 Dec 2026 at 10:12'],
-      ['Harsh Jain', 'Tue, 12 Jan', 'Sent Sat, 2 Jan at 5:20 PM'],
+    const waiting = await requests.listFor(neha, { type: 'leave' });
+    const ctx = { tz: waiting.tz, today: waiting.today, seen: waiting.seen };
+    expect(
+      waiting.items.map((item) => [item.person.name, requestCardView(item, ctx)]),
+    ).toMatchObject([
+      [
+        'Simran Kaur',
+        { title: 'Asked for casual leave on Mon, 11 Jan', sent: 'Sent Tue, 15 Dec 2026 at 10:12' },
+      ],
+      [
+        'Harsh Jain',
+        { title: 'Asked for casual leave on Tue, 12 Jan', sent: 'Sent Sat, 2 Jan at 5:20 PM' },
+      ],
     ]);
-    expect(card.handled.map((row) => [row.days, row.line])).toEqual([
-      ['Wed, 13 Jan', 'Declined by you on Wed, 30 Dec 2026'],
+    const handled = await requests.listFor(neha, { view: 'handled', type: 'leave' });
+    const rows = handled.items.map((item) =>
+      handledRowView(item, { tz: handled.tz, today: handled.today, viewerId: neha.id }),
+    );
+    expect(rows.map((row) => [row.text, row.line])).toEqual([
+      ['Harsh Jain, leave for Wed, 13 Jan', 'Declined by you, Wed, 30 Dec 2026 at 11:30'],
     ]);
   });
 });

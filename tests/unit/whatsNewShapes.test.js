@@ -1,5 +1,5 @@
 // What's new between versions (CONTRACT 31, API, Between versions): `slideShape` and
-// `whatsNewShape` still accept every deck 1.15 gives; the client reads an answer loosely (unknown
+// `whatsNewShape` still accept every deck 1.15 and 1.16 give (CONTRACT 33); the client reads an answer loosely (unknown
 // fields ignored, lines past the second dropped, a slide that isn't one left out) and never
 // throws; and the client's small rules: which "seen" counts (W5), when the first open checks at
 // all (W6) and the local key (W4).
@@ -20,9 +20,9 @@ const PEOPLE = [
   [{ role: 'employee', tracksAttendance: true }, 'admin'],
 ];
 
-const decks = () =>
+const decks = (versions = ['1.15']) =>
   PEOPLE.map(([user, approver]) =>
-    slidesFor({ entries: WHATS_NEW, versions: ['1.15'], facts: factsOf(user, approver) }),
+    slidesFor({ entries: WHATS_NEW, versions, facts: factsOf(user, approver) }),
   );
 
 describe('the answer shapes', () => {
@@ -33,6 +33,20 @@ describe('the answer shapes', () => {
       const answer = { version: '1.15', title: "What's new in Daybook 1.15", unseen: true, slides };
       expect(whatsNewShape.parse(answer)).toEqual(answer);
     }
+  });
+
+  it('accept every 1.16 deck, alone and with 1.15 (CONTRACT 33)', () => {
+    for (const versions of [['1.16'], ['1.16', '1.15']]) {
+      for (const slides of decks(versions)) {
+        for (const slide of slides) expect(slideShape.parse(slide)).toEqual(slide);
+        const title =
+          versions.length > 1 ? "What's new in your last 2 updates" : "What's new in Daybook 1.16";
+        const answer = { version: '1.16', title, unseen: true, slides };
+        expect(whatsNewShape.parse(answer)).toEqual(answer);
+      }
+    }
+    // Everyone but an employee who doesn't check in has a 1.16 slide.
+    expect(decks(['1.16']).map((slides) => slides.length)).toEqual([2, 0, 5, 1, 2, 4, 2]);
   });
 
   it('refuse a picture outside the What’s new folder and more than 6 slides', () => {
@@ -105,7 +119,9 @@ describe('the client rules', () => {
     expect(shouldCheck({ version: '1.15', seen: '' })).toBe(true);
     expect(shouldCheck({ version: '1.15', seen: '1.14' })).toBe(true);
     expect(shouldCheck({ version: '1.15', seen: '1.15' })).toBe(false);
-    expect(shouldCheck({ version: '1.16', seen: '1.15' })).toBe(false); // 1.16 lists no slides
+    expect(shouldCheck({ version: '1.16', seen: '1.15' })).toBe(true); // CONTRACT 33's slides
+    expect(shouldCheck({ version: '1.16', seen: '1.16' })).toBe(false);
+    expect(shouldCheck({ version: '1.17', seen: '1.16' })).toBe(false); // 1.17 lists no slides
     expect(shouldCheck({ version: '1.14', seen: '' })).toBe(false); // 1.15 isn't out there
   });
 

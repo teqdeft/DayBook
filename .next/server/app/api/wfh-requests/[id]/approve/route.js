@@ -1,5 +1,5 @@
 var R=require("../../../../../chunks/[turbopack]_runtime.js")("server/app/api/wfh-requests/[id]/approve/route.js")
-R.c("server/chunks/src_modules_121ufgh._.js")
+R.c("server/chunks/src_modules_1oanq11._.js")
 R.c("server/chunks/src_modules_ai_index_16-mn02.js")
 R.c("server/chunks/[root-of-the-server]__0n4vrod._.js")
 R.c("server/chunks/[root-of-the-server]__174987v._.js")

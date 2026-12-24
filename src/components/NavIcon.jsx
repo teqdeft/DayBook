@@ -45,6 +45,16 @@ const SHAPES = {
       </>
     ),
   },
+  // My leave (CONTRACT 33): the Attendance calendar with lucide's calendar-check tick
+  CalendarCheck: {
+    body: (
+      <>
+        <rect x="3" y="4.22" width="20" height="17.78" rx="2" />
+        <path d="M3 9.78h20M8.5 2.2v4M17.4 2.2v4" />
+        <path d="m9.4 15.6 2.5 2.5 4.9-4.9" />
+      </>
+    ),
+  },
   // People
   SquareUser: {
     body: (
